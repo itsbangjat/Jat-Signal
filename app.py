@@ -624,6 +624,98 @@ def predict_signal(df, min_conf, news_score_val, news_wt_pct):
     return "WAIT", max(combined, 1 - combined) * 100, ml_prob_up * 100
 
 
+def analyze_current_trend(df):
+    """Computes live trend analytics & a rule-based strategy for the active dataframe."""
+    latest = df.iloc[-1]
+    prev = df.iloc[-2]
+    close = float(latest["Close"])
+    ema9 = float(latest["EMA_9"])
+    ema21 = float(latest["EMA_21"])
+    ema50 = float(latest["EMA_50"])
+    rsi = float(latest["RSI"])
+    macd_h = float(latest["MACD_Hist"])
+    prev_macd_h = float(prev["MACD_Hist"])
+    atr = float(latest["ATR"])
+    atr_pct = (atr / close) * 100.0 if close > 0 else 0.0
+
+    window = df.tail(40)
+    swing_high = float(window["High"].max())
+    swing_low = float(window["Low"].min())
+    dist_res_pct = ((swing_high - close) / close) * 100.0
+    dist_sup_pct = ((close - swing_low) / close) * 100.0
+
+    if close > ema9 > ema21 > ema50:
+        regime, reg_color, bias = "STRONG UPTREND", "#10b981", "BULLISH"
+    elif close > ema21 and ema9 >= ema21:
+        regime, reg_color, bias = "BULLISH RECOVERY", "#34d399", "BULLISH"
+    elif close < ema9 < ema21 < ema50:
+        regime, reg_color, bias = "STRONG DOWNTREND", "#f43f5e", "BEARISH"
+    elif close < ema21 and ema9 <= ema21:
+        regime, reg_color, bias = "BEARISH PULLBACK", "#fb7185", "BEARISH"
+    else:
+        regime, reg_color, bias = "SIDEWAYS / CHOP", "#fbbf24", "NEUTRAL"
+
+    if macd_h > 0 and macd_h > prev_macd_h:
+        mom_text = "Accelerating Bullish"
+    elif macd_h > 0:
+        mom_text = "Cooling Bullish"
+    elif macd_h < 0 and macd_h < prev_macd_h:
+        mom_text = "Accelerating Bearish"
+    else:
+        mom_text = "Easing Bearish"
+
+    if regime == "STRONG UPTREND":
+        if rsi >= 70:
+            strat_name = "Wait for Pullback (Overbought)"
+            strat_risk = "Low"
+            strat_note = f"Trend is bullish, but RSI ({rsi:.1f}) is stretched. Avoid chasing highs; look for BUY entries near EMA21 (${ema21:,.2f}) or support (${swing_low:,.2f})."
+        else:
+            strat_name = "Buy the Dip (Trend Continuation)"
+            strat_risk = "Mid"
+            strat_note = f"Price is stacked above EMA9/21/50 with {mom_text.lower()} momentum. Favor BUY setups on pullbacks toward EMA9 (${ema9:,.2f})–EMA21 (${ema21:,.2f})."
+    elif regime == "STRONG DOWNTREND":
+        if rsi <= 30:
+            strat_name = "Caution: Oversold Downtrend"
+            strat_risk = "Low"
+            strat_note = f"Downtrend is intact, but RSI ({rsi:.1f}) is oversold—watch for sharp relief bounces. Avoid chasing shorts into support (${swing_low:,.2f})."
+        else:
+            strat_name = "Sell the Rally (Trend Continuation)"
+            strat_risk = "Mid"
+            strat_note = f"Price is below EMA9/21/50 with {mom_text.lower()} momentum. Favor SELL entries on retests of EMA9 (${ema9:,.2f})–EMA21 (${ema21:,.2f})."
+    elif regime in ("BULLISH RECOVERY", "BEARISH PULLBACK"):
+        strat_name = "Breakout / Confirmation Entry"
+        strat_risk = "Low"
+        target_lvl = swing_high if bias == "BULLISH" else swing_low
+        strat_note = f"Mixed EMA alignment ({regime.title()}). Wait for a candle close beyond ${target_lvl:,.2f} or align with your AI SIGNAL tab before sizing up."
+    else:
+        strat_name = "Range Fade / Stand Aside"
+        strat_risk = "Low"
+        strat_note = f"Market is consolidating between ${swing_low:,.2f} and ${swing_high:,.2f}. Keep risk at Low or WAIT for a clean breakout above/below the range."
+
+    if atr_pct >= 1.5:
+        strat_note += f" High volatility (ATR {atr_pct:.2f}%): use wider ATR stops."
+
+    return {
+        "regime": regime,
+        "reg_color": reg_color,
+        "bias": bias,
+        "mom_text": mom_text,
+        "rsi": rsi,
+        "atr": atr,
+        "atr_pct": atr_pct,
+        "ema9": ema9,
+        "ema21": ema21,
+        "ema50": ema50,
+        "swing_high": swing_high,
+        "swing_low": swing_low,
+        "dist_res_pct": dist_res_pct,
+        "dist_sup_pct": dist_sup_pct,
+        "strat_name": strat_name,
+        "strat_risk": strat_risk,
+        "strat_note": strat_note,
+    }
+
+
 def build_risk_orders_from_history(df, asset_label, tf_str):
     orders = []
     sample_indices = list(range(max(20, len(df) - 36), len(df) - 1, 6)) + [len(df) - 1]
@@ -918,6 +1010,56 @@ with tab1:
 with tab2:
     section_headline("Live Chart", f"{tv_symbol} · {timeframe} · {sess_status}")
     render_tradingview(tv_symbol, tv_interval)
+
+    ta = analyze_current_trend(df)
+    section_headline("Trend Analytics", f"{asset_cfg['label']} · {timeframe} · Live Snapshot")
+
+    m1, m2, m3, m4 = st.columns(4)
+    m1.metric("Trend", ta["bias"], ta["regime"].replace("STRONG ", ""))
+    m2.metric("RSI (14)", f"{ta['rsi']:.1f}", "Overbought" if ta["rsi"] >= 70 else ("Oversold" if ta["rsi"] <= 30 else "Neutral"))
+    m3.metric("ATR Volatility", f"${ta['atr']:,.2f}", f"{ta['atr_pct']:.2f}% / bar")
+    m4.metric("Momentum", "Bull" if "Bullish" in ta["mom_text"] else "Bear", ta["mom_text"].split()[0])
+
+    st.markdown(
+        f"""
+        <div class="level-grid">
+            <div class="level-box" style="border-color:rgba(16,185,129,0.35);">
+                <div class="level-label">SWING SUPPORT (40 BAR)</div>
+                <div class="level-val" style="color:#10b981;">${ta['swing_low']:,.2f}</div>
+                <div class="level-sub">-{ta['dist_sup_pct']:.2f}% from price</div>
+            </div>
+            <div class="level-box" style="border-color:rgba(244,63,94,0.35);">
+                <div class="level-label">SWING RESISTANCE (40 BAR)</div>
+                <div class="level-val" style="color:#f43f5e;">${ta['swing_high']:,.2f}</div>
+                <div class="level-sub">+{ta['dist_res_pct']:.2f}% from price</div>
+            </div>
+        </div>
+        <div class="session-bar">
+            <span style="color:#94a3b8;">EMA9 <b style="color:#e2e8f0;">${ta['ema9']:,.2f}</b></span>
+            <span style="color:#94a3b8;">EMA21 <b style="color:#38bdf8;">${ta['ema21']:,.2f}</b></span>
+            <span style="color:#94a3b8;">EMA50 <b style="color:#fbbf24;">${ta['ema50']:,.2f}</b></span>
+        </div>
+        """,
+        unsafe_allow_html=True,
+    )
+
+    section_headline("Recommended Strategy", f"Suggested Risk: {ta['strat_risk']}")
+    st.markdown(
+        f"""
+        <div class="pro-card" style="border-color:{ta['reg_color']}; text-align:left; padding:10px 12px;">
+            <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:4px;">
+                <span style="font-family:'Orbitron',sans-serif; font-size:0.86rem; font-weight:800; color:{ta['reg_color']};">
+                    {ta['strat_name']}
+                </span>
+                <span class="badge-open">{ta['strat_risk'].upper()} RISK</span>
+            </div>
+            <div style="font-size:0.78rem; color:#cbd5e1; line-height:1.45;">
+                {ta['strat_note']}
+            </div>
+        </div>
+        """,
+        unsafe_allow_html=True,
+    )
 
 with tab3:
     section_headline("Performance Analytics", "Filter by risk tier")
