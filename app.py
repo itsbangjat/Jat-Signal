@@ -11,7 +11,7 @@ import streamlit.components.v1 as components
 from vaderSentiment.vaderSentiment import SentimentIntensityAnalyzer
 import yfinance as yf
 
-APP_VERSION = "v4.3"
+APP_VERSION = "v4.4"
 MYT = timezone(timedelta(hours=8))
 
 st.set_page_config(
@@ -191,7 +191,7 @@ st.markdown(
             align-items: center;
             border-bottom: 1px solid rgba(148, 163, 184, 0.18);
             padding-bottom: 7px;
-            margin-bottom: 8px;
+            margin-bottom: 6px;
         }
         .brand-row {
             display: flex;
@@ -311,11 +311,11 @@ st.markdown(
             justify-content: space-between;
             align-items: center;
             gap: 8px;
-            background: rgba(10, 16, 30, 0.82);
-            border: 1px solid rgba(148, 163, 184, 0.16);
+            background: rgba(10, 16, 30, 0.9);
+            border: 1px solid rgba(56, 189, 248, 0.25);
             border-radius: 10px;
             padding: 6px 10px;
-            margin: 4px 0 6px 0;
+            margin: 2px 0 6px 0;
             font-family: 'JetBrains Mono', monospace;
             font-size: 0.66rem;
         }
@@ -388,7 +388,7 @@ st.markdown(
     unsafe_allow_html=True,
 )
 
-# --- Explicit Page Header with Custom SVG Logo ---
+# --- 1. Explicit Page Header with Custom SVG Logo ---
 st.markdown(
     f"""
     <div class="page-header-wrap">
@@ -419,33 +419,46 @@ st.markdown(
     unsafe_allow_html=True,
 )
 
-# --- Front-Page Segmented Controls with Section Headlines ---
-section_headline("Market & Session", "Select asset")
-asset_key = st.segmented_control(
-    "Market",
-    options=list(ASSETS.keys()),
-    default="GOLD",
-    format_func=lambda k: f"{ASSETS[k]['icon']} {ASSETS[k]['label']}",
-    width="stretch",
-    label_visibility="collapsed",
-) or "GOLD"
-
+# --- 2. Market Open / Close Timer at the VERY TOP ---
+current_asset_key = st.session_state.get("market_selector", "GOLD") or "GOLD"
+top_cfg = ASSETS[current_asset_key]
 now_myt_top = datetime.now(MYT)
-asset_cfg = ASSETS[asset_key]
-sess_status, sess_color, sess_countdown = get_market_session_status(asset_cfg["session_mode"], now_myt_top)
+sess_status, sess_color, sess_countdown = get_market_session_status(top_cfg["session_mode"], now_myt_top)
 
 st.markdown(
     f"""
     <div class="session-bar">
         <div>
             <span style="color:{sess_color}; font-weight:700;">● {sess_status}</span>
-            <span style="color:#cbd5e1;"> · {asset_cfg['session_text']}</span>
+            <span style="color:#cbd5e1;"> · {top_cfg['label']} ({top_cfg['session_text']})</span>
         </div>
         <div style="color:#f8fafc; font-weight:700;">{sess_countdown}</div>
     </div>
     """,
     unsafe_allow_html=True,
 )
+
+# --- 3. Front-Page Controls (Market, Account Mode Default USD, Timeframe, Risk) ---
+section_headline("Market", "Select asset")
+asset_key = st.segmented_control(
+    "Market",
+    options=list(ASSETS.keys()),
+    default="GOLD",
+    key="market_selector",
+    format_func=lambda k: f"{ASSETS[k]['icon']} {ASSETS[k]['label']}",
+    width="stretch",
+    label_visibility="collapsed",
+) or "GOLD"
+asset_cfg = ASSETS[asset_key]
+
+section_headline("Account Mode", "Default: Standard USD ($)")
+account_mode = st.segmented_control(
+    "Account Mode",
+    options=["Standard USD ($)", "USD Cent (USC ¢)"],
+    default="Standard USD ($)",
+    width="stretch",
+    label_visibility="collapsed",
+) or "Standard USD ($)"
 
 section_headline("Timeframe", "Candle interval")
 timeframe = st.segmented_control(
@@ -528,15 +541,12 @@ def fetch_news(query):
 
 
 # --- Sidebar Settings + Live News ---
-st.sidebar.header("1. Display & Account Mode")
-account_mode = st.sidebar.radio("Account Type", ["USD Cent (USC ¢)", "Standard USD ($)"], index=0)
-
-st.sidebar.header("2. News & Auto-Update")
+st.sidebar.header("1. News & Auto-Update")
 news_weight = st.sidebar.slider("News Weight (%)", 0, 40, 20, 5)
 auto_refresh = st.sidebar.selectbox("Auto-update every", ["Off", "30s", "1m", "5m"], index=2)
 run_every_val = None if auto_refresh == "Off" else auto_refresh
 
-st.sidebar.header("3. Telegram Push Alerts")
+st.sidebar.header("2. Telegram Push Alerts")
 tg_auto_push = st.sidebar.toggle("Auto-push new BUY/SELL signals", value=True)
 tg_silent = st.sidebar.toggle("Silent notifications", value=False)
 st.sidebar.text_input("Bot Token (optional override)", type="password", key="tg_token_override")
