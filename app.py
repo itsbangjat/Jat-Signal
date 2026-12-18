@@ -3,7 +3,6 @@ from urllib.parse import quote
 import feedparser
 import numpy as np
 import pandas as pd
-import requests
 from sklearn.ensemble import RandomForestClassifier
 import streamlit as st
 import streamlit.components.v1 as components
@@ -49,6 +48,12 @@ ASSETS = {
         "unit_label": "bbl",
         "icon": "🛢️",
     },
+}
+
+RISK_PRESETS = {
+    "Low": {"risk_pct": 0.5, "atr_mult": 1.8, "rr": 2.5, "conf": 58, "color": "#10b981"},
+    "Mid": {"risk_pct": 1.0, "atr_mult": 1.5, "rr": 2.0, "conf": 54, "color": "#fbbf24"},
+    "High": {"risk_pct": 2.5, "atr_mult": 1.0, "rr": 1.5, "conf": 51, "color": "#f43f5e"},
 }
 
 # --- Pro Terminal CSS + PWA Meta Tags ---
@@ -193,9 +198,26 @@ with sel2:
     timeframe = st.selectbox(
         "Timeframe",
         ["1m", "5m", "15m", "1h", "1d"],
-        index=3,  # Default to 1h
+        index=3,
         label_visibility="collapsed",
     )
+
+# --- Front-Page Entry Risk Option (Low / Mid / High) ---
+risk_profile = st.segmented_control(
+    "Entry Risk Level",
+    options=["Low", "Mid", "High"],
+    default="Mid",
+    format_func=lambda x: f"{'🟢' if x == 'Low' else ('🟡' if x == 'Mid' else '🔴')} {x} Risk",
+    width="stretch",
+)
+if not risk_profile:
+    risk_profile = "Mid"
+
+p = RISK_PRESETS[risk_profile]
+risk_pct = p["risk_pct"]
+atr_sl_mult = p["atr_mult"]
+risk_reward = p["rr"]
+conf_threshold = p["conf"]
 
 asset_cfg = ASSETS[asset_key]
 ticker = asset_cfg["ticker"]
@@ -205,33 +227,11 @@ period = period_map[timeframe]
 tv_interval_map = {"1m": "1", "5m": "5", "15m": "15", "1h": "60", "1d": "D"}
 tv_interval = tv_interval_map[timeframe]
 
-# --- Sidebar Settings ---
-st.sidebar.header("1. Account & Currency")
+# --- Minimal Sidebar Settings (Account Balance Removed) ---
+st.sidebar.header("1. Display & Account Mode")
 account_mode = st.sidebar.radio("Account Type", ["USD Cent (USC ¢)", "Standard USD ($)"], index=0)
-input_currency = st.sidebar.radio("Balance Currency", ["MYR (RM)", "USD ($)"], index=0)
-raw_balance = st.sidebar.number_input(
-    f"Account Balance ({'MYR' if input_currency == 'MYR (RM)' else 'USD'})",
-    value=500.0 if input_currency == "MYR (RM)" else 100.0,
-    step=50.0,
-)
 
-st.sidebar.header("2. Risk Profile")
-risk_profile = st.sidebar.selectbox("Profile", ["Conservative", "Moderate", "Aggressive", "Custom"], index=1)
-profile_presets = {
-    "Conservative": {"risk_pct": 0.5, "atr_mult": 1.8, "rr": 2.5, "conf": 58},
-    "Moderate": {"risk_pct": 1.0, "atr_mult": 1.5, "rr": 2.0, "conf": 54},
-    "Aggressive": {"risk_pct": 2.5, "atr_mult": 1.0, "rr": 1.5, "conf": 51},
-}
-if risk_profile == "Custom":
-    risk_pct = st.sidebar.slider("Risk per Trade (%)", 0.25, 5.0, 1.0, 0.25)
-    atr_sl_mult = st.sidebar.slider("SL ATR Multiplier", 0.5, 3.0, 1.5, 0.1)
-    risk_reward = st.sidebar.slider("Risk-to-Reward (TP)", 1.0, 4.0, 2.0, 0.1)
-    conf_threshold = st.sidebar.slider("Min Confidence (%)", 50, 70, 54, 1)
-else:
-    p = profile_presets[risk_profile]
-    risk_pct, atr_sl_mult, risk_reward, conf_threshold = p["risk_pct"], p["atr_mult"], p["rr"], p["conf"]
-
-st.sidebar.header("3. News & Auto-Update")
+st.sidebar.header("2. News & Auto-Update")
 news_weight = st.sidebar.slider("News Weight (%)", 0, 40, 20, 5)
 auto_refresh = st.sidebar.selectbox("Auto-update every", ["Off", "30s", "1m", "5m"], index=2)
 run_every_val = None if auto_refresh == "Off" else auto_refresh
@@ -350,7 +350,7 @@ def predict_signal(df, min_conf, news_score, news_wt_pct):
     return "WAIT", max(combined, 1 - combined) * 100, ml_prob_up * 100
 
 
-def render_live_ticker(entry_usd, usd_myr, signal, is_cent, units, accent, label):
+def render_live_ticker(entry_usd, usd_myr, signal, is_cent, accent, label):
     dir_sign = 1 if signal == "BUY" else (-1 if signal == "SELL" else 0)
     tick_step = max(entry_usd * 0.00018, 0.01)
     html = f"""
@@ -381,20 +381,15 @@ def render_live_ticker(entry_usd, usd_myr, signal, is_cent, units, accent, label
           <div id="pm" class="sub">≈ RM {(entry_usd * usd_myr):,.2f}</div>
         </div>
         <div style="text-align:right;">
-          <div style="font-size:0.64rem; color:#94a3b8; letter-spacing:0.08em;">
-            {"FLOAT P/L (" + ("USC" if is_cent else "USD") + ")" if dir_sign != 0 else "FX RATE"}
+          <div style="font-size:0.64rem; color:#94a3b8; letter-spacing:0.08em;">USD / MYR</div>
+          <div style="font-family:'Orbitron',sans-serif; font-size:1rem; font-weight:700; color:#38bdf8;">
+            RM {usd_myr:.4f}
           </div>
-          <div id="pnl" style="font-family:'Orbitron',sans-serif; font-size:1rem; font-weight:700; color:#38bdf8;">
-            {"0.00" if dir_sign != 0 else f"RM {usd_myr:.4f}"}
-          </div>
-          <div id="pnlm" class="sub">
-            {"RM 0.00" if dir_sign != 0 else f"1 USD = {usd_myr*100:.0f} USC"}
-          </div>
+          <div class="sub">{"1 USD = " + f"{usd_myr*100:.0f} USC" if is_cent else "Standard USD"}</div>
         </div>
       </div>
       <script>
-        const base = {entry_usd}, fx = {usd_myr}, dir = {dir_sign}, units = {units};
-        const step = {tick_step}, isCent = {"true" if is_cent else "false"};
+        const base = {entry_usd}, fx = {usd_myr}, step = {tick_step};
         let cur = base;
         setInterval(() => {{
           const d = (Math.random() - 0.495) * step;
@@ -403,15 +398,6 @@ def render_live_ticker(entry_usd, usd_myr, signal, is_cent, units, accent, label
           pe.textContent = "$" + cur.toLocaleString("en-US", {{minimumFractionDigits:2, maximumFractionDigits:2}});
           pe.style.color = d >= 0 ? "#10b981" : "#f43f5e";
           document.getElementById("pm").textContent = "≈ RM " + (cur * fx).toLocaleString("en-US", {{minimumFractionDigits:2, maximumFractionDigits:2}});
-          if (dir !== 0) {{
-            const pnlUsd = (cur - base) * dir * units;
-            const val = isCent ? pnlUsd * 100 : pnlUsd;
-            const e = document.getElementById("pnl");
-            e.textContent = (val >= 0 ? "+" : "") + val.toFixed(2) + (isCent ? " ¢" : " $");
-            e.style.color = val >= 0 ? "#10b981" : "#f43f5e";
-            const m = pnlUsd * fx;
-            document.getElementById("pnlm").textContent = (m >= 0 ? "+RM " : "-RM ") + Math.abs(m).toFixed(2);
-          }}
         }}, 850);
       </script>
     </body>
@@ -452,13 +438,6 @@ def live_terminal_panel():
     usd_myr = fetch_usd_myr_rate()
     is_cent = account_mode == "USD Cent (USC ¢)"
 
-    balance_myr = raw_balance if input_currency == "MYR (RM)" else raw_balance * usd_myr
-    balance_usd = balance_myr / usd_myr
-    balance_usc = balance_usd * 100.0
-    risk_usd = balance_usd * (risk_pct / 100.0)
-    risk_myr = risk_usd * usd_myr
-    risk_usc = risk_usd * 100.0
-
     raw_df = fetch_yf_data(ticker, period, timeframe)
     if len(raw_df) < 80:
         st.error("Not enough candles returned right now. Try switching timeframe or refreshing.")
@@ -470,13 +449,11 @@ def live_terminal_panel():
 
     signal, confidence, ml_up_prob = predict_signal(df, conf_threshold, news_score, news_weight)
     latest = df.iloc[-1]
-    candle_ts = df.index[-1]
-    candle_str = str(candle_ts)
+    candle_str = str(df.index[-1])
     entry = float(latest["Close"])
     atr = float(latest["ATR"])
     sl_dist = atr * atr_sl_mult
     tp_dist = sl_dist * risk_reward
-    units = risk_usd / sl_dist if sl_dist > 0 else 0
     news_mood = "BULLISH" if news_score >= 0.05 else ("BEARISH" if news_score <= -0.05 else "NEUTRAL")
 
     if signal == "BUY":
@@ -490,7 +467,7 @@ def live_terminal_panel():
         sl = tp1 = tp2 = None
 
     # Log NEW signal with exact Date & Time (MYT)
-    state_key = f"{asset_key}_{timeframe}"
+    state_key = f"{asset_key}_{timeframe}_{risk_profile}"
     prev_sig = st.session_state.last_signal_keys.get(state_key)
     cur_sig_id = f"{signal}_{candle_str}"
 
@@ -501,22 +478,22 @@ def live_terminal_panel():
             "Time (MYT)": now_myt.strftime("%I:%M:%S %p"),
             "Asset": asset_cfg["label"],
             "TF": timeframe,
+            "Risk": risk_profile,
             "Signal": signal,
             "Entry ($)": round(entry, 2),
             "SL ($)": round(sl, 2),
             "TP2 ($)": round(tp2, 2),
             "Conf": f"{confidence:.1f}%",
         })
-        st.toast(f"NEW {signal} · {asset_cfg['label']} ({timeframe}) at ${entry:,.2f}", icon="⚡")
+        st.toast(f"NEW {signal} ({risk_profile} Risk) · {asset_cfg['label']} at ${entry:,.2f}", icon="⚡")
 
-    render_live_ticker(entry, usd_myr, signal, is_cent, units, asset_cfg["accent"], asset_cfg["label"])
+    render_live_ticker(entry, usd_myr, signal, is_cent, asset_cfg["accent"], asset_cfg["label"])
 
-    risk_display = f"{risk_usc:,.1f} USC (RM {risk_myr:,.2f})" if is_cent else f"${risk_usd:,.2f} (RM {risk_myr:,.2f})"
     st.markdown(
         f"""
         <div class="pro-card" style="border-color:{border_c};">
             <div style="font-size:0.7rem; color:{asset_cfg['accent']}; letter-spacing:0.12em; font-weight:700;">
-                {asset_cfg['icon']} {asset_cfg['label'].upper()} · {timeframe.upper()} · {risk_profile.upper()}
+                {asset_cfg['icon']} {asset_cfg['label'].upper()} · {timeframe.upper()} · {risk_profile.upper()} RISK
             </div>
             <div style="font-family:'Orbitron',sans-serif; font-size:2.1rem; font-weight:900; color:{txt_c}; margin:4px 0;">
                 {signal}
@@ -542,7 +519,7 @@ def live_terminal_panel():
                     <div class="level-sub">RM {entry * usd_myr:,.2f}</div>
                 </div>
                 <div class="level-box" style="border-color:rgba(244,63,94,0.45);">
-                    <div class="level-label">STOP LOSS (SL)</div>
+                    <div class="level-label">STOP LOSS ({atr_sl_mult}x ATR)</div>
                     <div class="level-val" style="color:#f43f5e;">${sl:,.2f}</div>
                     <div class="level-sub">RM {sl * usd_myr:,.2f}</div>
                 </div>
@@ -552,7 +529,7 @@ def live_terminal_panel():
                     <div class="level-sub">RM {tp1 * usd_myr:,.2f}</div>
                 </div>
                 <div class="level-box" style="border-color:rgba(16,185,129,0.65);">
-                    <div class="level-label">TAKE PROFIT 2</div>
+                    <div class="level-label">TAKE PROFIT 2 ({risk_reward}R)</div>
                     <div class="level-val" style="color:#10b981;">${tp2:,.2f}</div>
                     <div class="level-sub">RM {tp2 * usd_myr:,.2f}</div>
                 </div>
@@ -563,7 +540,9 @@ def live_terminal_panel():
     else:
         st.info(f"Price **${entry:,.2f}** (RM {entry*usd_myr:,.2f}) · ATR **${atr:.2f}** · Waiting for ≥{conf_threshold}% confidence.")
 
-    st.caption(f"Risk ({risk_pct:.2f}%): **{risk_display}** · Size: **~{units:.3f} {asset_cfg['unit_label']}** · Bal: **{'{:,.0f} USC'.format(balance_usc) if is_cent else '${:,.2f}'.format(balance_usd)}**")
+    st.caption(
+        f"Risk Mode: **{risk_profile}** (Suggested risk: **{risk_pct:.1f}%**/trade · SL **{atr_sl_mult}x ATR** · TP **{risk_reward}R**)"
+    )
 
     if st.button("↻ FORCE REFRESH NOW"):
         st.cache_data.clear()
