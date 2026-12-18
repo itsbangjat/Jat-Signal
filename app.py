@@ -1,3 +1,5 @@
+Here is the complete **v4.5** app.py with all previous updates and **pips gained, pips lost, net pips, per-signal pips bar chart, and per-risk-tier pips table** included in the **Performance (📈 PERF)** tab.
+```python
 from datetime import datetime, timedelta, timezone
 from urllib.parse import quote
 import feedparser
@@ -11,7 +13,7 @@ import streamlit.components.v1 as components
 from vaderSentiment.vaderSentiment import SentimentIntensityAnalyzer
 import yfinance as yf
 
-APP_VERSION = "v4.4"
+APP_VERSION = "v4.5"
 MYT = timezone(timedelta(hours=8))
 
 st.set_page_config(
@@ -33,6 +35,7 @@ ASSETS = {
         "icon": "🥇",
         "session_mode": "futures_cme",
         "session_text": "CME Mon–Sat 07:00–06:00 MYT (STD)",
+        "pip_size": 0.1,
     },
     "BITCOIN": {
         "label": "Bitcoin",
@@ -44,6 +47,7 @@ ASSETS = {
         "icon": "₿",
         "session_mode": "crypto_24_7",
         "session_text": "24/7 Continuous (No close)",
+        "pip_size": 1.0,
     },
     "OIL": {
         "label": "Oil",
@@ -55,8 +59,11 @@ ASSETS = {
         "icon": "🛢️",
         "session_mode": "futures_cme",
         "session_text": "CME Mon–Sat 07:00–06:00 MYT (STD)",
+        "pip_size": 0.01,
     },
 }
+
+PIP_SIZE_BY_LABEL = {cfg["label"]: cfg["pip_size"] for cfg in ASSETS.values()}
 
 TIMEFRAMES = ["1m", "5m", "15m", "1h", "1d"]
 
@@ -729,6 +736,8 @@ def analyze_current_trend(df):
 def build_risk_orders_from_history(df, asset_label, tf_str):
     orders = []
     sample_indices = list(range(max(20, len(df) - 36), len(df) - 1, 6)) + [len(df) - 1]
+    pip_size = PIP_SIZE_BY_LABEL.get(asset_label, 0.1)
+
     for idx in sample_indices:
         row = df.iloc[idx]
         entry = float(row["Close"])
@@ -762,9 +771,10 @@ def build_risk_orders_from_history(df, asset_label, tf_str):
                         status, r_pnl, exit_price = "CLOSED (TP)", r_cfg["rr"], tp
                         break
 
+            move = (exit_price - entry) if direction == "BUY" else (entry - exit_price)
             if status == "OPEN":
-                move = (exit_price - entry) if direction == "BUY" else (entry - exit_price)
                 r_pnl = round(move / sl_dist, 2)
+            pips_val = round(move / pip_size, 1)
 
             orders.append({
                 "id": f"{asset_label}_{tf_str}_{r_name}_{idx}",
@@ -779,6 +789,7 @@ def build_risk_orders_from_history(df, asset_label, tf_str):
                 "TP": round(tp, 2),
                 "Status": status,
                 "R_PnL": round(r_pnl, 2),
+                "Pips": pips_val,
                 "Risk_Pct": r_cfg["risk_pct"],
             })
     return orders
@@ -923,6 +934,7 @@ def live_terminal_panel():
                 "TP": round(tp2, 2),
                 "Status": "OPEN",
                 "R_PnL": 0.0,
+                "Pips": 0.0,
                 "Risk_Pct": risk_pct,
             })
             st.toast(f"NEW {signal} ({risk_profile}) · {asset_cfg['label']} @ ${entry:,.2f}", icon="⚡")
@@ -1074,6 +1086,12 @@ with tab2:
 with tab3:
     section_headline("Performance Analytics", "Filter by risk tier")
     orders_df = pd.DataFrame(st.session_state.orders_log)
+
+    if not orders_df.empty and "Pips" not in orders_df.columns:
+        orders_df["Pips"] = 0.0
+    elif not orders_df.empty:
+        orders_df["Pips"] = pd.to_numeric(orders_df["Pips"], errors="coerce").fillna(0.0)
+
     risk_filter = st.segmented_control(
         "Performance Risk Filter",
         options=["All", "Low", "Mid", "High"],
@@ -1098,11 +1116,21 @@ with tab3:
         total_r = filtered["R_PnL"].sum()
         closed_r = closed_df["R_PnL"].sum() if closed_count else 0.0
 
+        pips_gained = float(filtered.loc[filtered["Pips"] > 0, "Pips"].sum())
+        pips_lost = float(filtered.loc[filtered["Pips"] < 0, "Pips"].sum())
+        net_pips = float(filtered["Pips"].sum())
+
         k1, k2, k3, k4 = st.columns(4)
         k1.metric("Win %", f"{win_pct:.1f}%", f"{tp_count} TP")
         k2.metric("Loss %", f"{loss_pct:.1f}%", f"{sl_count} SL")
         k3.metric("Open/Cl", f"{open_count}/{closed_count}", f"{total_orders}")
         k4.metric("Net R", f"{total_r:+.2f}R", f"{closed_r:+.2f}R")
+
+        section_headline("Pips Breakdown", "Previous signals gain / loss")
+        p1, p2, p3 = st.columns(3)
+        p1.metric("Pips Gained", f"+{pips_gained:,.1f}", "Winning moves")
+        p2.metric("Pips Lost", f"{pips_lost:,.1f}", "Losing moves")
+        p3.metric("Net Pips", f"{net_pips:+,.1f}", "Cumulative")
 
         tp_s, sl_s, op_s = tp_count / total_orders * 100, sl_count / total_orders * 100, open_count / total_orders * 100
         st.markdown(
@@ -1140,15 +1168,37 @@ with tab3:
                 fig.add_trace(go.Scatter(
                     x=sub["Trade_No"], y=sub["Cum_R"], mode="markers",
                     marker=dict(color=color, size=8, symbol=symbol), name=label,
-                    customdata=np.stack([sub["Asset"], sub["Side"], sub["Risk"], sub["R_PnL"], sub["Entry"], sub["SL"], sub["TP"]], axis=-1),
-                    hovertemplate="<b>%{customdata[0]} · %{customdata[1]} (%{customdata[2]})</b><br>E $%{customdata[4]:,.2f} · SL $%{customdata[5]:,.2f} · TP $%{customdata[6]:,.2f}<br>P/L %{customdata[3]:+.2f}R · Cum %{y:+.2f}R<extra></extra>",
+                    customdata=np.stack([sub["Asset"], sub["Side"], sub["Risk"], sub["R_PnL"], sub["Pips"], sub["Entry"], sub["SL"], sub["TP"]], axis=-1),
+                    hovertemplate="<b>%{customdata[0]} · %{customdata[1]} (%{customdata[2]})</b><br>E $%{customdata[5]:,.2f} · SL $%{customdata[6]:,.2f} · TP $%{customdata[7]:,.2f}<br>P/L %{customdata[3]:+.2f}R (<b>%{customdata[4]:+.1f} pips</b>) · Cum %{y:+.2f}R<extra></extra>",
                 ))
         fig.update_layout(
             template="plotly_dark", paper_bgcolor="rgba(0,0,0,0)", plot_bgcolor="rgba(10,16,30,0.72)",
-            height=245, margin=dict(l=6, r=6, t=26, b=6),
+            height=230, margin=dict(l=6, r=6, t=26, b=6),
             legend=dict(orientation="h", y=1.12, x=1, xanchor="right", font=dict(size=10)),
         )
         st.plotly_chart(fig, use_container_width=True)
+
+        section_headline("Pips Per Signal", "Green = Gain · Red = Loss")
+        bar_colors = ["#10b981" if v >= 0 else "#f43f5e" for v in eq["Pips"]]
+        pip_fig = go.Figure(
+            data=[
+                go.Bar(
+                    x=eq["Trade_No"],
+                    y=eq["Pips"],
+                    marker_color=bar_colors,
+                    customdata=np.stack([eq["Asset"], eq["Side"], eq["Risk"], eq["Status"]], axis=-1),
+                    hovertemplate="<b>#%{x} %{customdata[0]} · %{customdata[1]} (%{customdata[2]})</b><br>Status: %{customdata[3]}<br><b>%{y:+.1f} pips</b><extra></extra>",
+                )
+            ]
+        )
+        pip_fig.add_hline(y=0, line_dash="dot", line_color="rgba(148,163,184,0.35)")
+        pip_fig.update_layout(
+            template="plotly_dark", paper_bgcolor="rgba(0,0,0,0)", plot_bgcolor="rgba(10,16,30,0.72)",
+            height=190, margin=dict(l=6, r=6, t=10, b=6),
+            yaxis_title="Pips",
+            xaxis_title="Signal #",
+        )
+        st.plotly_chart(pip_fig, use_container_width=True)
 
         c_left, c_right = st.columns([1, 1.4])
         with c_left:
@@ -1173,7 +1223,7 @@ with tab3:
                 rows.append({
                     "Risk": r_lvl, "Op": int(r_op), "TP": int(r_tp), "SL": int(r_sl),
                     "Win": f"{r_tp/r_cl*100:.0f}%" if r_cl else "—",
-                    "Loss": f"{r_sl/r_cl*100:.0f}%" if r_cl else "—",
+                    "Pips": f"{sub['Pips'].sum():+.1f}",
                     "R": f"{sub['R_PnL'].sum():+.2f}",
                 })
             st.dataframe(pd.DataFrame(rows), use_container_width=True, hide_index=True)
@@ -1181,6 +1231,8 @@ with tab3:
 with tab4:
     section_headline("Order History", "Filter by state & risk")
     orders_df = pd.DataFrame(st.session_state.orders_log)
+    if not orders_df.empty and "Pips" not in orders_df.columns:
+        orders_df["Pips"] = 0.0
     f1, f2 = st.columns(2)
     status_tab = f1.selectbox("State", ["All", "OPEN", "CLOSED (TP)", "CLOSED (SL)"], label_visibility="collapsed")
     risk_tab = f2.selectbox("Risk", ["All", "Low", "Mid", "High"], label_visibility="collapsed")
@@ -1195,6 +1247,7 @@ with tab4:
         b_cls = "badge-open" if o["Status"] == "OPEN" else ("badge-tp" if "TP" in o["Status"] else "badge-sl")
         s_col = "#10b981" if o["Side"] == "BUY" else "#f43f5e"
         p_col = "#10b981" if o["R_PnL"] >= 0 else "#f43f5e"
+        pips_val = float(o.get("Pips", 0.0))
         st.markdown(
             f"""
             <div class="order-card">
@@ -1208,9 +1261,11 @@ with tab4:
                 </div>
                 <div style="text-align:right;">
                     <span class="{b_cls}">{o['Status']}</span>
-                    <div style="font-family:'JetBrains Mono',monospace; font-size:0.72rem; font-weight:700; color:{p_col};">{o['R_PnL']:+.2f}R</div>
+                    <div style="font-family:'JetBrains Mono',monospace; font-size:0.72rem; font-weight:700; color:{p_col};">{o['R_PnL']:+.2f}R · {pips_val:+.1f}p</div>
                 </div>
             </div>
             """,
             unsafe_allow_html=True,
         )
+
+```
