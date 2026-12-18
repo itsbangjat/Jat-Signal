@@ -153,7 +153,7 @@ def format_signal_alert(asset_label, tf_str, risk_name, signal, conf, entry, sl,
     )
 
 
-# --- Compact Futuristic CSS ---
+# --- Compact Futuristic CSS + Centered Tab Bar ---
 st.markdown(
     """
     <meta name="apple-mobile-web-app-capable" content="yes">
@@ -221,6 +221,26 @@ st.markdown(
         }
         div[data-testid="stSegmentedControl"] {
             margin-bottom: 0.35rem;
+        }
+        div[data-testid="stTabs"] [role="tablist"],
+        div[data-testid="stTabList"] {
+            display: flex;
+            justify-content: center;
+            align-items: center;
+            gap: 6px;
+            width: 100%;
+            border-bottom: 1px solid rgba(148, 163, 184, 0.16);
+        }
+        div[data-testid="stTabs"] [role="tab"],
+        div[data-testid="stTabList"] [role="tab"] {
+            flex: 1 1 0;
+            justify-content: center;
+            text-align: center;
+            font-family: 'JetBrains Mono', monospace;
+            font-size: 0.72rem;
+            font-weight: 700;
+            padding: 8px 6px;
+            border-radius: 10px 10px 0 0;
         }
         .stButton > button {
             width: 100%;
@@ -386,6 +406,7 @@ period_map = {"1m": "7d", "5m": "30d", "15m": "60d", "1h": "1y", "1d": "5y"}
 period = period_map[timeframe]
 tv_interval_map = {"1m": "1", "5m": "5", "15m": "15", "1h": "60", "1d": "D"}
 tv_interval = tv_interval_map[timeframe]
+
 
 # --- Data & FX Functions ---
 @st.cache_data(ttl=30)
@@ -816,7 +837,7 @@ def live_terminal_panel():
             st.toast(info, icon="✅" if ok else "⚠️")
 
 
-# --- Pro Tabs (News moved to Sidebar) ---
+# --- Pro Tabs (Centered; News moved to Sidebar) ---
 tab1, tab2, tab3, tab4 = st.tabs(["⚡ SIGNAL", "📊 CHART", "📈 PERF", "🕒 ORDERS"])
 
 with tab1:
