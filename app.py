@@ -3,6 +3,7 @@ from urllib.parse import quote
 import feedparser
 import numpy as np
 import pandas as pd
+import plotly.graph_objects as go
 from sklearn.ensemble import RandomForestClassifier
 import streamlit as st
 import streamlit.components.v1 as components
@@ -19,7 +20,7 @@ st.set_page_config(
     initial_sidebar_state="collapsed",
 )
 
-# --- Asset Configuration ---
+# --- Asset & Risk Configuration ---
 ASSETS = {
     "GOLD": {
         "label": "Gold (XAU)",
@@ -56,7 +57,7 @@ RISK_PRESETS = {
     "High": {"risk_pct": 2.5, "atr_mult": 1.0, "rr": 1.5, "conf": 51, "color": "#f43f5e"},
 }
 
-# --- Pro Terminal CSS + PWA Meta Tags ---
+# --- Polished Pro Terminal CSS + PWA Meta Tags ---
 st.markdown(
     """
     <meta name="apple-mobile-web-app-capable" content="yes">
@@ -67,21 +68,24 @@ st.markdown(
     <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;600;700&family=Orbitron:wght@600;800;900&family=JetBrains+Mono:wght@500;700&display=swap" rel="stylesheet">
     <style>
         .stApp {
-            background: radial-gradient(circle at 15% 0%, #10192e 0%, #060911 52%, #03050a 100%);
+            background:
+                radial-gradient(circle at 12% 0%, rgba(56, 189, 248, 0.14) 0%, transparent 42%),
+                radial-gradient(circle at 88% 8%, rgba(251, 191, 36, 0.10) 0%, transparent 38%),
+                linear-gradient(180deg, #070b14 0%, #04060c 100%);
             color: #e2e8f0;
             font-family: 'Inter', sans-serif;
         }
         .block-container {
-            padding-top: 0.9rem;
-            padding-left: 0.8rem;
-            padding-right: 0.8rem;
-            padding-bottom: 2.2rem;
+            padding-top: 0.85rem;
+            padding-left: 0.78rem;
+            padding-right: 0.78rem;
+            padding-bottom: 2.4rem;
         }
         .brand-title {
             font-family: 'Orbitron', sans-serif;
-            font-size: 1.25rem;
+            font-size: 1.22rem;
             font-weight: 900;
-            letter-spacing: 0.08em;
+            letter-spacing: 0.09em;
             color: #f8fafc;
         }
         .live-pill {
@@ -89,7 +93,7 @@ st.markdown(
             align-items: center;
             gap: 6px;
             font-family: 'JetBrains Mono', monospace;
-            font-size: 0.68rem;
+            font-size: 0.67rem;
             font-weight: 700;
             color: #10b981;
             background: rgba(16, 185, 129, 0.12);
@@ -113,27 +117,28 @@ st.markdown(
         }
         .stButton > button {
             width: 100%;
-            min-height: 40px;
+            min-height: 39px;
             font-family: 'JetBrains Mono', monospace;
-            font-size: 0.78rem;
+            font-size: 0.76rem;
             font-weight: 700;
             letter-spacing: 0.06em;
             color: #e2e8f0;
-            background: rgba(30, 41, 59, 0.65);
-            border: 1px solid rgba(148, 163, 184, 0.28);
-            border-radius: 10px;
+            background: linear-gradient(180deg, rgba(30, 41, 59, 0.8), rgba(15, 23, 42, 0.85));
+            border: 1px solid rgba(148, 163, 184, 0.25);
+            border-radius: 11px;
         }
         .stButton > button:hover {
             border-color: #38bdf8;
             color: #38bdf8;
         }
         .pro-card {
-            background: rgba(13, 20, 36, 0.8);
+            background: linear-gradient(160deg, rgba(15, 23, 42, 0.88), rgba(8, 13, 25, 0.92));
             backdrop-filter: blur(14px);
-            border-radius: 16px;
-            padding: 15px;
+            border-radius: 18px;
+            padding: 16px;
             margin: 8px 0 12px 0;
-            border: 1px solid rgba(148, 163, 184, 0.2);
+            border: 1px solid rgba(148, 163, 184, 0.22);
+            box-shadow: 0 12px 32px rgba(0, 0, 0, 0.35);
             text-align: center;
         }
         .level-grid {
@@ -143,17 +148,17 @@ st.markdown(
             margin-bottom: 10px;
         }
         .level-box {
-            background: rgba(9, 14, 26, 0.88);
+            background: linear-gradient(180deg, rgba(13, 20, 36, 0.94), rgba(7, 11, 20, 0.96));
             border: 1px solid rgba(148, 163, 184, 0.2);
-            border-radius: 12px;
+            border-radius: 13px;
             padding: 10px 8px;
             text-align: center;
         }
         .level-label {
-            font-size: 0.68rem;
+            font-size: 0.66rem;
             color: #94a3b8;
-            letter-spacing: 0.08em;
-            font-weight: 600;
+            letter-spacing: 0.09em;
+            font-weight: 700;
         }
         .level-val {
             font-family: 'JetBrains Mono', monospace;
@@ -163,15 +168,55 @@ st.markdown(
         }
         .level-sub {
             font-family: 'JetBrains Mono', monospace;
-            font-size: 0.68rem;
+            font-size: 0.67rem;
             color: #64748b;
             margin-top: 1px;
         }
         .sig-timestamp {
             font-family: 'JetBrains Mono', monospace;
-            font-size: 0.7rem;
+            font-size: 0.69rem;
             color: #94a3b8;
             margin-top: 6px;
+        }
+        .order-card {
+            background: rgba(12, 19, 34, 0.88);
+            border: 1px solid rgba(148, 163, 184, 0.18);
+            border-radius: 13px;
+            padding: 11px 13px;
+            margin-bottom: 8px;
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+        }
+        .badge-open {
+            font-family: 'JetBrains Mono', monospace;
+            font-size: 0.66rem;
+            font-weight: 700;
+            color: #38bdf8;
+            background: rgba(56, 189, 248, 0.14);
+            border: 1px solid rgba(56, 189, 248, 0.4);
+            padding: 2px 8px;
+            border-radius: 999px;
+        }
+        .badge-tp {
+            font-family: 'JetBrains Mono', monospace;
+            font-size: 0.66rem;
+            font-weight: 700;
+            color: #10b981;
+            background: rgba(16, 185, 129, 0.14);
+            border: 1px solid rgba(16, 185, 129, 0.4);
+            padding: 2px 8px;
+            border-radius: 999px;
+        }
+        .badge-sl {
+            font-family: 'JetBrains Mono', monospace;
+            font-size: 0.66rem;
+            font-weight: 700;
+            color: #f43f5e;
+            background: rgba(244, 63, 94, 0.14);
+            border: 1px solid rgba(244, 63, 94, 0.4);
+            padding: 2px 8px;
+            border-radius: 999px;
         }
     </style>
     """,
@@ -181,7 +226,7 @@ st.markdown(
 # --- Top Brand Bar ---
 top_l, top_r = st.columns([3, 1])
 with top_l:
-    st.markdown("<div class='brand-title'>⚡ APEX <span style='color:#38bdf8;'>AI</span> TERMINAL</div>", unsafe_allow_html=True)
+    st.markdown("<div class='brand-title'>⚡ APEX <span style='color:#38bdf8;'>AI</span> PRO</div>", unsafe_allow_html=True)
 with top_r:
     st.markdown("<div style='text-align:right; padding-top:2px;'><span class='live-pill'><span class='pulse-dot'></span>LIVE</span></div>", unsafe_allow_html=True)
 
@@ -214,10 +259,7 @@ if not risk_profile:
     risk_profile = "Mid"
 
 p = RISK_PRESETS[risk_profile]
-risk_pct = p["risk_pct"]
-atr_sl_mult = p["atr_mult"]
-risk_reward = p["rr"]
-conf_threshold = p["conf"]
+risk_pct, atr_sl_mult, risk_reward, conf_threshold = p["risk_pct"], p["atr_mult"], p["rr"], p["conf"]
 
 asset_cfg = ASSETS[asset_key]
 ticker = asset_cfg["ticker"]
@@ -227,7 +269,7 @@ period = period_map[timeframe]
 tv_interval_map = {"1m": "1", "5m": "5", "15m": "15", "1h": "60", "1d": "D"}
 tv_interval = tv_interval_map[timeframe]
 
-# --- Minimal Sidebar Settings (Account Balance Removed) ---
+# --- Minimal Sidebar Settings ---
 st.sidebar.header("1. Display & Account Mode")
 account_mode = st.sidebar.radio("Account Type", ["USD Cent (USC ¢)", "Standard USD ($)"], index=0)
 
@@ -236,9 +278,9 @@ news_weight = st.sidebar.slider("News Weight (%)", 0, 40, 20, 5)
 auto_refresh = st.sidebar.selectbox("Auto-update every", ["Off", "30s", "1m", "5m"], index=2)
 run_every_val = None if auto_refresh == "Off" else auto_refresh
 
-# --- Session State for Timestamped Signal History ---
-if "signal_history" not in st.session_state:
-    st.session_state.signal_history = []
+# --- Session State ---
+if "orders_log" not in st.session_state:
+    st.session_state.orders_log = []
 if "last_signal_keys" not in st.session_state:
     st.session_state.last_signal_keys = {}
 
@@ -350,8 +392,70 @@ def predict_signal(df, min_conf, news_score, news_wt_pct):
     return "WAIT", max(combined, 1 - combined) * 100, ml_prob_up * 100
 
 
-def render_live_ticker(entry_usd, usd_myr, signal, is_cent, accent, label):
-    dir_sign = 1 if signal == "BUY" else (-1 if signal == "SELL" else 0)
+def build_risk_orders_from_history(df, asset_label, tf_str):
+    """Generates recent Open/Closed historical signal orders for Low, Mid, and High risk."""
+    orders = []
+    sample_indices = list(range(max(20, len(df) - 36), len(df) - 1, 6)) + [len(df) - 1]
+    for idx in sample_indices:
+        row = df.iloc[idx]
+        entry = float(row["Close"])
+        atr = float(row["ATR"])
+        if atr <= 0:
+            continue
+        direction = "BUY" if float(row["MACD_Hist"]) >= 0 else "SELL"
+        ts_myt = datetime.now(MYT) - timedelta(hours=(len(df) - 1 - idx))
+
+        for r_name, r_cfg in RISK_PRESETS.items():
+            sl_dist = atr * r_cfg["atr_mult"]
+            tp_dist = sl_dist * r_cfg["rr"]
+            sl = entry - sl_dist if direction == "BUY" else entry + sl_dist
+            tp = entry + tp_dist if direction == "BUY" else entry - tp_dist
+
+            status = "OPEN"
+            r_pnl = 0.0
+            exit_price = float(df.iloc[-1]["Close"])
+
+            for j in range(idx + 1, len(df)):
+                hi = float(df.iloc[j]["High"])
+                lo = float(df.iloc[j]["Low"])
+                if direction == "BUY":
+                    if lo <= sl:
+                        status, r_pnl, exit_price = "CLOSED (SL)", -1.0, sl
+                        break
+                    if hi >= tp:
+                        status, r_pnl, exit_price = "CLOSED (TP)", r_cfg["rr"], tp
+                        break
+                else:
+                    if hi >= sl:
+                        status, r_pnl, exit_price = "CLOSED (SL)", -1.0, sl
+                        break
+                    if lo <= tp:
+                        status, r_pnl, exit_price = "CLOSED (TP)", r_cfg["rr"], tp
+                        break
+
+            if status == "OPEN":
+                move = (exit_price - entry) if direction == "BUY" else (entry - exit_price)
+                r_pnl = round(move / sl_dist, 2)
+
+            orders.append({
+                "id": f"{asset_label}_{tf_str}_{r_name}_{idx}",
+                "Date": ts_myt.strftime("%Y-%m-%d"),
+                "Time (MYT)": ts_myt.strftime("%I:%M %p"),
+                "Asset": asset_label,
+                "TF": tf_str,
+                "Risk": r_name,
+                "Side": direction,
+                "Entry": round(entry, 2),
+                "SL": round(sl, 2),
+                "TP": round(tp, 2),
+                "Status": status,
+                "R_PnL": round(r_pnl, 2),
+                "Risk_Pct": r_cfg["risk_pct"],
+            })
+    return orders
+
+
+def render_live_ticker(entry_usd, usd_myr, is_cent, accent, label):
     tick_step = max(entry_usd * 0.00018, 0.01)
     html = f"""
     <!DOCTYPE html>
@@ -361,28 +465,28 @@ def render_live_ticker(entry_usd, usd_myr, signal, is_cent, accent, label):
       <style>
         body {{ margin:0; padding:0; background:transparent; font-family:'JetBrains Mono',monospace; color:#e2e8f0; }}
         .wrap {{
-          background: linear-gradient(135deg, rgba(15,23,42,0.95), rgba(6,11,22,0.95));
+          background: linear-gradient(135deg, rgba(15,23,42,0.96), rgba(5,9,18,0.96));
           border: 1px solid {accent}66;
-          border-radius: 14px;
+          border-radius: 15px;
           padding: 12px 14px;
           display: flex;
           justify-content: space-between;
           align-items: center;
         }}
-        .price {{ font-family:'Orbitron',sans-serif; font-size:1.45rem; font-weight:900; }}
-        .sub {{ font-size:0.7rem; color:#94a3b8; margin-top:2px; }}
+        .price {{ font-family:'Orbitron',sans-serif; font-size:1.42rem; font-weight:900; }}
+        .sub {{ font-size:0.69rem; color:#94a3b8; margin-top:2px; }}
       </style>
     </head>
     <body>
       <div class="wrap">
         <div>
-          <div style="font-size:0.66rem; color:{accent}; letter-spacing:0.12em;">{label.upper()} · LIVE TICK</div>
+          <div style="font-size:0.65rem; color:{accent}; letter-spacing:0.12em;">{label.upper()} · LIVE TICK</div>
           <div id="p" class="price" style="color:#10b981;">${entry_usd:,.2f}</div>
           <div id="pm" class="sub">≈ RM {(entry_usd * usd_myr):,.2f}</div>
         </div>
         <div style="text-align:right;">
           <div style="font-size:0.64rem; color:#94a3b8; letter-spacing:0.08em;">USD / MYR</div>
-          <div style="font-family:'Orbitron',sans-serif; font-size:1rem; font-weight:700; color:#38bdf8;">
+          <div style="font-family:'Orbitron',sans-serif; font-size:0.98rem; font-weight:700; color:#38bdf8;">
             RM {usd_myr:.4f}
           </div>
           <div class="sub">{"1 USD = " + f"{usd_myr*100:.0f} USC" if is_cent else "Standard USD"}</div>
@@ -431,23 +535,33 @@ def render_tradingview(sym, interval):
     components.html(html, height=422)
 
 
+# --- Fetch Core Market Data ---
+usd_myr = fetch_usd_myr_rate()
+is_cent = account_mode == "USD Cent (USC ¢)"
+raw_df = fetch_yf_data(ticker, period, timeframe)
+
+if len(raw_df) < 80:
+    st.error("Not enough candles returned right now. Try switching timeframe or refreshing.")
+    st.stop()
+
+dxy_df, tnx_df = fetch_macro_context(period, timeframe)
+df = add_indicators(raw_df, dxy_df, tnx_df)
+
+# Seed / update Open & Closed orders for Low, Mid, and High risk
+seeded_orders = build_risk_orders_from_history(df, asset_cfg["label"], timeframe)
+existing_ids = {o["id"] for o in st.session_state.orders_log}
+for o in seeded_orders:
+    if o["id"] not in existing_ids:
+        st.session_state.orders_log.append(o)
+
+
 # --- Auto-Updating Signal Fragment ---
 @st.fragment(run_every=run_every_val)
 def live_terminal_panel():
     now_myt = datetime.now(MYT)
-    usd_myr = fetch_usd_myr_rate()
-    is_cent = account_mode == "USD Cent (USC ¢)"
-
-    raw_df = fetch_yf_data(ticker, period, timeframe)
-    if len(raw_df) < 80:
-        st.error("Not enough candles returned right now. Try switching timeframe or refreshing.")
-        return
-
-    dxy_df, tnx_df = fetch_macro_context(period, timeframe)
     _, news_score = fetch_news(asset_cfg["news_query"])
-    df = add_indicators(raw_df, dxy_df, tnx_df)
-
     signal, confidence, ml_up_prob = predict_signal(df, conf_threshold, news_score, news_weight)
+
     latest = df.iloc[-1]
     candle_str = str(df.index[-1])
     entry = float(latest["Close"])
@@ -466,28 +580,30 @@ def live_terminal_panel():
         border_c, txt_c = "rgba(148,163,184,0.3)", "#cbd5e1"
         sl = tp1 = tp2 = None
 
-    # Log NEW signal with exact Date & Time (MYT)
     state_key = f"{asset_key}_{timeframe}_{risk_profile}"
-    prev_sig = st.session_state.last_signal_keys.get(state_key)
     cur_sig_id = f"{signal}_{candle_str}"
-
-    if signal in ["BUY", "SELL"] and prev_sig != cur_sig_id:
+    if signal in ["BUY", "SELL"] and st.session_state.last_signal_keys.get(state_key) != cur_sig_id:
         st.session_state.last_signal_keys[state_key] = cur_sig_id
-        st.session_state.signal_history.insert(0, {
-            "Date": now_myt.strftime("%Y-%m-%d"),
-            "Time (MYT)": now_myt.strftime("%I:%M:%S %p"),
-            "Asset": asset_cfg["label"],
-            "TF": timeframe,
-            "Risk": risk_profile,
-            "Signal": signal,
-            "Entry ($)": round(entry, 2),
-            "SL ($)": round(sl, 2),
-            "TP2 ($)": round(tp2, 2),
-            "Conf": f"{confidence:.1f}%",
-        })
-        st.toast(f"NEW {signal} ({risk_profile} Risk) · {asset_cfg['label']} at ${entry:,.2f}", icon="⚡")
+        order_id = f"LIVE_{asset_key}_{timeframe}_{risk_profile}_{candle_str}"
+        if all(o["id"] != order_id for o in st.session_state.orders_log):
+            st.session_state.orders_log.insert(0, {
+                "id": order_id,
+                "Date": now_myt.strftime("%Y-%m-%d"),
+                "Time (MYT)": now_myt.strftime("%I:%M %p"),
+                "Asset": asset_cfg["label"],
+                "TF": timeframe,
+                "Risk": risk_profile,
+                "Side": signal,
+                "Entry": round(entry, 2),
+                "SL": round(sl, 2),
+                "TP": round(tp2, 2),
+                "Status": "OPEN",
+                "R_PnL": 0.0,
+                "Risk_Pct": risk_pct,
+            })
+            st.toast(f"NEW {signal} ({risk_profile} Risk) · {asset_cfg['label']} at ${entry:,.2f}", icon="⚡")
 
-    render_live_ticker(entry, usd_myr, signal, is_cent, asset_cfg["accent"], asset_cfg["label"])
+    render_live_ticker(entry, usd_myr, is_cent, asset_cfg["accent"], asset_cfg["label"])
 
     st.markdown(
         f"""
@@ -540,9 +656,7 @@ def live_terminal_panel():
     else:
         st.info(f"Price **${entry:,.2f}** (RM {entry*usd_myr:,.2f}) · ATR **${atr:.2f}** · Waiting for ≥{conf_threshold}% confidence.")
 
-    st.caption(
-        f"Risk Mode: **{risk_profile}** (Suggested risk: **{risk_pct:.1f}%**/trade · SL **{atr_sl_mult}x ATR** · TP **{risk_reward}R**)"
-    )
+    st.caption(f"Risk Preset: **{risk_profile}** ({risk_pct:.1f}%/trade · SL {atr_sl_mult}x ATR · TP {risk_reward}R)")
 
     if st.button("↻ FORCE REFRESH NOW"):
         st.cache_data.clear()
@@ -550,7 +664,7 @@ def live_terminal_panel():
 
 
 # --- Pro Tabs ---
-tab1, tab2, tab3, tab4 = st.tabs(["⚡ SIGNAL", "📊 CHART", "🕒 LOG", "📰 NEWS"])
+tab1, tab2, tab3, tab4, tab5 = st.tabs(["⚡ SIGNAL", "📊 CHART", "📈 PERF", "🕒 ORDERS", "📰 NEWS"])
 
 with tab1:
     live_terminal_panel()
@@ -560,13 +674,111 @@ with tab2:
     render_tradingview(tv_symbol, tv_interval)
 
 with tab3:
-    st.markdown("**Timestamped New Signal History (MYT)**")
-    if not st.session_state.signal_history:
-        st.info("No new BUY/SELL signals logged yet this session. Keep auto-update active or switch markets/timeframes.")
+    orders_df = pd.DataFrame(st.session_state.orders_log)
+    risk_filter = st.segmented_control(
+        "Performance Risk Filter",
+        options=["All", "Low", "Mid", "High"],
+        default="All",
+        width="stretch",
+    ) or "All"
+
+    filtered = orders_df if risk_filter == "All" else orders_df[orders_df["Risk"] == risk_filter]
+    if filtered.empty:
+        st.info("No orders in this filter yet.")
     else:
-        st.dataframe(pd.DataFrame(st.session_state.signal_history), use_container_width=True, hide_index=True)
+        closed_df = filtered[filtered["Status"] != "OPEN"]
+        open_df = filtered[filtered["Status"] == "OPEN"]
+        wins = (filtered["R_PnL"] > 0).sum()
+        win_rate = (wins / len(filtered)) * 100
+        total_r = filtered["R_PnL"].sum()
+
+        k1, k2, k3, k4 = st.columns(4)
+        k1.metric("Win Rate", f"{win_rate:.0f}%")
+        k2.metric("Net R", f"{total_r:+.2f}R")
+        k3.metric("Open", f"{len(open_df)}")
+        k4.metric("Closed", f"{len(closed_df)}")
+
+        # Cumulative R Equity Curve
+        eq = filtered.sort_values(["Date", "Time (MYT)"]).copy()
+        eq["Cum_R"] = eq["R_PnL"].cumsum()
+        fig = go.Figure()
+        fig.add_trace(go.Scatter(
+            y=eq["Cum_R"],
+            mode="lines+markers",
+            line=dict(color=asset_cfg["accent"], width=2.5),
+            marker=dict(size=5),
+            name="Cumulative R",
+        ))
+        fig.update_layout(
+            template="plotly_dark",
+            paper_bgcolor="rgba(0,0,0,0)",
+            plot_bgcolor="rgba(10,16,30,0.7)",
+            height=270,
+            margin=dict(l=10, r=10, t=28, b=10),
+            title=f"Cumulative Performance ({risk_filter} Risk)",
+        )
+        st.plotly_chart(fig, use_container_width=True)
+
+        # Risk Level Comparison Table
+        summary = (
+            orders_df.groupby("Risk")
+            .agg(
+                Orders=("id", "count"),
+                Open=("Status", lambda s: (s == "OPEN").sum()),
+                Closed=("Status", lambda s: (s != "OPEN").sum()),
+                Net_R=("R_PnL", "sum"),
+            )
+            .reindex(["Low", "Mid", "High"])
+            .dropna(how="all")
+        )
+        st.caption("Comparison Across All Risk Levels")
+        st.dataframe(summary, use_container_width=True)
 
 with tab4:
+    orders_df = pd.DataFrame(st.session_state.orders_log)
+    f_col1, f_col2 = st.columns(2)
+    with f_col1:
+        status_tab = st.selectbox("Order State", ["All", "OPEN", "CLOSED (TP)", "CLOSED (SL)"])
+    with f_col2:
+        risk_tab = st.selectbox("Risk Level", ["All", "Low", "Mid", "High"])
+
+    view = orders_df.copy()
+    if status_tab != "All":
+        view = view[view["Status"] == status_tab]
+    if risk_tab != "All":
+        view = view[view["Risk"] == risk_tab]
+
+    for _, o in view.head(25).iterrows():
+        badge_cls = "badge-open" if o["Status"] == "OPEN" else ("badge-tp" if "TP" in o["Status"] else "badge-sl")
+        side_col = "#10b981" if o["Side"] == "BUY" else "#f43f5e"
+        pnl_txt = f"{o['R_PnL']:+.2f}R"
+        st.markdown(
+            f"""
+            <div class="order-card">
+                <div>
+                    <div style="font-size:0.78rem; font-weight:700;">
+                        <span style="color:{side_col};">{o['Side']}</span> · {o['Asset']} ({o['TF']}) ·
+                        <span style="color:#cbd5e1;">{o['Risk']} Risk</span>
+                    </div>
+                    <div style="font-family:'JetBrains Mono',monospace; font-size:0.68rem; color:#94a3b8; margin-top:2px;">
+                        Entry ${o['Entry']:,.2f} · SL ${o['SL']:,.2f} · TP ${o['TP']:,.2f}
+                    </div>
+                    <div style="font-family:'JetBrains Mono',monospace; font-size:0.65rem; color:#64748b; margin-top:2px;">
+                        {o['Date']} · {o['Time (MYT)']}
+                    </div>
+                </div>
+                <div style="text-align:right;">
+                    <span class="{badge_cls}">{o['Status']}</span>
+                    <div style="font-family:'JetBrains Mono',monospace; font-size:0.76rem; font-weight:700; margin-top:4px; color:{'#10b981' if o['R_PnL'] >= 0 else '#f43f5e'};">
+                        {pnl_txt}
+                    </div>
+                </div>
+            </div>
+            """,
+            unsafe_allow_html=True,
+        )
+
+with tab5:
     news_df, news_score = fetch_news(asset_cfg["news_query"])
     mood = "BULLISH" if news_score >= 0.05 else ("BEARISH" if news_score <= -0.05 else "NEUTRAL")
     st.caption(f"**{asset_cfg['label']}** News Mood: **{mood}** ({news_score:+.3f}) · Weight: **{news_weight}%**")
