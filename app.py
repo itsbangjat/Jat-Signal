@@ -24,7 +24,7 @@ st.set_page_config(
 # --- Asset & Risk Configuration ---
 ASSETS = {
     "GOLD": {
-        "label": "Gold (XAU)",
+        "label": "Gold",
         "ticker": "GC=F",
         "tv_symbol": "OANDA:XAUUSD",
         "news_query": "gold price XAUUSD Fed interest rates",
@@ -33,7 +33,7 @@ ASSETS = {
         "icon": "🥇",
     },
     "BITCOIN": {
-        "label": "Bitcoin (BTC)",
+        "label": "Bitcoin",
         "ticker": "BTC-USD",
         "tv_symbol": "BINANCE:BTCUSDT",
         "news_query": "bitcoin BTC price crypto market",
@@ -42,7 +42,7 @@ ASSETS = {
         "icon": "₿",
     },
     "OIL": {
-        "label": "Crude Oil (WTI)",
+        "label": "Oil",
         "ticker": "CL=F",
         "tv_symbol": "TVC:USOIL",
         "news_query": "crude oil WTI price OPEC supply",
@@ -51,6 +51,8 @@ ASSETS = {
         "icon": "🛢️",
     },
 }
+
+TIMEFRAMES = ["1m", "5m", "15m", "1h", "1d"]
 
 RISK_PRESETS = {
     "Low": {"risk_pct": 0.5, "atr_mult": 1.8, "rr": 2.5, "conf": 58, "color": "#10b981"},
@@ -288,33 +290,32 @@ with top_r:
         unsafe_allow_html=True,
     )
 
-# --- Quick Asset & Timeframe Selectors ---
-sel1, sel2 = st.columns([1.45, 1])
-with sel1:
-    asset_key = st.selectbox(
-        "Market",
-        list(ASSETS.keys()),
-        format_func=lambda k: f"{ASSETS[k]['icon']} {ASSETS[k]['label']}",
-        label_visibility="collapsed",
-    )
-with sel2:
-    timeframe = st.selectbox(
-        "Timeframe",
-        ["1m", "5m", "15m", "1h", "1d"],
-        index=3,
-        label_visibility="collapsed",
-    )
+# --- Front-Page Controls (Market, Timeframe, Risk Level) ---
+asset_key = st.segmented_control(
+    "Market",
+    options=list(ASSETS.keys()),
+    default="GOLD",
+    format_func=lambda k: f"{ASSETS[k]['icon']} {ASSETS[k]['label']}",
+    width="stretch",
+    label_visibility="collapsed",
+) or "GOLD"
 
-# --- Front-Page Entry Risk Option (Low / Mid / High) ---
+timeframe = st.segmented_control(
+    "Timeframe",
+    options=TIMEFRAMES,
+    default="1h",
+    width="stretch",
+    label_visibility="collapsed",
+) or "1h"
+
 risk_profile = st.segmented_control(
     "Entry Risk Level",
     options=["Low", "Mid", "High"],
     default="Mid",
     format_func=lambda x: f"{'🟢' if x == 'Low' else ('🟡' if x == 'Mid' else '🔴')} {x} Risk",
     width="stretch",
-)
-if not risk_profile:
-    risk_profile = "Mid"
+    label_visibility="collapsed",
+) or "Mid"
 
 p = RISK_PRESETS[risk_profile]
 risk_pct, atr_sl_mult, risk_reward, conf_threshold = p["risk_pct"], p["atr_mult"], p["rr"], p["conf"]
@@ -807,14 +808,12 @@ with tab3:
         total_r = filtered["R_PnL"].sum()
         closed_r = closed_df["R_PnL"].sum() if closed_count > 0 else 0.0
 
-        # --- Top KPI Strip ---
         k1, k2, k3, k4 = st.columns(4)
         k1.metric("Win %", f"{win_pct:.1f}%", f"{tp_count} TP Hit")
         k2.metric("Loss %", f"{loss_pct:.1f}%", f"{sl_count} SL Hit")
         k3.metric("Open / Closed", f"{open_count} / {closed_count}", f"{total_orders} Total")
         k4.metric("Net R", f"{total_r:+.2f}R", f"Closed: {closed_r:+.2f}R")
 
-        # --- Order Status Progress Strip (TP / SL / Open %) ---
         tp_share = (tp_count / total_orders) * 100.0
         sl_share = (sl_count / total_orders) * 100.0
         open_share = (open_count / total_orders) * 100.0
@@ -836,7 +835,6 @@ with tab3:
             unsafe_allow_html=True,
         )
 
-        # --- Cumulative Equity Curve with TP / SL / Open Markers ---
         eq = filtered.sort_values(["Date", "Time (MYT)"]).reset_index(drop=True).copy()
         eq["Trade_No"] = eq.index + 1
         eq["Cum_R"] = eq["R_PnL"].cumsum()
@@ -888,7 +886,6 @@ with tab3:
         )
         st.plotly_chart(fig, use_container_width=True)
 
-        # --- Outcome Donut + Risk Breakdown ---
         c_left, c_right = st.columns([1, 1.35])
         with c_left:
             donut = go.Figure(data=[go.Pie(
@@ -933,7 +930,6 @@ with tab3:
             st.caption("By Risk Level")
             st.dataframe(pd.DataFrame(rows), use_container_width=True, hide_index=True)
 
-        # --- Recent Closed TP / SL & Open Order Pills ---
         st.caption("Recent Previous Orders (Hover chart markers above for details)")
         for _, o in eq.sort_values(["Date", "Time (MYT)"], ascending=False).head(6).iterrows():
             b_cls = "badge-open" if o["Status"] == "OPEN" else ("badge-tp" if "TP" in o["Status"] else "badge-sl")
