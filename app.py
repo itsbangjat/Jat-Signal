@@ -11,7 +11,7 @@ import streamlit.components.v1 as components
 from vaderSentiment.vaderSentiment import SentimentIntensityAnalyzer
 import yfinance as yf
 
-APP_VERSION = "v1.2"
+APP_VERSION = "v1.3"
 MYT = timezone(timedelta(hours=8))
 
 st.set_page_config(
@@ -96,24 +96,23 @@ def get_market_session_status(mode: str, now_myt: datetime):
     if mode == "crypto_24_7":
         return "24/7 OPEN", "#10b981", "No close"
 
-    wd = now_myt.weekday()  # 0=Mon ... 4=Fri, 5=Sat, 6=Sun
+    wd = now_myt.weekday()
     day_start = now_myt.replace(hour=0, minute=0, second=0, microsecond=0)
-    open_today = day_start + timedelta(hours=7)   # 07:00 MYT
-    close_today = day_start + timedelta(hours=6)  # 06:00 MYT
+    open_today = day_start + timedelta(hours=7)
+    close_today = day_start + timedelta(hours=6)
 
-    if wd == 5:  # Saturday
+    if wd == 5:
         if now_myt < close_today:
             return "OPEN", "#10b981", f"Closes in {_fmt_remaining(close_today - now_myt)}"
-        next_open = day_start + timedelta(days=1, hours=7)  # Sun 07:00 MYT
+        next_open = day_start + timedelta(days=1, hours=7)
         return "WEEKEND CLOSED", "#f43f5e", f"Opens in {_fmt_remaining(next_open - now_myt)}"
 
-    if wd == 6:  # Sunday
+    if wd == 6:
         if now_myt < open_today:
             return "WEEKEND CLOSED", "#f43f5e", f"Opens in {_fmt_remaining(open_today - now_myt)}"
-        next_close = day_start + timedelta(days=1, hours=6)  # Mon 06:00 MYT
+        next_close = day_start + timedelta(days=1, hours=6)
         return "OPEN", "#10b981", f"Closes in {_fmt_remaining(next_close - now_myt)}"
 
-    # Mon–Fri
     if close_today <= now_myt < open_today:
         return "MAINT. BREAK", "#fbbf24", f"Opens in {_fmt_remaining(open_today - now_myt)}"
     if now_myt < close_today:
@@ -130,125 +129,192 @@ def section_headline(title: str, subtitle: str = ""):
     )
 
 
-# --- Compact Futuristic CSS + Centered Tab Bar ---
+# --- Sidebar Theme + News + Auto-Update ---
+st.sidebar.header("1. Appearance, News & Auto-Update")
+theme_mode = st.sidebar.selectbox("UI Theme", ["Auto", "Dark", "Light"], index=0)
+news_weight = st.sidebar.slider("News Weight (%)", 0, 40, 20, 5)
+auto_refresh = st.sidebar.selectbox("Auto-update every", ["Off", "30s", "1m", "5m"], index=1)
+run_every_val = None if auto_refresh == "Off" else auto_refresh
+
+is_light_ui = theme_mode == "Light"
+tv_theme = "light" if is_light_ui else "dark"
+plotly_template = "plotly_white" if is_light_ui else "plotly_dark"
+plot_bg = "rgba(248, 250, 252, 0.88)" if is_light_ui else "rgba(10, 16, 30, 0.72)"
+grid_color = "rgba(15, 23, 42, 0.12)" if is_light_ui else "rgba(148, 163, 184, 0.18)"
+
+# --- Adaptive Light/Dark CSS Tokens ---
+light_override_css = """
+        .stApp {
+            --bg-app: radial-gradient(circle at 12% 0%, rgba(2, 132, 199, 0.10) 0%, transparent 42%),
+                        radial-gradient(circle at 90% 6%, rgba(217, 119, 6, 0.08) 0%, transparent 38%),
+                        linear-gradient(180deg, #f8fafc 0%, #eef2f7 100%);
+            --text-main: #0f172a;
+            --text-muted: #475569;
+            --text-dim: #64748b;
+            --border-subtle: rgba(15, 23, 42, 0.14);
+            --border-accent: rgba(2, 132, 199, 0.35);
+            --card-bg: linear-gradient(160deg, rgba(255, 255, 255, 0.96), rgba(241, 245, 249, 0.96));
+            --box-bg: rgba(255, 255, 255, 0.94);
+            --btn-bg: rgba(255, 255, 255, 0.92);
+            --logo-bg-start: #e2e8f0;
+            --logo-bg-end: #cbd5e1;
+            --theme-color: #f8fafc;
+        }
+"""
+
+auto_media_css = """
+        @media (prefers-color-scheme: light) {
+            .stApp {
+                --bg-app: radial-gradient(circle at 12% 0%, rgba(2, 132, 199, 0.10) 0%, transparent 42%),
+                            radial-gradient(circle at 90% 6%, rgba(217, 119, 6, 0.08) 0%, transparent 38%),
+                            linear-gradient(180deg, #f8fafc 0%, #eef2f7 100%);
+                --text-main: #0f172a;
+                --text-muted: #475569;
+                --text-dim: #64748b;
+                --border-subtle: rgba(15, 23, 42, 0.14);
+                --border-accent: rgba(2, 132, 199, 0.35);
+                --card-bg: linear-gradient(160deg, rgba(255, 255, 255, 0.96), rgba(241, 245, 249, 0.96));
+                --box-bg: rgba(255, 255, 255, 0.94);
+                --btn-bg: rgba(255, 255, 255, 0.92);
+                --logo-bg-start: #e2e8f0;
+                --logo-bg-end: #cbd5e1;
+                --theme-color: #f8fafc;
+            }
+        }
+"""
+
+mode_theme_block = light_override_css if theme_mode == "Light" else (auto_media_css if theme_mode == "Auto" else "")
+
 st.markdown(
-    """
+    f"""
     <meta name="apple-mobile-web-app-capable" content="yes">
-    <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+    <meta name="apple-mobile-web-app-status-bar-style" content="default">
     <meta name="apple-mobile-web-app-title" content="J.A.T Ai Signal [Beta]">
     <meta name="mobile-web-app-capable" content="yes">
-    <meta name="theme-color" content="#05070d">
     <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;600;700&family=Orbitron:wght@600;800;900&family=JetBrains+Mono:wght@500;700&display=swap" rel="stylesheet">
     <style>
-        .stApp {
-            background:
-                radial-gradient(circle at 12% 0%, rgba(56, 189, 248, 0.12) 0%, transparent 40%),
-                radial-gradient(circle at 90% 6%, rgba(251, 191, 36, 0.08) 0%, transparent 36%),
-                linear-gradient(180deg, #070b14 0%, #04060c 100%);
-            color: #e2e8f0;
+        .stApp {{
+            --bg-app: radial-gradient(circle at 12% 0%, rgba(56, 189, 248, 0.12) 0%, transparent 40%),
+                        radial-gradient(circle at 90% 6%, rgba(251, 191, 36, 0.08) 0%, transparent 36%),
+                        linear-gradient(180deg, #070b14 0%, #04060c 100%);
+            --text-main: #f1f5f9;
+            --text-muted: #cbd5e1;
+            --text-dim: #94a3b8;
+            --border-subtle: rgba(148, 163, 184, 0.22);
+            --border-accent: rgba(56, 189, 248, 0.35);
+            --card-bg: linear-gradient(160deg, rgba(15, 23, 42, 0.92), rgba(7, 11, 21, 0.96));
+            --box-bg: rgba(8, 13, 24, 0.92);
+            --btn-bg: rgba(15, 23, 42, 0.85);
+            --logo-bg-start: #0f172a;
+            --logo-bg-end: #020617;
+            --theme-color: #05070d;
+
+            background: var(--bg-app);
+            color: var(--text-main);
             font-family: 'Inter', sans-serif;
-        }
-        .block-container {
+        }}
+        {mode_theme_block}
+        .block-container {{
             padding-top: 0.55rem;
             padding-left: 0.65rem;
             padding-right: 0.65rem;
             padding-bottom: 1.6rem;
-        }
-        .page-header-wrap {
+        }}
+        .page-header-wrap {{
             display: flex;
             justify-content: space-between;
             align-items: center;
-            border-bottom: 1px solid rgba(148, 163, 184, 0.18);
+            border-bottom: 1px solid var(--border-subtle);
             padding-bottom: 7px;
             margin-bottom: 6px;
-        }
-        .brand-row {
+        }}
+        .brand-row {{
             display: flex;
             align-items: center;
             gap: 9px;
-        }
-        .brand-logo {
+        }}
+        .brand-logo {{
             width: 34px;
             height: 34px;
             flex-shrink: 0;
             border-radius: 9px;
-            box-shadow: 0 0 14px rgba(56, 189, 248, 0.28);
-        }
-        .brand-title {
+            box-shadow: 0 0 14px var(--border-accent);
+        }}
+        .brand-title {{
             font-family: 'Orbitron', sans-serif;
             font-size: 0.98rem;
             font-weight: 900;
             letter-spacing: 0.05em;
-            color: #f8fafc;
+            color: var(--text-main);
             line-height: 1.15;
-        }
-        .brand-sub {
+        }}
+        .brand-sub {{
             font-family: 'JetBrains Mono', monospace;
             font-size: 0.6rem;
-            color: #64748b;
+            color: var(--text-dim);
             letter-spacing: 0.06em;
-        }
-        .live-pill {
+        }}
+        .live-pill {{
             display: inline-flex;
             align-items: center;
             gap: 5px;
             font-family: 'JetBrains Mono', monospace;
             font-size: 0.64rem;
             font-weight: 700;
-            color: #10b981;
-            background: rgba(16, 185, 129, 0.12);
-            border: 1px solid rgba(16, 185, 129, 0.4);
+            color: #059669;
+            background: rgba(16, 185, 129, 0.14);
+            border: 1px solid rgba(16, 185, 129, 0.45);
             padding: 2px 8px;
             border-radius: 999px;
-        }
-        .pulse-dot {
+        }}
+        .pulse-dot {{
             width: 6px;
             height: 6px;
             border-radius: 50%;
             background: #10b981;
             box-shadow: 0 0 8px #10b981;
             animation: pulse 1.2s infinite;
-        }
-        @keyframes pulse {
-            0% { transform: scale(0.85); opacity: 0.6; }
-            50% { transform: scale(1.25); opacity: 1; }
-            100% { transform: scale(0.85); opacity: 0.6; }
-        }
-        .sec-head {
+        }}
+        @keyframes pulse {{
+            0% {{ transform: scale(0.85); opacity: 0.6; }}
+            50% {{ transform: scale(1.25); opacity: 1; }}
+            100% {{ transform: scale(0.85); opacity: 0.6; }}
+        }}
+        .sec-head {{
             display: flex;
             justify-content: space-between;
             align-items: center;
             margin: 6px 0 3px 0;
             padding-left: 6px;
-            border-left: 2px solid #38bdf8;
-        }
-        .sec-title {
+            border-left: 2px solid #0284c7;
+        }}
+        .sec-title {{
             font-family: 'Orbitron', sans-serif;
             font-size: 0.62rem;
             font-weight: 700;
             letter-spacing: 0.1em;
-            color: #cbd5e1;
+            color: var(--text-muted);
             text-transform: uppercase;
-        }
-        .sec-sub {
+        }}
+        .sec-sub {{
             font-family: 'JetBrains Mono', monospace;
             font-size: 0.58rem;
-            color: #64748b;
-        }
-        div[data-testid="stSegmentedControl"] {
+            color: var(--text-dim);
+        }}
+        div[data-testid="stSegmentedControl"] {{
             margin-bottom: 0.2rem;
-        }
+        }}
         div[data-testid="stTabs"] [role="tablist"],
-        div[data-testid="stTabList"] {
+        div[data-testid="stTabList"] {{
             display: flex;
             justify-content: center;
             align-items: center;
             gap: 6px;
             width: 100%;
-            border-bottom: 1px solid rgba(148, 163, 184, 0.16);
-        }
+            border-bottom: 1px solid var(--border-subtle);
+        }}
         div[data-testid="stTabs"] [role="tab"],
-        div[data-testid="stTabList"] [role="tab"] {
+        div[data-testid="stTabList"] [role="tab"] {{
             flex: 1 1 0;
             justify-content: center;
             text-align: center;
@@ -257,8 +323,8 @@ st.markdown(
             font-weight: 700;
             padding: 8px 6px;
             border-radius: 10px 10px 0 0;
-        }
-        .stButton > button {
+        }}
+        .stButton > button {{
             width: 100%;
             min-height: 35px;
             padding: 0.25rem 0.6rem;
@@ -266,98 +332,104 @@ st.markdown(
             font-size: 0.72rem;
             font-weight: 700;
             letter-spacing: 0.04em;
-            color: #e2e8f0;
-            background: rgba(15, 23, 42, 0.85);
-            border: 1px solid rgba(148, 163, 184, 0.22);
+            color: var(--text-main);
+            background: var(--btn-bg);
+            border: 1px solid var(--border-subtle);
             border-radius: 9px;
-        }
-        .stButton > button:hover {
-            border-color: #38bdf8;
-            color: #38bdf8;
-        }
-        .session-bar {
+        }}
+        .stButton > button:hover {{
+            border-color: #0284c7;
+            color: #0284c7;
+        }}
+        .session-bar {{
             display: flex;
             justify-content: space-between;
             align-items: center;
             gap: 8px;
-            background: rgba(10, 16, 30, 0.9);
-            border: 1px solid rgba(56, 189, 248, 0.25);
+            background: var(--box-bg);
+            border: 1px solid var(--border-accent);
             border-radius: 10px;
             padding: 6px 10px;
             margin: 2px 0 6px 0;
             font-family: 'JetBrains Mono', monospace;
             font-size: 0.66rem;
-        }
-        .pro-card {
-            background: linear-gradient(160deg, rgba(15, 23, 42, 0.9), rgba(7, 11, 21, 0.94));
+            color: var(--text-muted);
+        }}
+        .pro-card {{
+            background: var(--card-bg);
             border-radius: 14px;
             padding: 11px 12px;
             margin: 3px 0 6px 0;
-            border: 1px solid rgba(148, 163, 184, 0.22);
+            border: 1px solid var(--border-subtle);
             text-align: center;
-        }
-        .level-grid {
+        }}
+        .level-grid {{
             display: grid;
             grid-template-columns: 1fr 1fr;
             gap: 7px;
             margin: 3px 0 6px 0;
-        }
-        .level-box {
-            background: rgba(8, 13, 24, 0.94);
-            border: 1px solid rgba(148, 163, 184, 0.18);
+        }}
+        .level-box {{
+            background: var(--box-bg);
+            border: 1px solid var(--border-subtle);
             border-radius: 10px;
             padding: 7px 6px;
             text-align: center;
-        }
-        .level-label {
+        }}
+        .level-label {{
             font-size: 0.62rem;
-            color: #94a3b8;
+            color: var(--text-dim);
             letter-spacing: 0.08em;
             font-weight: 700;
-        }
-        .level-val {
+        }}
+        .level-val {{
             font-family: 'JetBrains Mono', monospace;
             font-size: 0.96rem;
             font-weight: 700;
             margin-top: 1px;
-        }
-        .level-sub {
+        }}
+        .level-sub {{
             font-family: 'JetBrains Mono', monospace;
             font-size: 0.62rem;
-            color: #64748b;
-        }
-        .sig-timestamp {
+            color: var(--text-dim);
+        }}
+        .sig-timestamp {{
             font-family: 'JetBrains Mono', monospace;
             font-size: 0.64rem;
-            color: #94a3b8;
+            color: var(--text-dim);
             margin-top: 4px;
-        }
-        .order-card {
-            background: rgba(11, 18, 32, 0.88);
-            border: 1px solid rgba(148, 163, 184, 0.16);
+        }}
+        .order-card {{
+            background: var(--box-bg);
+            border: 1px solid var(--border-subtle);
             border-radius: 10px;
             padding: 8px 11px;
             margin-bottom: 6px;
             display: flex;
             justify-content: space-between;
             align-items: center;
-        }
-        .badge-open, .badge-tp, .badge-sl {
+        }}
+        .badge-open, .badge-tp, .badge-sl {{
             font-family: 'JetBrains Mono', monospace;
             font-size: 0.62rem;
             font-weight: 700;
             padding: 2px 7px;
             border-radius: 999px;
-        }
-        .badge-open { color: #38bdf8; background: rgba(56, 189, 248, 0.14); border: 1px solid rgba(56, 189, 248, 0.4); }
-        .badge-tp { color: #10b981; background: rgba(16, 185, 129, 0.14); border: 1px solid rgba(16, 185, 129, 0.4); }
-        .badge-sl { color: #f43f5e; background: rgba(244, 63, 94, 0.14); border: 1px solid rgba(244, 63, 94, 0.4); }
+        }}
+        .badge-open {{ color: #0284c7; background: rgba(2, 132, 199, 0.14); border: 1px solid rgba(2, 132, 199, 0.4); }}
+        .badge-tp {{ color: #059669; background: rgba(16, 185, 129, 0.14); border: 1px solid rgba(16, 185, 129, 0.4); }}
+        .badge-sl {{ color: #e11d48; background: rgba(244, 63, 94, 0.14); border: 1px solid rgba(244, 63, 94, 0.4); }}
     </style>
     """,
     unsafe_allow_html=True,
 )
 
 # --- 1. Explicit Page Header with Custom SVG Logo ---
+logo_bg_a = "#e2e8f0" if is_light_ui else "#0f172a"
+logo_bg_b = "#cbd5e1" if is_light_ui else "#020617"
+accent_blue = "#0284c7" if is_light_ui else "#38bdf8"
+accent_amber = "#d97706" if is_light_ui else "#fbbf24"
+
 st.markdown(
     f"""
     <div class="page-header-wrap">
@@ -365,8 +437,8 @@ st.markdown(
             <svg class="brand-logo" viewBox="0 0 64 64" fill="none" xmlns="http://www.w3.org/2000/svg">
                 <defs>
                     <linearGradient id="bgGrad" x1="0" y1="0" x2="64" y2="64" gradientUnits="userSpaceOnUse">
-                        <stop offset="0%" stop-color="#0f172a"/>
-                        <stop offset="100%" stop-color="#020617"/>
+                        <stop offset="0%" stop-color="{logo_bg_a}"/>
+                        <stop offset="100%" stop-color="{logo_bg_b}"/>
                     </linearGradient>
                     <linearGradient id="boltGrad" x1="16" y1="10" x2="48" y2="54" gradientUnits="userSpaceOnUse">
                         <stop offset="0%" stop-color="#38bdf8"/>
@@ -374,12 +446,12 @@ st.markdown(
                         <stop offset="100%" stop-color="#10b981"/>
                     </linearGradient>
                 </defs>
-                <rect width="64" height="64" rx="16" fill="url(#bgGrad)" stroke="#38bdf8" stroke-opacity="0.55" stroke-width="2"/>
+                <rect width="64" height="64" rx="16" fill="url(#bgGrad)" stroke="{accent_blue}" stroke-opacity="0.55" stroke-width="2"/>
                 <path d="M35 12L17 36H31L27 52L47 27H33L35 12Z" fill="url(#boltGrad)"/>
             </svg>
             <div>
-                <div class="brand-title">J.A.T Ai <span style="color:#38bdf8;">Signal</span> <span style="color:#fbbf24; font-size:0.78rem;">[Beta]</span></div>
-                <div class="brand-sub">{APP_VERSION} · MULTI-MARKET AI TERMINAL</div>
+                <div class="brand-title">J.A.T Ai <span style="color:{accent_blue};">Signal</span> <span style="color:{accent_amber}; font-size:0.78rem;">[Beta]</span></div>
+                <div class="brand-sub">{APP_VERSION} · MULTI-MARKET AI TERMINAL · {theme_mode.upper()}</div>
             </div>
         </div>
         <span class="live-pill"><span class="pulse-dot"></span>LIVE</span>
@@ -399,9 +471,9 @@ st.markdown(
     <div class="session-bar">
         <div>
             <span style="color:{sess_color}; font-weight:700;">● {sess_status}</span>
-            <span style="color:#cbd5e1;"> · {top_cfg['label']} ({top_cfg['session_text']})</span>
+            <span> · {top_cfg['label']} ({top_cfg['session_text']})</span>
         </div>
-        <div style="color:#f8fafc; font-weight:700;">{sess_countdown}</div>
+        <div style="font-weight:700;">{sess_countdown}</div>
     </div>
     """,
     unsafe_allow_html=True,
@@ -433,7 +505,7 @@ section_headline("Timeframe", "Candle interval")
 timeframe = st.segmented_control(
     "Timeframe",
     options=TIMEFRAMES,
-    default="1m",
+    default="1h",
     width="stretch",
     label_visibility="collapsed",
 ) or "1h"
@@ -509,12 +581,7 @@ def fetch_news(query):
     return pd.DataFrame(articles), float(np.mean(scores)) if scores else 0.0
 
 
-# --- Sidebar Settings + Live News ---
-st.sidebar.header("1. News & Auto-Update")
-news_weight = st.sidebar.slider("News Weight (%)", 0, 40, 20, 5)
-auto_refresh = st.sidebar.selectbox("Auto-update every", ["Off", "30s", "1m", "5m"], index=1)
-run_every_val = None if auto_refresh == "Off" else auto_refresh
-
+# --- Sidebar Live News ---
 st.sidebar.divider()
 st.sidebar.header(f"📰 {asset_cfg['label']} News")
 news_df, news_score = fetch_news(asset_cfg["news_query"])
@@ -524,9 +591,9 @@ if news_df.empty:
     st.sidebar.info("No live headlines available.")
 else:
     for _, row in news_df.head(8).iterrows():
-        c = "#10b981" if row["Sentiment"] == "BULLISH" else ("#f43f5e" if row["Sentiment"] == "BEARISH" else "#94a3b8")
+        c = "#059669" if row["Sentiment"] == "BULLISH" else ("#e11d48" if row["Sentiment"] == "BEARISH" else "#64748b")
         st.sidebar.markdown(
-            f"<div style='padding:5px 0; border-bottom:1px solid rgba(148,163,184,0.14); font-size:0.78rem;'>"
+            f"<div style='padding:5px 0; border-bottom:1px solid rgba(148,163,184,0.18); font-size:0.78rem;'>"
             f"<span style='color:{c}; font-weight:700; font-family:JetBrains Mono;'>[{row['Sentiment']} {row['Score']:+.2f}]</span> "
             f"{row['Headline']}</div>",
             unsafe_allow_html=True,
@@ -609,7 +676,6 @@ def analyze_current_trend(df):
     atr = float(latest["ATR"])
     atr_pct = (atr / close) * 100.0 if close > 0 else 0.0
 
-    # Executed volume analytics (current vs previous candle + 20-bar SMA)
     if "Volume" in df.columns:
         vol_series = pd.to_numeric(df["Volume"], errors="coerce").fillna(0.0)
     else:
@@ -617,10 +683,7 @@ def analyze_current_trend(df):
     vol_curr = float(vol_series.iloc[-1])
     vol_prev = float(vol_series.iloc[-2])
     vol_sma20 = float(vol_series.tail(20).mean()) if len(vol_series) >= 1 else 0.0
-    if vol_prev > 0:
-        vol_chg_pct = ((vol_curr - vol_prev) / vol_prev) * 100.0
-    else:
-        vol_chg_pct = 0.0
+    vol_chg_pct = ((vol_curr - vol_prev) / vol_prev) * 100.0 if vol_prev > 0 else 0.0
     if vol_sma20 <= 0 and vol_curr <= 0:
         vol_status = "No Feed"
     elif vol_curr >= vol_sma20 * 1.5:
@@ -647,7 +710,7 @@ def analyze_current_trend(df):
     elif close < ema21 and ema9 <= ema21:
         regime, reg_color, bias = "BEARISH PULLBACK", "#fb7185", "BEARISH"
     else:
-        regime, reg_color, bias = "SIDEWAYS / CHOP", "#fbbf24", "NEUTRAL"
+        regime, reg_color, bias = "SIDEWAYS / CHOP", "#f59e0b", "NEUTRAL"
 
     if macd_h > 0 and macd_h > prev_macd_h:
         mom_text = "Accelerating Bullish"
@@ -718,7 +781,6 @@ def analyze_current_trend(df):
 
 @st.cache_data(ttl=10)
 def fetch_binance_l2_book(symbol: str = "BTCUSDT", limit: int = 1000):
-    """Fetches a live L2 order book snapshot (resting bids/asks) from Binance Spot API."""
     try:
         resp = requests.get(
             "https://api.binance.com/api/v3/depth",
@@ -737,12 +799,7 @@ def fetch_binance_l2_book(symbol: str = "BTCUSDT", limit: int = 1000):
 
 @st.cache_data(ttl=120)
 def compute_mtf_sr_zones(sym: str, lookback_bars: int = 40):
-    """Computes Support/Resistance zones across multiple timeframes (15m, 1h, 1d)."""
-    specs = [
-        ("15m", "5d", "15m"),
-        ("1h", "1mo", "1h"),
-        ("1d", "6mo", "1d"),
-    ]
+    specs = [("15m", "5d", "15m"), ("1h", "1mo", "1h"), ("1d", "6mo", "1d")]
     zones = []
     for label, per, interval in specs:
         try:
@@ -750,17 +807,14 @@ def compute_mtf_sr_zones(sym: str, lookback_bars: int = 40):
             if d is None or len(d) < 10:
                 continue
             w = d.tail(lookback_bars)
-            sup = float(w["Low"].min())
-            res = float(w["High"].max())
-            zones.append({"TF": label, "Type": "SUPPORT", "Level": sup})
-            zones.append({"TF": label, "Type": "RESISTANCE", "Level": res})
+            zones.append({"TF": label, "Type": "SUPPORT", "Level": float(w["Low"].min())})
+            zones.append({"TF": label, "Type": "RESISTANCE", "Level": float(w["High"].max())})
         except Exception:
             continue
     return zones
 
 
 def map_resting_liquidity_to_zones(zones, book, band_pct: float = 0.25):
-    """Aggregates real L2 resting bids (BUY) & resting asks (SELL) within ±band_pct of each S/R zone."""
     rows = []
     for z in zones:
         lvl = z["Level"]
@@ -842,69 +896,54 @@ def build_risk_orders_from_history(df, asset_label, tf_str):
     return orders
 
 
-def render_live_ticker(entry_usd, usd_myr, is_cent, accent, label, tf_str):
+def render_live_ticker(entry_usd, usd_myr, is_cent, accent, label, tf_str, light_mode: bool):
     tick_step = max(entry_usd * 0.00018, 0.01)
     bar_secs = TF_SECONDS.get(tf_str, 3600)
+    card_bg = "linear-gradient(135deg, rgba(255,255,255,0.97), rgba(241,245,249,0.97))" if light_mode else "linear-gradient(135deg, rgba(15,23,42,0.96), rgba(5,9,18,0.96))"
+    text_fg = "#0f172a" if light_mode else "#e2e8f0"
+    muted_fg = "#475569" if light_mode else "#94a3b8"
+    track_bg = "rgba(15,23,42,0.12)" if light_mode else "rgba(30,41,59,0.9)"
+    fx_color = "#0284c7" if light_mode else "#38bdf8"
+
     html = f"""
     <!DOCTYPE html>
     <html>
     <head>
       <link href="https://fonts.googleapis.com/css2?family=Orbitron:wght@700;900&family=JetBrains+Mono:wght@600;700&display=swap" rel="stylesheet">
       <style>
-        body {{ margin:0; padding:0; background:transparent; font-family:'JetBrains Mono',monospace; color:#e2e8f0; }}
+        body {{ margin:0; padding:0; background:transparent; font-family:'JetBrains Mono',monospace; color:{text_fg}; }}
         .wrap {{
-          background: linear-gradient(135deg, rgba(15,23,42,0.96), rgba(5,9,18,0.96));
-          border: 1px solid {accent}55;
+          background: {card_bg};
+          border: 1px solid {accent}88;
           border-radius: 12px;
           padding: 9px 12px;
         }}
-        .top {{
-          display: flex;
-          justify-content: space-between;
-          align-items: center;
-        }}
+        .top {{ display: flex; justify-content: space-between; align-items: center; }}
         .price {{ font-family:'Orbitron',sans-serif; font-size:1.25rem; font-weight:900; }}
-        .sub {{ font-size:0.64rem; color:#94a3b8; }}
-        .bar-wrap {{
-          margin-top: 7px;
-          display: flex;
-          align-items: center;
-          gap: 8px;
-          font-size: 0.62rem;
-        }}
-        .bar-track {{
-          flex: 1;
-          height: 5px;
-          border-radius: 999px;
-          background: rgba(30,41,59,0.9);
-          overflow: hidden;
-        }}
-        .bar-fill {{
-          height: 100%;
-          width: 0%;
-          background: linear-gradient(90deg, #38bdf8, {accent});
-          transition: width 0.25s linear;
-        }}
+        .sub {{ font-size:0.64rem; color:{muted_fg}; }}
+        .bar-wrap {{ margin-top: 7px; display: flex; align-items: center; gap: 8px; font-size: 0.62rem; }}
+        .bar-track {{ flex: 1; height: 5px; border-radius: 999px; background: {track_bg}; overflow: hidden; }}
+        .bar-fill {{ height: 100%; width: 0%; background: linear-gradient(90deg, {fx_color}, {accent}); transition: width 0.25s linear; }}
       </style>
     </head>
     <body>
       <div class="wrap">
         <div class="top">
           <div>
-            <div style="font-size:0.6rem; color:{accent}; letter-spacing:0.1em;">{label.upper()} TICK</div>
-            <div id="p" class="price" style="color:#10b981;">${entry_usd:,.2f}</div>
+            <div style="font-size:0.6rem; color:{accent}; letter-spacing:0.1em; font-weight:700;">{label.upper()} TICK</div>
+            <div id="p" class="price" style="color:#059669;">${entry_usd:,.2f}</div>
             <div id="pm" class="sub">≈ RM {(entry_usd * usd_myr):,.2f}</div>
           </div>
           <div style="text-align:right;">
-            <div style="font-size:0.6rem; color:#94a3b8;">USD/MYR</div>
-            <div style="font-family:'Orbitron',sans-serif; font-size:0.9rem; font-weight:700; color:#38bdf8;">RM {usd_myr:.4f}</div>
+            <div style="font-size:0.6rem; color:{muted_fg};">USD/MYR</div>
+            <div style="font-family:'Orbitron',sans-serif; font-size:0.9rem; font-weight:700; color:{fx_color};">RM {usd_myr:.4f}</div>
             <div class="sub">{"USC Mode" if is_cent else "USD Mode"}</div>
           </div>
         </div>
         <div class="bar-wrap">
-          <span style="color:#94a3b8;">{tf_str.upper()} CLOSE</span>
+          <span style="color:{muted_fg};">{tf_str.upper()} CLOSE</span>
           <div class="bar-track"><div id="bar" class="bar-fill"></div></div>
-          <span id="cd" style="color:#f8fafc; font-weight:700; min-width:58px; text-align:right;">--:--</span>
+          <span id="cd" style="color:{text_fg}; font-weight:700; min-width:58px; text-align:right;">--:--</span>
         </div>
       </div>
       <script>
@@ -915,7 +954,7 @@ def render_live_ticker(entry_usd, usd_myr, is_cent, accent, label, tf_str):
           cur = Math.max(base * 0.992, Math.min(base * 1.008, cur + d));
           const pe = document.getElementById("p");
           pe.textContent = "$" + cur.toLocaleString("en-US", {{minimumFractionDigits:2, maximumFractionDigits:2}});
-          pe.style.color = d >= 0 ? "#10b981" : "#f43f5e";
+          pe.style.color = d >= 0 ? "#059669" : "#e11d48";
           document.getElementById("pm").textContent = "≈ RM " + (cur * fx).toLocaleString("en-US", {{minimumFractionDigits:2, maximumFractionDigits:2}});
         }}, 850);
 
@@ -944,7 +983,7 @@ def render_live_ticker(entry_usd, usd_myr, is_cent, accent, label, tf_str):
     components.html(html, height=96)
 
 
-def render_tradingview(sym, interval):
+def render_tradingview(sym, interval, tv_theme_mode: str):
     html = f"""
     <div style="height:390px;width:100%;">
       <div id="tv_pro" style="height:390px;width:100%;"></div>
@@ -955,7 +994,7 @@ def render_tradingview(sym, interval):
         "symbol": "{sym}",
         "interval": "{interval}",
         "timezone": "Asia/Kuala_Lumpur",
-        "theme": "dark",
+        "theme": "{tv_theme_mode}",
         "style": "1",
         "locale": "en",
         "hide_side_toolbar": true,
@@ -1002,13 +1041,13 @@ def live_terminal_panel():
     tp_dist = sl_dist * risk_reward
 
     if signal == "BUY":
-        border_c, txt_c = "#10b981", "#10b981"
+        border_c, txt_c = "#059669", "#059669"
         sl, tp1, tp2 = entry - sl_dist, entry + tp_dist * 0.5, entry + tp_dist
     elif signal == "SELL":
-        border_c, txt_c = "#f43f5e", "#f43f5e"
+        border_c, txt_c = "#e11d48", "#e11d48"
         sl, tp1, tp2 = entry + sl_dist, entry - tp_dist * 0.5, entry - tp_dist
     else:
-        border_c, txt_c = "rgba(148,163,184,0.3)", "#cbd5e1"
+        border_c, txt_c = "rgba(148,163,184,0.45)", "#64748b"
         sl = tp1 = tp2 = None
 
     state_key = f"{asset_key}_{timeframe}_{risk_profile}"
@@ -1036,19 +1075,19 @@ def live_terminal_panel():
             st.toast(f"NEW {signal} ({risk_profile}) · {asset_cfg['label']} @ ${entry:,.2f}", icon="⚡")
 
     section_headline("Live Price & FX", f"{asset_cfg['ticker']} · Bar Countdown")
-    render_live_ticker(entry, usd_myr, is_cent, asset_cfg["accent"], asset_cfg["label"], timeframe)
+    render_live_ticker(entry, usd_myr, is_cent, asset_cfg["accent"], asset_cfg["label"], timeframe, is_light_ui)
 
     section_headline("AI Signal Output", f"Auto {auto_refresh}")
     st.markdown(
         f"""
         <div class="pro-card" style="border-color:{border_c};">
-            <div style="font-size:0.65rem; color:{asset_cfg['accent']}; letter-spacing:0.1em; font-weight:700;">
+            <div style="font-size:0.65rem; color:{accent_amber}; letter-spacing:0.1em; font-weight:700;">
                 {asset_cfg['icon']} {asset_cfg['label'].upper()} · {timeframe.upper()} · {risk_profile.upper()}
             </div>
             <div style="font-family:'Orbitron',sans-serif; font-size:1.85rem; font-weight:900; color:{txt_c}; line-height:1.15; margin:2px 0;">
                 {signal}
             </div>
-            <div style="font-size:0.74rem; color:#e2e8f0;">
+            <div style="font-size:0.74rem;">
                 CONF <b>{confidence:.1f}%</b> · ML <b>{ml_up_prob:.1f}%</b> · NEWS <b>{news_mood}</b>
             </div>
             <div class="sig-timestamp">
@@ -1064,24 +1103,24 @@ def live_terminal_panel():
         st.markdown(
             f"""
             <div class="level-grid">
-                <div class="level-box" style="border-color:rgba(56,189,248,0.35);">
+                <div class="level-box" style="border-color:rgba(2,132,199,0.4);">
                     <div class="level-label">ENTRY</div>
-                    <div class="level-val" style="color:#38bdf8;">${entry:,.2f}</div>
+                    <div class="level-val" style="color:{accent_blue};">${entry:,.2f}</div>
                     <div class="level-sub">RM {entry * usd_myr:,.2f}</div>
                 </div>
-                <div class="level-box" style="border-color:rgba(244,63,94,0.4);">
+                <div class="level-box" style="border-color:rgba(225,29,72,0.45);">
                     <div class="level-label">SL ({atr_sl_mult}x)</div>
-                    <div class="level-val" style="color:#f43f5e;">${sl:,.2f}</div>
+                    <div class="level-val" style="color:#e11d48;">${sl:,.2f}</div>
                     <div class="level-sub">RM {sl * usd_myr:,.2f}</div>
                 </div>
-                <div class="level-box" style="border-color:rgba(16,185,129,0.35);">
+                <div class="level-box" style="border-color:rgba(5,150,105,0.4);">
                     <div class="level-label">TP1</div>
-                    <div class="level-val" style="color:#34d399;">${tp1:,.2f}</div>
+                    <div class="level-val" style="color:#10b981;">${tp1:,.2f}</div>
                     <div class="level-sub">RM {tp1 * usd_myr:,.2f}</div>
                 </div>
-                <div class="level-box" style="border-color:rgba(16,185,129,0.6);">
+                <div class="level-box" style="border-color:rgba(5,150,105,0.65);">
                     <div class="level-label">TP2 ({risk_reward}R)</div>
-                    <div class="level-val" style="color:#10b981;">${tp2:,.2f}</div>
+                    <div class="level-val" style="color:#059669;">${tp2:,.2f}</div>
                     <div class="level-sub">RM {tp2 * usd_myr:,.2f}</div>
                 </div>
             </div>
@@ -1097,7 +1136,7 @@ def live_terminal_panel():
         st.rerun()
 
 
-# --- Pro Tabs (Centered; News moved to Sidebar) ---
+# --- Pro Tabs ---
 tab1, tab2, tab3, tab4 = st.tabs(["⚡ SIGNAL", "📊 CHART", "📈 PERF", "🕒 ORDERS"])
 
 with tab1:
@@ -1105,7 +1144,7 @@ with tab1:
 
 with tab2:
     section_headline("Live Chart", f"{tv_symbol} · {timeframe} · {sess_status}")
-    render_tradingview(tv_symbol, tv_interval)
+    render_tradingview(tv_symbol, tv_interval, tv_theme)
 
     section_headline("Live Resting Liquidity (M-TF S/R)", "BUY = Resting Bids · SELL = Resting Asks (Separate from Executed Flow)")
     band_pct = st.slider("Liquidity Band Around Each S/R Zone (±%)", 0.10, 1.00, 0.25, 0.05, key="liq_band_pct")
@@ -1133,35 +1172,20 @@ with tab2:
 
             liq_labels = [f"{r['TF']} {r['Zone'][:3]} ${r['Price ($)']:,.0f}" for _, r in liq_df.iterrows()]
             liq_fig = go.Figure()
-            liq_fig.add_trace(go.Bar(
-                name="Resting Bids (BUY)",
-                x=liq_labels,
-                y=liq_df["Resting Bids (BUY)"],
-                marker_color="#10b981",
-            ))
-            liq_fig.add_trace(go.Bar(
-                name="Resting Asks (SELL)",
-                x=liq_labels,
-                y=liq_df["Resting Asks (SELL)"],
-                marker_color="#f43f5e",
-            ))
+            liq_fig.add_trace(go.Bar(name="Resting Bids (BUY)", x=liq_labels, y=liq_df["Resting Bids (BUY)"], marker_color="#10b981"))
+            liq_fig.add_trace(go.Bar(name="Resting Asks (SELL)", x=liq_labels, y=liq_df["Resting Asks (SELL)"], marker_color="#f43f5e"))
             liq_fig.update_layout(
-                barmode="group",
-                template="plotly_dark",
-                paper_bgcolor="rgba(0,0,0,0)",
-                plot_bgcolor="rgba(10,16,30,0.72)",
-                height=190,
-                margin=dict(l=6, r=6, t=14, b=6),
+                barmode="group", template=plotly_template, paper_bgcolor="rgba(0,0,0,0)", plot_bgcolor=plot_bg,
+                height=190, margin=dict(l=6, r=6, t=14, b=6),
                 legend=dict(orientation="h", y=1.16, x=1, xanchor="right", font=dict(size=10)),
                 yaxis_title="BTC Depth",
             )
             st.plotly_chart(liq_fig, use_container_width=True)
-            st.caption("Source: Binance Spot L2 Depth (`BTCUSDT`, top 1,000 levels). Resting limit orders can be cancelled in milliseconds and are separate from executed volume below.")
+            st.caption("Source: Binance Spot L2 Depth (`BTCUSDT`, top 1,000 levels). Separate from executed volume below.")
     else:
         st.info(
             f"**{asset_cfg['label']} (`{asset_cfg['ticker']}`) has no live Level 2 resting order book in `yfinance`.** "
-            "Resting bids/asks require a paid CME/broker Market Depth (DOM) feed. Below are the **multi-timeframe S/R price zones** only; "
-            "see **Executed Flow (Volume Analysis)** underneath for executed volume."
+            "Below are multi-timeframe S/R price zones only; see **Executed Flow (Volume Analysis)** underneath."
         )
         if mtf_zones:
             st.dataframe(pd.DataFrame(mtf_zones), use_container_width=True, hide_index=True)
@@ -1182,25 +1206,21 @@ with tab2:
     vol_fig = go.Figure(
         data=[
             go.Bar(
-                x=list(range(1, len(vol_tail) + 1)),
-                y=vol_tail.values,
-                marker_color=v_colors,
+                x=list(range(1, len(vol_tail) + 1)), y=vol_tail.values, marker_color=v_colors,
                 hovertemplate="<b>Bar -%{customdata}</b><br>Volume: <b>%{y:,.0f}</b><extra></extra>",
                 customdata=list(range(len(vol_tail), 0, -1)),
             )
         ]
     )
     if ta["vol_sma20"] > 0:
-        vol_fig.add_hline(y=ta["vol_sma20"], line_dash="dot", line_color="#38bdf8", annotation_text="SMA20", annotation_position="top left")
+        vol_fig.add_hline(y=ta["vol_sma20"], line_dash="dot", line_color=accent_blue, annotation_text="SMA20", annotation_position="top left")
     vol_fig.update_layout(
-        template="plotly_dark", paper_bgcolor="rgba(0,0,0,0)", plot_bgcolor="rgba(10,16,30,0.72)",
-        height=155, margin=dict(l=6, r=6, t=12, b=6),
-        xaxis_title="Last 20 Bars", yaxis_title="Vol",
+        template=plotly_template, paper_bgcolor="rgba(0,0,0,0)", plot_bgcolor=plot_bg,
+        height=155, margin=dict(l=6, r=6, t=12, b=6), xaxis_title="Last 20 Bars", yaxis_title="Vol",
     )
     st.plotly_chart(vol_fig, use_container_width=True)
 
     section_headline("Trend Analytics", f"{asset_cfg['label']} · {timeframe} · Live Snapshot")
-
     m1, m2, m3, m4 = st.columns(4)
     m1.metric("Trend", ta["bias"], ta["regime"].replace("STRONG ", ""))
     m2.metric("RSI (14)", f"{ta['rsi']:.1f}", "Overbought" if ta["rsi"] >= 70 else ("Oversold" if ta["rsi"] <= 30 else "Neutral"))
@@ -1210,21 +1230,21 @@ with tab2:
     st.markdown(
         f"""
         <div class="level-grid">
-            <div class="level-box" style="border-color:rgba(16,185,129,0.35);">
+            <div class="level-box" style="border-color:rgba(16,185,129,0.4);">
                 <div class="level-label">SWING SUPPORT (40 BAR)</div>
-                <div class="level-val" style="color:#10b981;">${ta['swing_low']:,.2f}</div>
+                <div class="level-val" style="color:#059669;">${ta['swing_low']:,.2f}</div>
                 <div class="level-sub">-{ta['dist_sup_pct']:.2f}% from price</div>
             </div>
-            <div class="level-box" style="border-color:rgba(244,63,94,0.35);">
+            <div class="level-box" style="border-color:rgba(225,29,72,0.4);">
                 <div class="level-label">SWING RESISTANCE (40 BAR)</div>
-                <div class="level-val" style="color:#f43f5e;">${ta['swing_high']:,.2f}</div>
+                <div class="level-val" style="color:#e11d48;">${ta['swing_high']:,.2f}</div>
                 <div class="level-sub">+{ta['dist_res_pct']:.2f}% from price</div>
             </div>
         </div>
         <div class="session-bar">
-            <span style="color:#94a3b8;">EMA9 <b style="color:#e2e8f0;">${ta['ema9']:,.2f}</b></span>
-            <span style="color:#94a3b8;">EMA21 <b style="color:#38bdf8;">${ta['ema21']:,.2f}</b></span>
-            <span style="color:#94a3b8;">EMA50 <b style="color:#fbbf24;">${ta['ema50']:,.2f}</b></span>
+            <span>EMA9 <b>${ta['ema9']:,.2f}</b></span>
+            <span>EMA21 <b style="color:{accent_blue};">${ta['ema21']:,.2f}</b></span>
+            <span>EMA50 <b style="color:{accent_amber};">${ta['ema50']:,.2f}</b></span>
         </div>
         """,
         unsafe_allow_html=True,
@@ -1240,7 +1260,7 @@ with tab2:
                 </span>
                 <span class="badge-open">{ta['strat_risk'].upper()} RISK</span>
             </div>
-            <div style="font-size:0.78rem; color:#cbd5e1; line-height:1.45;">
+            <div style="font-size:0.78rem; line-height:1.45;">
                 {ta['strat_note']}
             </div>
         </div>
@@ -1302,11 +1322,11 @@ with tab3:
             f"""
             <div style="margin:6px 0 10px 0;">
                 <div style="display:flex; justify-content:space-between; font-family:'JetBrains Mono',monospace; font-size:0.64rem; margin-bottom:3px;">
-                    <span style="color:#10b981;">TP {tp_s:.0f}%</span>
-                    <span style="color:#f43f5e;">SL {sl_s:.0f}%</span>
-                    <span style="color:#38bdf8;">OPEN {op_s:.0f}%</span>
+                    <span style="color:#059669;">TP {tp_s:.0f}%</span>
+                    <span style="color:#e11d48;">SL {sl_s:.0f}%</span>
+                    <span style="color:{accent_blue};">OPEN {op_s:.0f}%</span>
                 </div>
-                <div style="display:flex; height:6px; border-radius:999px; overflow:hidden; background:rgba(30,41,59,0.8);">
+                <div style="display:flex; height:6px; border-radius:999px; overflow:hidden; background:{grid_color};">
                     <div style="width:{tp_s:.1f}%; background:#10b981;"></div>
                     <div style="width:{sl_s:.1f}%; background:#f43f5e;"></div>
                     <div style="width:{op_s:.1f}%; background:#38bdf8;"></div>
@@ -1321,8 +1341,8 @@ with tab3:
         eq["Cum_R"] = eq["R_PnL"].cumsum()
 
         fig = go.Figure()
-        fig.add_hline(y=0, line_dash="dot", line_color="rgba(148,163,184,0.35)")
-        fig.add_trace(go.Scatter(x=eq["Trade_No"], y=eq["Cum_R"], mode="lines", line=dict(color="#94a3b8", width=2), hoverinfo="skip", showlegend=False))
+        fig.add_hline(y=0, line_dash="dot", line_color=grid_color)
+        fig.add_trace(go.Scatter(x=eq["Trade_No"], y=eq["Cum_R"], mode="lines", line=dict(color="#64748b", width=2), hoverinfo="skip", showlegend=False))
         for status_key, label, color, symbol in [
             ("CLOSED (TP)", "TP", "#10b981", "diamond"),
             ("CLOSED (SL)", "SL", "#f43f5e", "x"),
@@ -1337,7 +1357,7 @@ with tab3:
                     hovertemplate="<b>%{customdata[0]} · %{customdata[1]} (%{customdata[2]})</b><br>E $%{customdata[5]:,.2f} · SL $%{customdata[6]:,.2f} · TP $%{customdata[7]:,.2f}<br>P/L %{customdata[3]:+.2f}R (<b>%{customdata[4]:+.1f} pips</b>) · Cum %{y:+.2f}R<extra></extra>",
                 ))
         fig.update_layout(
-            template="plotly_dark", paper_bgcolor="rgba(0,0,0,0)", plot_bgcolor="rgba(10,16,30,0.72)",
+            template=plotly_template, paper_bgcolor="rgba(0,0,0,0)", plot_bgcolor=plot_bg,
             height=230, margin=dict(l=6, r=6, t=26, b=6),
             legend=dict(orientation="h", y=1.12, x=1, xanchor="right", font=dict(size=10)),
         )
@@ -1348,20 +1368,16 @@ with tab3:
         pip_fig = go.Figure(
             data=[
                 go.Bar(
-                    x=eq["Trade_No"],
-                    y=eq["Pips"],
-                    marker_color=bar_colors,
+                    x=eq["Trade_No"], y=eq["Pips"], marker_color=bar_colors,
                     customdata=np.stack([eq["Asset"], eq["Side"], eq["Risk"], eq["Status"]], axis=-1),
                     hovertemplate="<b>#%{x} %{customdata[0]} · %{customdata[1]} (%{customdata[2]})</b><br>Status: %{customdata[3]}<br><b>%{y:+.1f} pips</b><extra></extra>",
                 )
             ]
         )
-        pip_fig.add_hline(y=0, line_dash="dot", line_color="rgba(148,163,184,0.35)")
+        pip_fig.add_hline(y=0, line_dash="dot", line_color=grid_color)
         pip_fig.update_layout(
-            template="plotly_dark", paper_bgcolor="rgba(0,0,0,0)", plot_bgcolor="rgba(10,16,30,0.72)",
-            height=190, margin=dict(l=6, r=6, t=10, b=6),
-            yaxis_title="Pips",
-            xaxis_title="Signal #",
+            template=plotly_template, paper_bgcolor="rgba(0,0,0,0)", plot_bgcolor=plot_bg,
+            height=190, margin=dict(l=6, r=6, t=10, b=6), yaxis_title="Pips", xaxis_title="Signal #",
         )
         st.plotly_chart(pip_fig, use_container_width=True)
 
@@ -1372,9 +1388,9 @@ with tab3:
                 marker=dict(colors=["#10b981", "#f43f5e", "#38bdf8"]), textinfo="percent", textfont=dict(size=10),
             )])
             donut.update_layout(
-                template="plotly_dark", paper_bgcolor="rgba(0,0,0,0)", height=185,
+                template=plotly_template, paper_bgcolor="rgba(0,0,0,0)", height=185,
                 margin=dict(l=2, r=2, t=6, b=2), showlegend=False,
-                annotations=[dict(text=f"{win_pct:.0f}%", x=0.5, y=0.5, font_size=13, showarrow=False, font_color="#10b981")],
+                annotations=[dict(text=f"{win_pct:.0f}%", x=0.5, y=0.5, font_size=13, showarrow=False, font_color="#059669")],
             )
             st.plotly_chart(donut, use_container_width=True)
         with c_right:
@@ -1410,8 +1426,8 @@ with tab4:
 
     for _, o in view.head(20).iterrows():
         b_cls = "badge-open" if o["Status"] == "OPEN" else ("badge-tp" if "TP" in o["Status"] else "badge-sl")
-        s_col = "#10b981" if o["Side"] == "BUY" else "#f43f5e"
-        p_col = "#10b981" if o["R_PnL"] >= 0 else "#f43f5e"
+        s_col = "#059669" if o["Side"] == "BUY" else "#e11d48"
+        p_col = "#059669" if o["R_PnL"] >= 0 else "#e11d48"
         pips_val = float(o.get("Pips", 0.0))
         st.markdown(
             f"""
@@ -1420,7 +1436,7 @@ with tab4:
                     <div style="font-size:0.74rem; font-weight:700;">
                         <span style="color:{s_col};">{o['Side']}</span> · {o['Asset']} ({o['TF']}) · {o['Risk']}
                     </div>
-                    <div style="font-family:'JetBrains Mono',monospace; font-size:0.64rem; color:#94a3b8;">
+                    <div style="font-family:'JetBrains Mono',monospace; font-size:0.64rem; color:var(--text-dim);">
                         E ${o['Entry']:,.2f} · SL ${o['SL']:,.2f} · TP ${o['TP']:,.2f} · {o['Date']} {o['Time (MYT)']}
                     </div>
                 </div>
