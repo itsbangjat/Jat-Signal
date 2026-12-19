@@ -23,17 +23,17 @@ st.set_page_config(
 
 ASSETS = {
     "GOLD": {
-        "label": "Gold", "ticker": "GC=F", "tv_symbol": "OANDA:XAUUSD",
+        "label": "Gold", "ticker": "GC=F",
         "accent": "#fbbf24", "icon": "🥇", "session_mode": "futures_cme",
         "session_text": "CME Mon–Sat 07:00–06:00 MYT (STD)", "pip_size": 0.1, "base": 2680.0, "crypto": False,
     },
     "BITCOIN": {
-        "label": "Bitcoin", "ticker": "BTC-USD", "tv_symbol": "BINANCE:BTCUSDT",
+        "label": "Bitcoin", "ticker": "BTC-USD",
         "accent": "#f97316", "icon": "₿", "session_mode": "crypto_24_7",
         "session_text": "24/7 Continuous (No close)", "pip_size": 1.0, "base": 94500.0, "crypto": True,
     },
     "OIL": {
-        "label": "Oil", "ticker": "CL=F", "tv_symbol": "TVC:USOIL",
+        "label": "Oil", "ticker": "CL=F",
         "accent": "#38bdf8", "icon": "🛢️", "session_mode": "futures_cme",
         "session_text": "CME Mon–Sat 07:00–06:00 MYT (STD)", "pip_size": 0.01, "base": 71.4, "crypto": False,
     },
@@ -41,11 +41,11 @@ ASSETS = {
 
 TIMEFRAMES = ["1m", "5m", "15m", "1h", "1d"]
 TF_CFG = {
-    "1m": ("1m", "1d", "1", 60),
-    "5m": ("5m", "5d", "5", 300),
-    "15m": ("15m", "5d", "15", 900),
-    "1h": ("60m", "1mo", "60", 3600),
-    "1d": ("1d", "1y", "D", 86400),
+    "1m": ("1m", "1d", 60),
+    "5m": ("5m", "5d", 300),
+    "15m": ("15m", "5d", 900),
+    "1h": ("60m", "1mo", 3600),
+    "1d": ("1d", "1y", 86400),
 }
 
 RISK_PRESETS = {
@@ -105,7 +105,6 @@ auto_refresh = st.sidebar.selectbox("Auto-update every", ["Off", "30s", "1m", "5
 run_every_val = None if auto_refresh == "Off" else auto_refresh
 
 is_light_ui = theme_mode == "Light"
-tv_theme = "light" if is_light_ui else "dark"
 plotly_template = "plotly_white" if is_light_ui else "plotly_dark"
 plot_bg = "rgba(248, 250, 252, 0.90)" if is_light_ui else "rgba(10, 16, 30, 0.76)"
 grid_color = "rgba(15, 23, 42, 0.12)" if is_light_ui else "rgba(148, 163, 184, 0.18)"
@@ -263,7 +262,7 @@ risk_profile = st.segmented_control(
 
 p = RISK_PRESETS[risk_profile]
 risk_pct, atr_sl_mult, risk_reward, conf_threshold = p["risk_pct"], p["atr_mult"], p["rr"], p["conf"]
-_, _, tv_interval, bar_secs = TF_CFG[timeframe]
+bar_secs = TF_CFG[timeframe][2]
 
 if "setup_locks" not in st.session_state:
     st.session_state.setup_locks = {}
@@ -272,7 +271,7 @@ if "setup_locks" not in st.session_state:
 @st.cache_data(ttl=45, show_spinner=False)
 def fetch_candles(key: str, tf: str) -> pd.DataFrame:
     cfg = ASSETS[key]
-    interval, rng, _, _ = TF_CFG[tf]
+    interval, rng, _ = TF_CFG[tf]
     rows = []
     try:
         if cfg["crypto"]:
@@ -348,6 +347,17 @@ def compute_indicators(df: pd.DataFrame) -> pd.DataFrame:
     bear_eng = ((d["Close"] < d["Open"]) & (d["Close"].shift(1) > d["Open"].shift(1)) & (d["Close"] <= d["Open"].shift(1)) & (d["Open"] >= d["Close"].shift(1))).astype(float)
     d["Pattern_Score"] = (bull_pin + bull_eng - bear_pin - bear_eng).fillna(0.0)
     return d
+
+
+def classify_trend(df: pd.DataFrame) -> tuple[str, str, str]:
+    last = df.iloc[-1]
+    e9, e21, e50 = float(last["EMA_9"]), float(last["EMA_21"]), float(last["EMA_50"])
+    c = float(last["Close"])
+    if c > e9 > e21 and e21 >= e50 * 0.998:
+        return "BULLISH TREND", "#059669", "Price & fast EMAs stacked upward; pullbacks into EMA21/50 are favored."
+    if c < e9 < e21 and e21 <= e50 * 1.002:
+        return "BEARISH TREND", "#e11d48", "Price & fast EMAs stacked downward; rallies into EMA21/50 are favored."
+    return "NEUTRAL / RANGE", "#f59e0b", "EMAs are overlapping; wait for a clean break and retest of range highs/lows."
 
 
 def recommend_strategy(df: pd.DataFrame) -> tuple[str, str]:
@@ -459,7 +469,7 @@ def build_orders_for_tf_risk(df: pd.DataFrame, asset_key: str, tf: str, risk_key
     cfg = ASSETS[asset_key]
     pip = cfg["pip_size"]
     r_cfg = RISK_PRESETS[risk_key]
-    tf_sec = TF_CFG[tf][3]
+    tf_sec = TF_CFG[tf][2]
     now_myt = datetime.now(MYT)
     last_close = float(df["Close"].iloc[-1])
 
@@ -617,22 +627,26 @@ def render_live_ticker(entry_usd, usd_myr, is_cent, accent, label, tf_str, light
     components.html(html, height=96)
 
 
-def render_tradingview(sym, interval, tv_theme_mode: str):
-    html = f"""
-    <div style="height:380px;width:100%;">
-      <div id="tv_pro" style="height:380px;width:100%;"></div>
-      <script src="https://s3.tradingview.com/tv.js"></script>
-      <script>
-      new TradingView.widget({{
-        "autosize": true, "symbol": "{sym}", "interval": "{interval}",
-        "timezone": "Asia/Kuala_Lumpur", "theme": "{tv_theme_mode}", "style": "1",
-        "locale": "en", "hide_side_toolbar": true, "allow_symbol_change": true,
-        "studies": ["STD;EMA", "STD;RSI"], "container_id": "tv_pro"
-      }});
-      </script>
-    </div>
-    """
-    components.html(html, height=392)
+def render_clean_candle_chart(df: pd.DataFrame, label: str, tf_str: str):
+    win = df.tail(70).copy()
+    x_idx = np.arange(len(win))
+    fig = go.Figure()
+    fig.add_trace(go.Candlestick(
+        x=x_idx, open=win["Open"], high=win["High"], low=win["Low"], close=win["Close"],
+        name=label, increasing_line_color="#059669", decreasing_line_color="#e11d48",
+        increasing_fillcolor="rgba(5,150,105,0.55)", decreasing_fillcolor="rgba(225,29,72,0.55)",
+    ))
+    fig.add_trace(go.Scatter(x=x_idx, y=win["EMA_9"], mode="lines", name="EMA 9", line=dict(color="#38bdf8", width=1.4)))
+    fig.add_trace(go.Scatter(x=x_idx, y=win["EMA_21"], mode="lines", name="EMA 21", line=dict(color="#fbbf24", width=1.4)))
+    fig.add_trace(go.Scatter(x=x_idx, y=win["EMA_50"], mode="lines", name="EMA 50", line=dict(color="#a855f7", width=1.4)))
+    fig.update_layout(
+        template=plotly_template, paper_bgcolor="rgba(0,0,0,0)", plot_bgcolor=plot_bg,
+        height=350, margin=dict(l=6, r=6, t=26, b=6), xaxis_rangeslider_visible=False,
+        xaxis=dict(title=f"{label} · {tf_str.upper()} (last 70 bars)", showgrid=True, gridcolor=grid_color),
+        yaxis=dict(title="Price", showgrid=True, gridcolor=grid_color),
+        legend=dict(orientation="h", y=1.12, x=1, xanchor="right", font=dict(size=10)),
+    )
+    st.plotly_chart(fig, theme=None, use_container_width=True)
 
 
 # --- Fetch & Re-Learn ---
@@ -643,6 +657,7 @@ df = compute_indicators(raw_df)
 close_tail = tuple(np.round(df["Close"].tail(12).values, 2))
 ml_up_prob, cv_acc = relearn_confluence_model(asset_key, timeframe, len(df), relearn_window, close_tail)
 strategy_name, strategy_note = recommend_strategy(df)
+trend_label, trend_color, trend_note = classify_trend(df)
 
 all_orders_df = build_all_tf_risk_orders(asset_key, (close_tail[-1], len(df), news_bias))
 orders_df = all_orders_df[(all_orders_df["TF"] == timeframe) & (all_orders_df["Risk"] == risk_profile)].copy()
@@ -678,7 +693,6 @@ def live_terminal_panel():
     section_headline("Live Price & FX", f"{asset_cfg['ticker']} · Bar Countdown")
     render_live_ticker(cur_price, usd_myr, is_cent, asset_cfg["accent"], asset_cfg["label"], timeframe, is_light_ui)
 
-    # Simplified AI Signal Output
     section_headline("AI Signal Output", f"{asset_cfg['label']} · {timeframe.upper()} · {risk_profile.upper()}")
     st.markdown(
         f"""
@@ -728,110 +742,90 @@ with tab1:
     live_terminal_panel()
 
 with tab2:
-    section_headline("Live Chart", f"{asset_cfg['tv_symbol']} · {timeframe}")
-    render_tradingview(asset_cfg["tv_symbol"], tv_interval, tv_theme)
+    section_headline("Live Chart", f"{asset_cfg['ticker']} · {timeframe.upper()} · EMA 9/21/50")
+    render_clean_candle_chart(df, asset_cfg["label"], timeframe)
 
-    win = df.tail(40)
-    ema_bias = "Bullish" if latest_row["EMA_9"] > latest_row["EMA_21"] > latest_row["EMA_50"] else (
-        "Bearish" if latest_row["EMA_9"] < latest_row["EMA_21"] < latest_row["EMA_50"] else "Range / Mixed"
-    )
-    rsi_val = float(latest_row["RSI"])
-    rsi_state = "Overbought" if rsi_val >= 70 else ("Oversold" if rsi_val <= 30 else "Neutral")
-
-    section_headline("Latest Trend Analysis", f"{ema_bias} · RSI {rsi_state}")
-    m1, m2, m3, m4 = st.columns(4)
-    m1.metric("RSI (14)", f"{rsi_val:.1f}")
-    m2.metric("ATR", f"${latest_row['ATR']:,.2f}")
-    m3.metric("Support", f"${win['Low'].min():,.2f}")
-    m4.metric("Resistance", f"${win['High'].max():,.2f}")
+    section_headline("Trend & Strategy", f"Re-learn CV {cv_acc:.1f}%")
     st.markdown(
         f"""
-        <div class="session-bar">
-            <span>EMA9 <b>${latest_row['EMA_9']:,.2f}</b></span>
-            <span>EMA21 <b style="color:{accent_blue};">${latest_row['EMA_21']:,.2f}</b></span>
-            <span>EMA50 <b style="color:{accent_amber};">${latest_row['EMA_50']:,.2f}</b></span>
+        <div class="session-bar" style="border-color:{trend_color};">
+            <div><span style="color:{trend_color}; font-weight:800;">● {trend_label}</span> · {trend_note}</div>
         </div>
         """,
         unsafe_allow_html=True,
     )
-    st.info(f"**Recommended Strategy — {strategy_name}:** {strategy_note} (Re-learn CV: {cv_acc:.1f}%)")
+    st.info(f"**Recommended Strategy — {strategy_name}:** {strategy_note}")
 
 with tab3:
-    section_headline("Performance Chart", "All Timeframes & Risk · TP/SL + %")
-    total_n = len(all_orders_df)
-    tp_hits = all_orders_df[all_orders_df["Status"] == "TP HIT"]
+    section_headline("Performance Chart", "TP & SL Hits Only · All TFs & Risks")
+    tp_hits = all_orders_df[all_orders_df["Status"].isin(["TP HIT", "TP1 HIT"])]
     sl_hits = all_orders_df[all_orders_df["Status"].str.startswith("SL HIT")]
-    tp1_hits = all_orders_df[all_orders_df["Status"] == "TP1 HIT"]
-    closed_n = len(tp_hits) + len(sl_hits)
+    tp_sl_total = len(tp_hits) + len(sl_hits)
 
-    tp_pct = (len(tp_hits) / total_n * 100.0) if total_n else 0.0
-    sl_pct = (len(sl_hits) / total_n * 100.0) if total_n else 0.0
-    win_pct = (len(tp_hits) / closed_n * 100.0) if closed_n else 0.0
-    loss_pct = (len(sl_hits) / closed_n * 100.0) if closed_n else 0.0
+    tp_pct = (len(tp_hits) / tp_sl_total * 100.0) if tp_sl_total else 0.0
+    sl_pct = (len(sl_hits) / tp_sl_total * 100.0) if tp_sl_total else 0.0
 
-    k1, k2, k3, k4 = st.columns(4)
-    k1.metric("TP Hit", f"{len(tp_hits)}", f"{tp_pct:.1f}% of all")
-    k2.metric("SL Hit", f"{len(sl_hits)}", f"{sl_pct:.1f}% of all")
-    k3.metric("Win %", f"{win_pct:.1f}%", f"{len(tp1_hits)} TP1")
-    k4.metric("Loss %", f"{loss_pct:.1f}%", f"{closed_n} closed")
+    k1, k2 = st.columns(2)
+    k1.metric("TP Hit", f"{len(tp_hits)}", f"{tp_pct:.1f}% of TP/SL")
+    k2.metric("SL Hit", f"{len(sl_hits)}", f"{sl_pct:.1f}% of TP/SL")
 
     tf_order = {t: i for i, t in enumerate(TIMEFRAMES)}
     risk_offset = {"Low": -0.22, "Mid": 0.0, "High": 0.22}
 
-    plot_df = all_orders_df.copy()
-    plot_df["X_Pos"] = plot_df["TF"].map(tf_order) + plot_df["Risk"].map(risk_offset)
+    tp_sl_df = all_orders_df[all_orders_df["Status"].isin(["TP HIT", "TP1 HIT", "SL HIT", "SL HIT (>10%)"])].copy()
+    tp_sl_df["X_Pos"] = tp_sl_df["TF"].map(tf_order) + tp_sl_df["Risk"].map(risk_offset)
 
     fig = go.Figure()
-    for grp_name, mask, color, symbol in [
-        ("TP Hit", plot_df["Status"] == "TP HIT", "#059669", "diamond"),
-        ("TP1 Hit", plot_df["Status"] == "TP1 HIT", "#10b981", "triangle-up"),
-        ("SL Hit", plot_df["Status"].str.startswith("SL HIT"), "#e11d48", "x"),
-        ("OPEN", plot_df["Status"] == "OPEN", "#38bdf8", "circle"),
-    ]:
-        sub = plot_df[mask]
-        if sub.empty:
-            continue
+    tp_sub = tp_sl_df[tp_sl_df["Status"].isin(["TP HIT", "TP1 HIT"])]
+    sl_sub = tp_sl_df[tp_sl_df["Status"].str.startswith("SL HIT")]
+
+    if not tp_sub.empty:
         fig.add_trace(go.Scatter(
-            x=sub["X_Pos"], y=sub["R_PnL"], mode="markers",
-            name=grp_name, marker=dict(color=color, size=8, symbol=symbol),
-            customdata=np.stack([
-                sub["Timestamp"], sub["TF"], sub["Risk"], sub["Side"],
-                sub["Status"], sub["Pips"], sub["Entry"], sub["SL"], sub["TP2"],
-            ], axis=-1),
+            x=tp_sub["X_Pos"], y=tp_sub["TP2"], mode="markers", name="TP Hit",
+            marker=dict(color="#059669", size=9, symbol="diamond"),
+            customdata=np.stack([tp_sub["TF"], tp_sub["Risk"], tp_sub["Status"], tp_sub["Timestamp"], tp_sub["R_PnL"]], axis=-1),
             hovertemplate=(
-                "<b>%{customdata[1]} · %{customdata[2]} · %{customdata[3]}</b><br>"
-                "Status: %{customdata[4]} @ %{customdata[0]} MYT<br>"
-                "P/L: %{y:+.2f}R (%{customdata[5]:+.1f} pips)<br>"
-                "E $%{customdata[6]:,.2f} · SL $%{customdata[7]:,.2f} · TP2 $%{customdata[8]:,.2f}<extra></extra>"
+                "<b>%{customdata[0]} · %{customdata[1]} · %{customdata[2]}</b><br>"
+                "TP Price: $%{y:,.2f} (%{customdata[4]:+.2f}R)<br>"
+                "Hit Time: %{customdata[3]} MYT<extra></extra>"
             ),
         ))
 
-    fig.add_hline(y=0, line_dash="dot", line_color=grid_color)
+    if not sl_sub.empty:
+        fig.add_trace(go.Scatter(
+            x=sl_sub["X_Pos"], y=sl_sub["SL"], mode="markers", name="SL Hit",
+            marker=dict(color="#e11d48", size=9, symbol="x"),
+            customdata=np.stack([sl_sub["TF"], sl_sub["Risk"], sl_sub["Status"], sl_sub["Timestamp"], sl_sub["R_PnL"]], axis=-1),
+            hovertemplate=(
+                "<b>%{customdata[0]} · %{customdata[1]} · %{customdata[2]}</b><br>"
+                "SL Price: $%{y:,.2f} (%{customdata[4]:+.2f}R)<br>"
+                "Hit Time: %{customdata[3]} MYT<extra></extra>"
+            ),
+        ))
+
     fig.update_layout(
         template=plotly_template, paper_bgcolor="rgba(0,0,0,0)", plot_bgcolor=plot_bg,
-        height=290, margin=dict(l=8, r=8, t=28, b=8),
+        height=280, margin=dict(l=8, r=8, t=28, b=8),
         xaxis=dict(tickmode="array", tickvals=list(range(len(TIMEFRAMES))), ticktext=TIMEFRAMES, title="Timeframe (Low / Mid / High)"),
-        yaxis_title="R Multiple",
+        yaxis_title="TP / SL Price",
         legend=dict(orientation="h", y=1.15, x=1, xanchor="right", font=dict(size=10)),
     )
     st.plotly_chart(fig, theme=None, use_container_width=True)
 
-    summary_rows = []
+    tp_sl_rows = []
     for tf_k in TIMEFRAMES:
         for r_k in RISK_PRESETS:
-            sub = all_orders_df[(all_orders_df["TF"] == tf_k) & (all_orders_df["Risk"] == r_k)]
-            n = len(sub)
-            n_tp = int((sub["Status"] == "TP HIT").sum())
+            sub = tp_sl_df[(tp_sl_df["TF"] == tf_k) & (tp_sl_df["Risk"] == r_k)]
+            n_tp = int(sub["Status"].isin(["TP HIT", "TP1 HIT"]).sum())
             n_sl = int(sub["Status"].str.startswith("SL HIT").sum())
-            n_cl = n_tp + n_sl
-            summary_rows.append({
+            n_tot = n_tp + n_sl
+            tp_sl_rows.append({
                 "TF": tf_k, "Risk": r_k,
-                "TP": n_tp, "TP %": f"{(n_tp / n * 100):.0f}%" if n else "0%",
-                "SL": n_sl, "SL %": f"{(n_sl / n * 100):.0f}%" if n else "0%",
-                "Win %": f"{(n_tp / n_cl * 100):.0f}%" if n_cl else "—",
-                "Latest TS": sub["Timestamp"].iloc[0] if n else "—",
+                "TP Hit": n_tp, "TP %": f"{(n_tp / n_tot * 100):.0f}%" if n_tot else "0%",
+                "SL Hit": n_sl, "SL %": f"{(n_sl / n_tot * 100):.0f}%" if n_tot else "0%",
+                "Latest Hit": sub["Timestamp"].iloc[0] if n_tot else "—",
             })
-    st.dataframe(pd.DataFrame(summary_rows), use_container_width=True, hide_index=True)
+    st.dataframe(pd.DataFrame(tp_sl_rows), use_container_width=True, hide_index=True)
 
 with tab4:
     section_headline("Order History", f"{timeframe} · {risk_profile} · TP1/TP2 timestamps")
