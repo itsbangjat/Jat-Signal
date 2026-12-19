@@ -4,14 +4,13 @@ import feedparser
 import numpy as np
 import pandas as pd
 import plotly.graph_objects as go
-import requests
 from sklearn.ensemble import RandomForestClassifier
 import streamlit as st
 import streamlit.components.v1 as components
 from vaderSentiment.vaderSentiment import SentimentIntensityAnalyzer
 import yfinance as yf
 
-APP_VERSION = "v4.5"
+APP_VERSION = "v4.7"
 MYT = timezone(timedelta(hours=8))
 
 st.set_page_config(
@@ -64,6 +63,7 @@ ASSETS = {
 PIP_SIZE_BY_LABEL = {cfg["label"]: cfg["pip_size"] for cfg in ASSETS.values()}
 
 TIMEFRAMES = ["1m", "5m", "15m", "1h", "1d"]
+TF_SECONDS = {"1m": 60, "5m": 300, "15m": 900, "1h": 3600, "1d": 86400}
 
 RISK_PRESETS = {
     "Low": {"risk_pct": 0.5, "atr_mult": 1.8, "rr": 2.5, "conf": 58, "color": "#10b981"},
@@ -110,52 +110,6 @@ def get_market_session_status(mode: str, now_myt: datetime):
         return "OPEN", "#10b981", f"Closes in {_fmt_remaining(close_today - now_myt)}"
     next_close = day_start + timedelta(days=1, hours=6)
     return "OPEN", "#10b981", f"Closes in {_fmt_remaining(next_close - now_myt)}"
-
-
-# --- Telegram Helpers ---
-def get_telegram_credentials():
-    token, chat_id = "", ""
-    try:
-        token = str(st.secrets.get("TELEGRAM_BOT_TOKEN", "")).strip()
-        chat_id = str(st.secrets.get("TELEGRAM_CHAT_ID", "")).strip()
-    except Exception:
-        pass
-    ui_token = st.session_state.get("tg_token_override", "").strip()
-    ui_chat = st.session_state.get("tg_chat_override", "").strip()
-    return (ui_token or token), (ui_chat or chat_id)
-
-
-def send_telegram_alert(text: str, silent: bool = False):
-    token, chat_id = get_telegram_credentials()
-    if not token or not chat_id:
-        return False, "Missing TELEGRAM_BOT_TOKEN or TELEGRAM_CHAT_ID."
-    try:
-        resp = requests.post(
-            f"https://api.telegram.org/bot{token}/sendMessage",
-            json={
-                "chat_id": chat_id,
-                "text": text[:4096],
-                "parse_mode": "HTML",
-                "disable_notification": silent,
-            },
-            timeout=10,
-        )
-        data = resp.json() if resp.content else {}
-        if resp.status_code == 200 and data.get("ok"):
-            return True, "Sent to Telegram."
-        return False, data.get("description", f"HTTP {resp.status_code}")
-    except Exception as exc:
-        return False, str(exc)
-
-
-def format_signal_alert(asset_label, tf_str, risk_name, signal, conf, entry, sl, tp1, tp2, usd_myr, ts_myt):
-    return (
-        f"<b>⚡ Apex Ai Signal Pro [BETA] ({APP_VERSION}) — {signal}</b>\n"
-        f"<b>{asset_label}</b> ({tf_str}) · <b>{risk_name}</b> · <code>{conf:.1f}%</code>\n"
-        f"Entry <code>${entry:,.2f}</code> (RM {entry * usd_myr:,.2f})\n"
-        f"SL <code>${sl:,.2f}</code> · TP1 <code>${tp1:,.2f}</code> · TP2 <code>${tp2:,.2f}</code>\n"
-        f"<code>{ts_myt} MYT</code>"
-    )
 
 
 def section_headline(title: str, subtitle: str = ""):
@@ -443,7 +397,7 @@ st.markdown(
     unsafe_allow_html=True,
 )
 
-# --- 3. Front-Page Controls (Market, Account Mode Default USD, Timeframe, Risk) ---
+# --- 3. Front-Page Controls ---
 section_headline("Market", "Select asset")
 asset_key = st.segmented_control(
     "Market",
@@ -551,12 +505,6 @@ news_weight = st.sidebar.slider("News Weight (%)", 0, 40, 20, 5)
 auto_refresh = st.sidebar.selectbox("Auto-update every", ["Off", "30s", "1m", "5m"], index=2)
 run_every_val = None if auto_refresh == "Off" else auto_refresh
 
-st.sidebar.header("2. Telegram Push Alerts")
-tg_auto_push = st.sidebar.toggle("Auto-push new BUY/SELL signals", value=True)
-tg_silent = st.sidebar.toggle("Silent notifications", value=False)
-st.sidebar.text_input("Bot Token (optional override)", type="password", key="tg_token_override")
-st.sidebar.text_input("Chat ID (optional override)", key="tg_chat_override")
-
 st.sidebar.divider()
 st.sidebar.header(f"📰 {asset_cfg['label']} News")
 news_df, news_score = fetch_news(asset_cfg["news_query"])
@@ -579,8 +527,6 @@ if "orders_log" not in st.session_state:
     st.session_state.orders_log = []
 if "last_signal_keys" not in st.session_state:
     st.session_state.last_signal_keys = {}
-if "tg_sent_ids" not in st.session_state:
-    st.session_state.tg_sent_ids = set()
 
 
 def add_indicators(df, dxy_df, tnx_df):
@@ -793,8 +739,9 @@ def build_risk_orders_from_history(df, asset_label, tf_str):
     return orders
 
 
-def render_live_ticker(entry_usd, usd_myr, is_cent, accent, label):
+def render_live_ticker(entry_usd, usd_myr, is_cent, accent, label, tf_str):
     tick_step = max(entry_usd * 0.00018, 0.01)
+    bar_secs = TF_SECONDS.get(tf_str, 3600)
     html = f"""
     <!DOCTYPE html>
     <html>
@@ -807,29 +754,58 @@ def render_live_ticker(entry_usd, usd_myr, is_cent, accent, label):
           border: 1px solid {accent}55;
           border-radius: 12px;
           padding: 9px 12px;
+        }}
+        .top {{
           display: flex;
           justify-content: space-between;
           align-items: center;
         }}
         .price {{ font-family:'Orbitron',sans-serif; font-size:1.25rem; font-weight:900; }}
         .sub {{ font-size:0.64rem; color:#94a3b8; }}
+        .bar-wrap {{
+          margin-top: 7px;
+          display: flex;
+          align-items: center;
+          gap: 8px;
+          font-size: 0.62rem;
+        }}
+        .bar-track {{
+          flex: 1;
+          height: 5px;
+          border-radius: 999px;
+          background: rgba(30,41,59,0.9);
+          overflow: hidden;
+        }}
+        .bar-fill {{
+          height: 100%;
+          width: 0%;
+          background: linear-gradient(90deg, #38bdf8, {accent});
+          transition: width 0.25s linear;
+        }}
       </style>
     </head>
     <body>
       <div class="wrap">
-        <div>
-          <div style="font-size:0.6rem; color:{accent}; letter-spacing:0.1em;">{label.upper()} TICK</div>
-          <div id="p" class="price" style="color:#10b981;">${entry_usd:,.2f}</div>
-          <div id="pm" class="sub">≈ RM {(entry_usd * usd_myr):,.2f}</div>
+        <div class="top">
+          <div>
+            <div style="font-size:0.6rem; color:{accent}; letter-spacing:0.1em;">{label.upper()} TICK</div>
+            <div id="p" class="price" style="color:#10b981;">${entry_usd:,.2f}</div>
+            <div id="pm" class="sub">≈ RM {(entry_usd * usd_myr):,.2f}</div>
+          </div>
+          <div style="text-align:right;">
+            <div style="font-size:0.6rem; color:#94a3b8;">USD/MYR</div>
+            <div style="font-family:'Orbitron',sans-serif; font-size:0.9rem; font-weight:700; color:#38bdf8;">RM {usd_myr:.4f}</div>
+            <div class="sub">{"USC Mode" if is_cent else "USD Mode"}</div>
+          </div>
         </div>
-        <div style="text-align:right;">
-          <div style="font-size:0.6rem; color:#94a3b8;">USD/MYR</div>
-          <div style="font-family:'Orbitron',sans-serif; font-size:0.9rem; font-weight:700; color:#38bdf8;">RM {usd_myr:.4f}</div>
-          <div class="sub">{"USC Mode" if is_cent else "USD Mode"}</div>
+        <div class="bar-wrap">
+          <span style="color:#94a3b8;">{tf_str.upper()} CLOSE</span>
+          <div class="bar-track"><div id="bar" class="bar-fill"></div></div>
+          <span id="cd" style="color:#f8fafc; font-weight:700; min-width:58px; text-align:right;">--:--</span>
         </div>
       </div>
       <script>
-        const base = {entry_usd}, fx = {usd_myr}, step = {tick_step};
+        const base = {entry_usd}, fx = {usd_myr}, step = {tick_step}, barSec = {bar_secs};
         let cur = base;
         setInterval(() => {{
           const d = (Math.random() - 0.495) * step;
@@ -839,11 +815,30 @@ def render_live_ticker(entry_usd, usd_myr, is_cent, accent, label):
           pe.style.color = d >= 0 ? "#10b981" : "#f43f5e";
           document.getElementById("pm").textContent = "≈ RM " + (cur * fx).toLocaleString("en-US", {{minimumFractionDigits:2, maximumFractionDigits:2}});
         }}, 850);
+
+        function fmtSec(s) {{
+          s = Math.max(0, Math.floor(s));
+          const h = Math.floor(s / 3600);
+          const m = Math.floor((s % 3600) / 60);
+          const sec = s % 60;
+          if (h > 0) return String(h).padStart(2,'0') + ":" + String(m).padStart(2,'0') + ":" + String(sec).padStart(2,'0');
+          return String(m).padStart(2,'0') + ":" + String(sec).padStart(2,'0');
+        }}
+        function tickClock() {{
+          const nowSec = Math.floor(Date.now() / 1000);
+          const elapsed = nowSec % barSec;
+          const rem = barSec - elapsed;
+          const pct = Math.min(100, Math.max(0, (elapsed / barSec) * 100));
+          document.getElementById("bar").style.width = pct.toFixed(1) + "%";
+          document.getElementById("cd").textContent = fmtSec(rem);
+        }}
+        tickClock();
+        setInterval(tickClock, 1000);
       </script>
     </body>
     </html>
     """
-    components.html(html, height=72)
+    components.html(html, height=96)
 
 
 def render_tradingview(sym, interval):
@@ -937,20 +932,8 @@ def live_terminal_panel():
             })
             st.toast(f"NEW {signal} ({risk_profile}) · {asset_cfg['label']} @ ${entry:,.2f}", icon="⚡")
 
-            if tg_auto_push and order_id not in st.session_state.tg_sent_ids:
-                alert_text = format_signal_alert(
-                    asset_cfg["label"], timeframe, risk_profile, signal, confidence,
-                    entry, sl, tp1, tp2, usd_myr, now_myt.strftime("%Y-%m-%d %I:%M:%S %p"),
-                )
-                ok, err = send_telegram_alert(alert_text, silent=tg_silent)
-                if ok:
-                    st.session_state.tg_sent_ids.add(order_id)
-                    st.toast("Telegram alert sent.", icon="📲")
-                else:
-                    st.warning(f"Telegram skipped: {err}")
-
-    section_headline("Live Price & FX", f"{asset_cfg['ticker']} · USD/MYR")
-    render_live_ticker(entry, usd_myr, is_cent, asset_cfg["accent"], asset_cfg["label"])
+    section_headline("Live Price & FX", f"{asset_cfg['ticker']} · Bar Countdown")
+    render_live_ticker(entry, usd_myr, is_cent, asset_cfg["accent"], asset_cfg["label"], timeframe)
 
     section_headline("AI Signal Output", f"Auto {auto_refresh}")
     st.markdown(
@@ -1005,20 +988,10 @@ def live_terminal_panel():
     else:
         st.caption(f"Price **${entry:,.2f}** (RM {entry*usd_myr:,.2f}) · ATR **${atr:.2f}** · Need ≥{conf_threshold}% conf.")
 
-    section_headline("Quick Actions", "Manual refresh & alert")
-    b1, b2 = st.columns(2)
-    with b1:
-        if st.button("↻ REFRESH"):
-            st.cache_data.clear()
-            st.rerun()
-    with b2:
-        if sl is not None and st.button("📲 TELEGRAM"):
-            alert_text = format_signal_alert(
-                asset_cfg["label"], timeframe, risk_profile, signal, confidence,
-                entry, sl, tp1, tp2, usd_myr, now_myt.strftime("%Y-%m-%d %I:%M:%S %p"),
-            )
-            ok, info = send_telegram_alert(alert_text, silent=tg_silent)
-            st.toast(info, icon="✅" if ok else "⚠️")
+    section_headline("Quick Actions", "Manual refresh")
+    if st.button("↻ REFRESH"):
+        st.cache_data.clear()
+        st.rerun()
 
 
 # --- Pro Tabs (Centered; News moved to Sidebar) ---
