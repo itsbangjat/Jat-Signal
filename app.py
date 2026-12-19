@@ -791,31 +791,6 @@ def render_live_ticker(entry_usd, usd_myr, is_cent, accent, label):
     components.html(html, height=72)
 
 
-def render_tradingview(sym, interval):
-    html = f"""
-    <div style="height:390px;width:100%;">
-      <div id="tv_pro" style="height:390px;width:100%;"></div>
-      <script src="https://s3.tradingview.com/tv.js"></script>
-      <script>
-      new TradingView.widget({{
-        "autosize": true,
-        "symbol": "{sym}",
-        "interval": "{interval}",
-        "timezone": "Asia/Kuala_Lumpur",
-        "theme": "dark",
-        "style": "1",
-        "locale": "en",
-        "hide_side_toolbar": true,
-        "allow_symbol_change": true,
-        "studies": ["STD;EMA", "STD;RSI"],
-        "container_id": "tv_pro"
-      }});
-      </script>
-    </div>
-    """
-    components.html(html, height=402)
-
-
 # --- Fetch Core Market Data ---
 usd_myr = fetch_usd_myr_rate()
 is_cent = account_mode == "USD Cent (USC ¢)"
