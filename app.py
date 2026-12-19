@@ -10,11 +10,11 @@ import streamlit.components.v1 as components
 from vaderSentiment.vaderSentiment import SentimentIntensityAnalyzer
 import yfinance as yf
 
-APP_VERSION = "v4.7"
+APP_VERSION = "v1"
 MYT = timezone(timedelta(hours=8))
 
 st.set_page_config(
-    page_title="Apex Ai Signal Pro [BETA]",
+    page_title="J.A.T Ai Signal [Beta]",
     page_icon="⚡",
     layout="centered",
     initial_sidebar_state="collapsed",
@@ -125,7 +125,7 @@ st.markdown(
     """
     <meta name="apple-mobile-web-app-capable" content="yes">
     <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
-    <meta name="apple-mobile-web-app-title" content="Apex Ai Signal Pro [BETA]">
+    <meta name="apple-mobile-web-app-title" content="J.A.T Ai Signal [Beta]">
     <meta name="mobile-web-app-capable" content="yes">
     <meta name="theme-color" content="#05070d">
     <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;600;700&family=Orbitron:wght@600;800;900&family=JetBrains+Mono:wght@500;700&display=swap" rel="stylesheet">
@@ -368,8 +368,8 @@ st.markdown(
                 <path d="M35 12L17 36H31L27 52L47 27H33L35 12Z" fill="url(#boltGrad)"/>
             </svg>
             <div>
-                <div class="brand-title">Apex Ai <span style="color:#38bdf8;">Signal Pro</span></div>
-                <div class="brand-sub">BETA · {APP_VERSION} · MULTI-MARKET AI TERMINAL</div>
+                <div class="brand-title">J.A.T Ai <span style="color:#38bdf8;">Signal</span> <span style="color:#fbbf24; font-size:0.78rem;">[Beta]</span></div>
+                <div class="brand-sub">{APP_VERSION} · MULTI-MARKET AI TERMINAL</div>
             </div>
         </div>
         <span class="live-pill"><span class="pulse-dot"></span>LIVE</span>
