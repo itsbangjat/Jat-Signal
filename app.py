@@ -339,7 +339,6 @@ def compute_indicators(df: pd.DataFrame) -> pd.DataFrame:
     tr = pd.concat([d["High"] - d["Low"], (d["High"] - d["Close"].shift()).abs(), (d["Low"] - d["Close"].shift()).abs()], axis=1).max(axis=1)
     d["ATR"] = tr.rolling(14).mean().bfill()
 
-    # Candlestick pattern signals (engulfing / pin-bar)
     body = (d["Close"] - d["Open"]).abs()
     rng = (d["High"] - d["Low"]).replace(0, np.nan)
     bull_pin = ((d["Close"] > d["Open"]) & ((d["Open"] - d["Low"]) >= 2.0 * body) & (body / rng <= 0.35)).astype(float)
@@ -352,11 +351,9 @@ def compute_indicators(df: pd.DataFrame) -> pd.DataFrame:
 
 @st.cache_data(ttl=120, show_spinner=False)
 def relearn_confluence_model(key: str, tf: str, n_bars: int, train_len: int, close_tail: tuple):
-    """Continuously re-learns trend + pattern probabilities on rolling candles."""
     df = compute_indicators(fetch_candles(key, tf))
     win = df.tail(max(80, train_len)).copy()
 
-    # Online strategy confluence score (EMA stack + RSI filter + MACD + BB + Pattern)
     c = win["Close"]
     ema_stack = np.where((c > win["EMA_9"]) & (win["EMA_9"] > win["EMA_21"]) & (win["EMA_21"] > win["EMA_50"]), 0.25, 0.0)
     ema_stack -= np.where((c < win["EMA_9"]) & (win["EMA_9"] < win["EMA_21"]) & (win["EMA_21"] < win["EMA_50"]), 0.25, 0.0)
@@ -416,6 +413,49 @@ def relearn_confluence_model(key: str, tf: str, n_bars: int, train_len: int, clo
     return ml_up, cv_acc, active_strats or ["Neutral Confluence"]
 
 
+def evaluate_setup_lock(lock_key: str, raw_signal: str, cur_price: float, sl_d: float, tp_d: float):
+    lock = st.session_state.setup_locks.get(lock_key)
+
+    if lock and raw_signal in ("BUY", "SELL") and lock.get("status") == "CLOSED_SL_OVERRUN":
+        if raw_signal != lock.get("side"):
+            st.session_state.setup_locks.pop(lock_key, None)
+            lock = None
+
+    if not lock:
+        if raw_signal in ("BUY", "SELL"):
+            sl = cur_price - sl_d if raw_signal == "BUY" else cur_price + sl_d
+            tp1 = cur_price + 0.5 * tp_d if raw_signal == "BUY" else cur_price - 0.5 * tp_d
+            tp2 = cur_price + tp_d if raw_signal == "BUY" else cur_price - tp_d
+            st.session_state.setup_locks[lock_key] = {
+                "side": raw_signal, "entry": cur_price, "sl": sl, "tp1": tp1, "tp2": tp2,
+                "sl_dist": sl_d, "status": "ACTIVE", "overrun_pct": 0.0,
+            }
+            return raw_signal, sl, tp1, tp2, ""
+        return "WAIT", None, None, None, ""
+
+    if lock.get("status") == "CLOSED_SL_OVERRUN":
+        return (
+            "WAIT (NEW ENTRY)", None, None, None,
+            f"Previous {lock['side']} setup closed after SL overrun of {lock['overrun_pct']:.1f}% (> {SL_OVERRUN_CLOSE_PCT:.0f}%). Waiting for a new entry setup.",
+        )
+
+    side = lock["side"]
+    sl_ref = lock["sl"]
+    sl_dist = max(1e-9, lock["sl_dist"])
+    overrun_pct = ((sl_ref - cur_price) / sl_dist * 100.0) if side == "BUY" else ((cur_price - sl_ref) / sl_dist * 100.0)
+
+    if overrun_pct > SL_OVERRUN_CLOSE_PCT:
+        lock["status"] = "CLOSED_SL_OVERRUN"
+        lock["overrun_pct"] = overrun_pct
+        st.session_state.setup_locks[lock_key] = lock
+        return (
+            "WAIT (NEW ENTRY)", None, None, None,
+            f"{side} setup hit SL overrun of {overrun_pct:.1f}% (> {SL_OVERRUN_CLOSE_PCT:.0f}%) — setup closed, waiting for new entry.",
+        )
+
+    return side, lock["sl"], lock["tp1"], lock["tp2"], ""
+
+
 def build_orders_with_tracking(df: pd.DataFrame, asset_key: str, tf: str, risk_key: str):
     cfg = ASSETS[asset_key]
     pip = cfg["pip_size"]
@@ -452,4 +492,344 @@ def build_orders_with_tracking(df: pd.DataFrame, asset_key: str, tf: str, risk_k
             bar_ts = now_myt - timedelta(seconds=bar_secs * (len(df) - 1 - j))
             ts_str = bar_ts.strftime("%d %b %H:%M")
 
-            if side == "
+            if side == "BUY":
+                if lo <= overrun_sl:
+                    status, r_pnl, exit_p = "CLOSED (SL >10%)", -1.1, sl
+                    break
+                if lo <= sl:
+                    status, r_pnl, exit_p = "CLOSED (SL)", -1.0, sl
+                    break
+                if tp1_hit_ts is None and hi >= tp1:
+                    tp1_hit_ts = ts_str
+                if hi >= tp2:
+                    tp2_hit_ts = ts_str
+                    status, r_pnl, exit_p = "CLOSED (TP2)", r_cfg["rr"], tp2
+                    break
+            else:
+                if hi >= overrun_sl:
+                    status, r_pnl, exit_p = "CLOSED (SL >10%)", -1.1, sl
+                    break
+                if hi >= sl:
+                    status, r_pnl, exit_p = "CLOSED (SL)", -1.0, sl
+                    break
+                if tp1_hit_ts is None and lo <= tp1:
+                    tp1_hit_ts = ts_str
+                if lo <= tp2:
+                    tp2_hit_ts = ts_str
+                    status, r_pnl, exit_p = "CLOSED (TP2)", r_cfg["rr"], tp2
+                    break
+
+        if status == "OPEN" and tp1_hit_ts is not None:
+            status = "PARTIAL (TP1 HIT)"
+
+        move = (exit_p - entry) if side == "BUY" else (entry - exit_p)
+        if r_pnl is None:
+            r_pnl = (0.5 * r_cfg["rr"] + 0.5 * (move / sl_d)) if tp1_hit_ts else (move / sl_d)
+
+        orders.append({
+            "Date": entry_ts.strftime("%Y-%m-%d"),
+            "Time (MYT)": entry_ts.strftime("%I:%M %p"),
+            "Asset": cfg["label"], "TF": tf, "Risk": risk_key, "Side": side,
+            "Entry": round(entry, 2), "SL": round(sl, 2), "TP1": round(tp1, 2), "TP2": round(tp2, 2),
+            "TP1_Hit": tp1_hit_ts or "—", "TP2_Hit": tp2_hit_ts or "—",
+            "Status": status, "R_PnL": round(float(r_pnl), 2), "Pips": round(move / pip, 1),
+        })
+    return orders[::-1]
+
+
+def render_live_ticker(entry_usd, usd_myr, is_cent, accent, label, tf_str, light_mode: bool):
+    card_bg = "linear-gradient(135deg, rgba(255,255,255,0.98), rgba(241,245,249,0.96))" if light_mode else "linear-gradient(135deg, rgba(15,23,42,0.96), rgba(5,9,18,0.98))"
+    text_fg = "#0f172a" if light_mode else "#e2e8f0"
+    muted_fg = "#475569" if light_mode else "#94a3b8"
+    track_bg = "rgba(15,23,42,0.12)" if light_mode else "rgba(30,41,59,0.9)"
+    fx_color = "#0284c7" if light_mode else "#38bdf8"
+    tick_step = max(entry_usd * 0.00015, 0.01)
+
+    html = f"""
+    <!DOCTYPE html><html><head>
+      <link href="https://fonts.googleapis.com/css2?family=Orbitron:wght@700;900&family=JetBrains+Mono:wght@600;700&display=swap" rel="stylesheet">
+      <style>
+        body {{ margin:0; background:transparent; font-family:'JetBrains Mono',monospace; color:{text_fg}; }}
+        .wrap {{ background:{card_bg}; border:1px solid {accent}77; border-radius:12px; padding:10px 13px; }}
+        .top {{ display:flex; justify-content:space-between; align-items:center; }}
+        .price {{ font-family:'Orbitron',sans-serif; font-size:1.25rem; font-weight:900; color:#059669; }}
+        .sub {{ font-size:0.64rem; color:{muted_fg}; }}
+        .bar-wrap {{ margin-top:7px; display:flex; align-items:center; gap:8px; font-size:0.62rem; }}
+        .bar-track {{ flex:1; height:5px; border-radius:999px; background:{track_bg}; overflow:hidden; }}
+        .bar-fill {{ height:100%; width:0%; background:linear-gradient(90deg,{fx_color},{accent}); }}
+      </style>
+    </head><body>
+      <div class="wrap">
+        <div class="top">
+          <div>
+            <div style="font-size:0.6rem; color:{accent}; letter-spacing:0.1em; font-weight:700;">{label.upper()} TICK</div>
+            <div id="p" class="price">${entry_usd:,.2f}</div>
+            <div id="pm" class="sub">≈ RM {(entry_usd * usd_myr):,.2f}</div>
+          </div>
+          <div style="text-align:right;">
+            <div style="font-size:0.6rem; color:{muted_fg};">USD/MYR</div>
+            <div style="font-family:'Orbitron',sans-serif; font-size:0.9rem; font-weight:700; color:{fx_color};">RM {usd_myr:.4f}</div>
+            <div class="sub">{"USC Mode" if is_cent else "USD Mode"}</div>
+          </div>
+        </div>
+        <div class="bar-wrap">
+          <span style="color:{muted_fg};">{tf_str.upper()} CLOSE</span>
+          <div class="bar-track"><div id="bar" class="bar-fill"></div></div>
+          <span id="cd" style="font-weight:700; min-width:58px; text-align:right;">--:--</span>
+        </div>
+      </div>
+      <script>
+        const base = {entry_usd}, fx = {usd_myr}, step = {tick_step}, barSec = {bar_secs};
+        let cur = base;
+        setInterval(() => {{
+          const d = (Math.random() - 0.495) * step;
+          cur = Math.max(base * 0.992, Math.min(base * 1.008, cur + d));
+          const pe = document.getElementById("p");
+          pe.textContent = "$" + cur.toLocaleString("en-US", {{minimumFractionDigits:2, maximumFractionDigits:2}});
+          pe.style.color = d >= 0 ? "#059669" : "#e11d48";
+          document.getElementById("pm").textContent = "≈ RM " + (cur * fx).toLocaleString("en-US", {{minimumFractionDigits:2, maximumFractionDigits:2}});
+        }}, 900);
+        function tickClock() {{
+          const nowSec = Math.floor(Date.now() / 1000), elapsed = nowSec % barSec, rem = barSec - elapsed;
+          document.getElementById("bar").style.width = Math.min(100, (elapsed / barSec) * 100).toFixed(1) + "%";
+          const h = Math.floor(rem / 3600), m = Math.floor((rem % 3600) / 60), s = rem % 60;
+          document.getElementById("cd").textContent = h > 0
+            ? String(h).padStart(2,'0')+":"+String(m).padStart(2,'0')+":"+String(s).padStart(2,'0')
+            : String(m).padStart(2,'0')+":"+String(s).padStart(2,'0');
+        }}
+        tickClock(); setInterval(tickClock, 1000);
+      </script>
+    </body></html>
+    """
+    components.html(html, height=96)
+
+
+def render_tradingview(sym, interval, tv_theme_mode: str):
+    html = f"""
+    <div style="height:380px;width:100%;">
+      <div id="tv_pro" style="height:380px;width:100%;"></div>
+      <script src="https://s3.tradingview.com/tv.js"></script>
+      <script>
+      new TradingView.widget({{
+        "autosize": true, "symbol": "{sym}", "interval": "{interval}",
+        "timezone": "Asia/Kuala_Lumpur", "theme": "{tv_theme_mode}", "style": "1",
+        "locale": "en", "hide_side_toolbar": true, "allow_symbol_change": true,
+        "studies": ["STD;EMA", "STD;RSI"], "container_id": "tv_pro"
+      }});
+      </script>
+    </div>
+    """
+    components.html(html, height=392)
+
+
+# --- Fetch & Re-Learn ---
+usd_myr = fetch_fx()
+is_cent = account_mode == "USD Cent (USC ¢)"
+raw_df = fetch_candles(asset_key, timeframe)
+df = compute_indicators(raw_df)
+close_tail = tuple(np.round(df["Close"].tail(12).values, 2))
+ml_up_prob, cv_acc, active_strats = relearn_confluence_model(asset_key, timeframe, len(df), relearn_window, close_tail)
+
+orders_list = build_orders_with_tracking(df, asset_key, timeframe, risk_profile)
+orders_df = pd.DataFrame(orders_list)
+news_mood = "BULLISH" if news_bias >= 0.05 else ("BEARISH" if news_bias <= -0.05 else "NEUTRAL")
+
+lock_key = f"{asset_key}_{timeframe}_{risk_profile}"
+latest_row = df.iloc[-1]
+cur_price = float(latest_row["Close"])
+cur_atr = float(latest_row["ATR"])
+pip_size = asset_cfg["pip_size"]
+
+
+@st.fragment(run_every=run_every_val)
+def live_terminal_panel():
+    now_myt = datetime.now(MYT)
+    w = news_weight / 100.0
+    combined = (1.0 - w) * ml_up_prob + w * ((news_bias + 1.0) / 2.0)
+    gate = conf_threshold / 100.0
+
+    if combined >= gate:
+        raw_signal, confidence = "BUY", combined * 100.0
+    elif combined <= (1.0 - gate):
+        raw_signal, confidence = "SELL", (1.0 - combined) * 100.0
+    else:
+        raw_signal, confidence = "WAIT", max(combined, 1.0 - combined) * 100.0
+
+    sl_d = max(pip_size * 5, cur_atr * atr_sl_mult)
+    tp_d = sl_d * risk_reward
+    signal, sl, tp1, tp2, overrun_notice = evaluate_setup_lock(lock_key, raw_signal, cur_price, sl_d, tp_d)
+
+    border_c = "#059669" if signal == "BUY" else ("#e11d48" if signal == "SELL" else "#f59e0b")
+    txt_c = border_c
+
+    section_headline("Live Price & FX", f"{asset_cfg['ticker']} · Bar Countdown")
+    render_live_ticker(cur_price, usd_myr, is_cent, asset_cfg["accent"], asset_cfg["label"], timeframe, is_light_ui)
+
+    section_headline("AI Signal Output", f"CV {cv_acc:.1f}% · Re-Learn {relearn_window}b")
+    st.markdown(
+        f"""
+        <div class="pro-card" style="border-color:{border_c};">
+            <div style="font-size:0.65rem; color:{accent_amber}; letter-spacing:0.1em; font-weight:700;">
+                {asset_cfg['icon']} {asset_cfg['label'].upper()} · {timeframe.upper()} · {risk_profile.upper()}
+            </div>
+            <div style="font-family:'Orbitron',sans-serif; font-size:1.75rem; font-weight:900; color:{txt_c}; line-height:1.15; margin:2px 0;">
+                {signal}
+            </div>
+            <div style="font-size:0.74rem;">
+                CONF <b>{confidence:.1f}%</b> · ML <b>{ml_up_prob*100:.1f}%</b> · NEWS <b>{news_mood}</b>
+            </div>
+            <div class="sig-timestamp">Confluence: {' · '.join(active_strats)} · {now_myt.strftime('%d %b %Y %I:%M:%S %p')} MYT</div>
+        </div>
+        """,
+        unsafe_allow_html=True,
+    )
+    if overrun_notice:
+        st.warning(overrun_notice)
+
+    section_headline("Execution Levels", f"R:R 1:{risk_reward} · Auto-Close SL >{SL_OVERRUN_CLOSE_PCT:.0f}%")
+    if sl is not None:
+        st.markdown(
+            f"""
+            <div class="level-grid">
+                <div class="level-box" style="border-color:rgba(2,132,199,0.38);"><div class="level-label">ENTRY</div><div class="level-val" style="color:{accent_blue};">${cur_price:,.2f}</div><div class="level-sub">RM {cur_price * usd_myr:,.2f}</div></div>
+                <div class="level-box" style="border-color:rgba(225,29,72,0.42);"><div class="level-label">SL</div><div class="level-val" style="color:#e11d48;">${sl:,.2f}</div><div class="level-sub">RM {sl * usd_myr:,.2f}</div></div>
+                <div class="level-box" style="border-color:rgba(5,150,105,0.38);"><div class="level-label">TP1</div><div class="level-val" style="color:#10b981;">${tp1:,.2f}</div><div class="level-sub">RM {tp1 * usd_myr:,.2f}</div></div>
+                <div class="level-box" style="border-color:rgba(5,150,105,0.62);"><div class="level-label">TP2 ({risk_reward}R)</div><div class="level-val" style="color:#059669;">${tp2:,.2f}</div><div class="level-sub">RM {tp2 * usd_myr:,.2f}</div></div>
+            </div>
+            """,
+            unsafe_allow_html=True,
+        )
+    else:
+        st.caption(f"Price **${cur_price:,.2f}** · ATR **${cur_atr:,.2f}** · Waiting for ≥{conf_threshold}% confluence.")
+
+    section_headline("Quick Actions", "Reset lock & refresh")
+    qa1, qa2 = st.columns(2)
+    if qa1.button("↻ REFRESH"):
+        fetch_candles.clear()
+        fetch_fx.clear()
+        relearn_confluence_model.clear()
+        st.rerun()
+    if qa2.button("🔓 CLEAR SL LOCK"):
+        st.session_state.setup_locks.pop(lock_key, None)
+        st.rerun()
+
+
+tab1, tab2, tab3, tab4 = st.tabs(["⚡ SIGNAL", "📊 CHART", "📈 PERF", "🕒 ORDERS"])
+
+with tab1:
+    live_terminal_panel()
+
+with tab2:
+    section_headline("Live Chart", f"{asset_cfg['tv_symbol']} · {timeframe}")
+    render_tradingview(asset_cfg["tv_symbol"], tv_interval, tv_theme)
+
+    win = df.tail(40)
+    section_headline("Trend & Confluence Analytics", f"{asset_cfg['label']} · {timeframe}")
+    m1, m2, m3, m4 = st.columns(4)
+    m1.metric("RSI (14)", f"{latest_row['RSI']:.1f}")
+    m2.metric("ATR", f"${latest_row['ATR']:,.2f}")
+    m3.metric("Support", f"${win['Low'].min():,.2f}")
+    m4.metric("Resistance", f"${win['High'].max():,.2f}")
+    st.markdown(
+        f"""
+        <div class="session-bar">
+            <span>EMA9 <b>${latest_row['EMA_9']:,.2f}</b></span>
+            <span>EMA21 <b style="color:{accent_blue};">${latest_row['EMA_21']:,.2f}</b></span>
+            <span>EMA50 <b style="color:{accent_amber};">${latest_row['EMA_50']:,.2f}</b></span>
+        </div>
+        """,
+        unsafe_allow_html=True,
+    )
+
+with tab3:
+    section_headline("Performance Analytics", "Wins, Losses, TP/SL & Timestamps")
+    closed_df = orders_df[orders_df["Status"].str.startswith("CLOSED")]
+    tp_count = int(orders_df["Status"].str.contains("TP").sum())
+    sl_count = int(orders_df["Status"].str.contains("SL").sum())
+    win_pct = (tp_count / len(closed_df) * 100.0) if len(closed_df) else 0.0
+    net_r = float(orders_df["R_PnL"].sum()) if not orders_df.empty else 0.0
+    net_pips = float(orders_df["Pips"].sum()) if not orders_df.empty else 0.0
+
+    k1, k2, k3, k4 = st.columns(4)
+    k1.metric("Win %", f"{win_pct:.1f}%", f"{tp_count} TP")
+    k2.metric("Losses", f"{sl_count} SL")
+    k3.metric("Net R", f"{net_r:+.2f}R")
+    k4.metric("Net Pips", f"{net_pips:+.1f}")
+
+    eq = orders_df.iloc[::-1].reset_index(drop=True).copy()
+    eq["Trade_No"] = eq.index + 1
+    eq["Cum_R"] = eq["R_PnL"].cumsum()
+    eq["Outcome"] = np.where(eq["R_PnL"] >= 0, "WIN", "LOSS")
+
+    fig = go.Figure()
+    fig.add_hline(y=0, line_dash="dot", line_color=grid_color)
+    fig.add_trace(go.Scatter(
+        x=eq["Trade_No"], y=eq["Cum_R"], mode="lines",
+        line=dict(color="#64748b", width=2), name="Cumulative R", hoverinfo="skip",
+    ))
+
+    markers = [
+        ("CLOSED (TP2)", "TP2 Hit", "#059669", "diamond"),
+        ("PARTIAL (TP1 HIT)", "TP1 Hit", "#10b981", "triangle-up"),
+        ("CLOSED (SL)", "SL Hit", "#e11d48", "x"),
+        ("CLOSED (SL >10%)", "SL >10% Closed", "#9f1239", "cross"),
+        ("OPEN", "Open", "#38bdf8", "circle"),
+    ]
+    for st_key, lbl, col, sym in markers:
+        sub = eq[eq["Status"] == st_key]
+        if sub.empty:
+            continue
+        fig.add_trace(go.Scatter(
+            x=sub["Trade_No"], y=sub["Cum_R"], mode="markers",
+            marker=dict(color=col, size=9, symbol=sym), name=lbl,
+            customdata=np.stack([
+                sub["Side"], sub["Outcome"], sub["R_PnL"], sub["Pips"],
+                sub["Entry"], sub["SL"], sub["TP1_Hit"], sub["TP2_Hit"], sub["Status"],
+            ], axis=-1),
+            hovertemplate=(
+                "<b>#%{x} · %{customdata[0]} (%{customdata[1]})</b><br>"
+                "Status: %{customdata[8]}<br>"
+                "P/L: %{customdata[2]:+.2f}R (%{customdata[3]:+.1f} pips)<br>"
+                "Entry $%{customdata[4]:,.2f} · SL $%{customdata[5]:,.2f}<br>"
+                "TP1 Hit: %{customdata[6]} · TP2 Hit: %{customdata[7]}<extra></extra>"
+            ),
+        ))
+
+    fig.update_layout(
+        template=plotly_template, paper_bgcolor="rgba(0,0,0,0)", plot_bgcolor=plot_bg,
+        height=265, margin=dict(l=8, r=8, t=28, b=8),
+        xaxis_title="Setup #", yaxis_title="Cumulative R",
+        legend=dict(orientation="h", y=1.15, x=1, xanchor="right", font=dict(size=10)),
+    )
+    st.plotly_chart(fig, theme=None, use_container_width=True)
+
+    st.dataframe(
+        orders_df[["Date", "Time (MYT)", "Side", "Entry", "SL", "TP1_Hit", "TP2_Hit", "Status", "Pips", "R_PnL"]],
+        use_container_width=True, hide_index=True,
+    )
+
+with tab4:
+    section_headline("Order History", "TP1/TP2 timestamps & >10% SL guard")
+    for _, o in orders_df.head(18).iterrows():
+        b_cls = "badge-open" if "OPEN" in o["Status"] or "TP1" in o["Status"] else ("badge-tp" if "TP2" in o["Status"] else "badge-sl")
+        s_col = "#059669" if o["Side"] == "BUY" else "#e11d48"
+        p_col = "#059669" if o["R_PnL"] >= 0 else "#e11d48"
+        st.markdown(
+            f"""
+            <div class="order-card">
+                <div>
+                    <div style="font-size:0.74rem; font-weight:700;">
+                        <span style="color:{s_col};">{o['Side']}</span> · {o['Asset']} ({o['TF']}) · {o['Risk']}
+                    </div>
+                    <div style="font-family:'JetBrains Mono',monospace; font-size:0.64rem; color:var(--text-dim);">
+                        E ${o['Entry']:,.2f} · SL ${o['SL']:,.2f} · TP1 Hit: {o['TP1_Hit']} · TP2 Hit: {o['TP2_Hit']}
+                    </div>
+                </div>
+                <div style="text-align:right;">
+                    <span class="{b_cls}">{o['Status']}</span>
+                    <div style="font-family:'JetBrains Mono',monospace; font-size:0.72rem; font-weight:700; color:{p_col};">{o['R_PnL']:+.2f}R · {o['Pips']:+.1f}p</div>
+                </div>
+            </div>
+            """,
+            unsafe_allow_html=True,
+        )
