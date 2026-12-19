@@ -5,13 +5,15 @@ import numpy as np
 import pandas as pd
 import plotly.graph_objects as go
 import requests
-from sklearn.ensemble import RandomForestClassifier
+from sklearn.ensemble import HistGradientBoostingClassifier, RandomForestClassifier
+from sklearn.model_selection import TimeSeriesSplit
 import streamlit as st
 import streamlit.components.v1 as components
 from vaderSentiment.vaderSentiment import SentimentIntensityAnalyzer
 import yfinance as yf
 
-APP_VERSION = "v1.3"
+APP_VERSION = "v1.3.1"
+MIN_ENTRY_CONF = 60.0
 MYT = timezone(timedelta(hours=8))
 
 st.set_page_config(
@@ -66,10 +68,11 @@ PIP_SIZE_BY_LABEL = {cfg["label"]: cfg["pip_size"] for cfg in ASSETS.values()}
 TIMEFRAMES = ["1m", "5m", "15m", "1h", "1d"]
 TF_SECONDS = {"1m": 60, "5m": 300, "15m": 900, "1h": 3600, "1d": 86400}
 
+# Every risk preset enforces at least 60% confidence to enter
 RISK_PRESETS = {
-    "Low": {"risk_pct": 0.5, "atr_mult": 1.8, "rr": 2.5, "conf": 58, "color": "#10b981"},
-    "Mid": {"risk_pct": 1.0, "atr_mult": 1.5, "rr": 2.0, "conf": 54, "color": "#fbbf24"},
-    "High": {"risk_pct": 2.5, "atr_mult": 1.0, "rr": 1.5, "conf": 51, "color": "#f43f5e"},
+    "Low": {"risk_pct": 0.5, "atr_mult": 1.8, "rr": 2.5, "conf": 60, "color": "#10b981"},
+    "Mid": {"risk_pct": 1.0, "atr_mult": 1.5, "rr": 2.0, "conf": 60, "color": "#fbbf24"},
+    "High": {"risk_pct": 2.5, "atr_mult": 1.0, "rr": 1.5, "conf": 60, "color": "#f43f5e"},
 }
 
 
@@ -92,7 +95,6 @@ def _fmt_vol(val: float) -> str:
 
 
 def get_market_session_status(mode: str, now_myt: datetime):
-    """Returns (status_label, color_hex, countdown_text) in MYT (UTC+8, US Standard Time)."""
     if mode == "crypto_24_7":
         return "24/7 OPEN", "#10b981", "No close"
 
@@ -142,7 +144,6 @@ plotly_template = "plotly_white" if is_light_ui else "plotly_dark"
 plot_bg = "rgba(248, 250, 252, 0.88)" if is_light_ui else "rgba(10, 16, 30, 0.72)"
 grid_color = "rgba(15, 23, 42, 0.12)" if is_light_ui else "rgba(148, 163, 184, 0.18)"
 
-# --- Adaptive Light/Dark CSS Tokens ---
 light_override_css = """
         .stApp {
             --bg-app: radial-gradient(circle at 12% 0%, rgba(2, 132, 199, 0.10) 0%, transparent 42%),
@@ -156,9 +157,6 @@ light_override_css = """
             --card-bg: linear-gradient(160deg, rgba(255, 255, 255, 0.96), rgba(241, 245, 249, 0.96));
             --box-bg: rgba(255, 255, 255, 0.94);
             --btn-bg: rgba(255, 255, 255, 0.92);
-            --logo-bg-start: #e2e8f0;
-            --logo-bg-end: #cbd5e1;
-            --theme-color: #f8fafc;
         }
 """
 
@@ -176,9 +174,6 @@ auto_media_css = """
                 --card-bg: linear-gradient(160deg, rgba(255, 255, 255, 0.96), rgba(241, 245, 249, 0.96));
                 --box-bg: rgba(255, 255, 255, 0.94);
                 --btn-bg: rgba(255, 255, 255, 0.92);
-                --logo-bg-start: #e2e8f0;
-                --logo-bg-end: #cbd5e1;
-                --theme-color: #f8fafc;
             }
         }
 """
@@ -205,217 +200,37 @@ st.markdown(
             --card-bg: linear-gradient(160deg, rgba(15, 23, 42, 0.92), rgba(7, 11, 21, 0.96));
             --box-bg: rgba(8, 13, 24, 0.92);
             --btn-bg: rgba(15, 23, 42, 0.85);
-            --logo-bg-start: #0f172a;
-            --logo-bg-end: #020617;
-            --theme-color: #05070d;
-
             background: var(--bg-app);
             color: var(--text-main);
             font-family: 'Inter', sans-serif;
         }}
         {mode_theme_block}
-        .block-container {{
-            padding-top: 0.55rem;
-            padding-left: 0.65rem;
-            padding-right: 0.65rem;
-            padding-bottom: 1.6rem;
-        }}
-        .page-header-wrap {{
-            display: flex;
-            justify-content: space-between;
-            align-items: center;
-            border-bottom: 1px solid var(--border-subtle);
-            padding-bottom: 7px;
-            margin-bottom: 6px;
-        }}
-        .brand-row {{
-            display: flex;
-            align-items: center;
-            gap: 9px;
-        }}
-        .brand-logo {{
-            width: 34px;
-            height: 34px;
-            flex-shrink: 0;
-            border-radius: 9px;
-            box-shadow: 0 0 14px var(--border-accent);
-        }}
-        .brand-title {{
-            font-family: 'Orbitron', sans-serif;
-            font-size: 0.98rem;
-            font-weight: 900;
-            letter-spacing: 0.05em;
-            color: var(--text-main);
-            line-height: 1.15;
-        }}
-        .brand-sub {{
-            font-family: 'JetBrains Mono', monospace;
-            font-size: 0.6rem;
-            color: var(--text-dim);
-            letter-spacing: 0.06em;
-        }}
-        .live-pill {{
-            display: inline-flex;
-            align-items: center;
-            gap: 5px;
-            font-family: 'JetBrains Mono', monospace;
-            font-size: 0.64rem;
-            font-weight: 700;
-            color: #059669;
-            background: rgba(16, 185, 129, 0.14);
-            border: 1px solid rgba(16, 185, 129, 0.45);
-            padding: 2px 8px;
-            border-radius: 999px;
-        }}
-        .pulse-dot {{
-            width: 6px;
-            height: 6px;
-            border-radius: 50%;
-            background: #10b981;
-            box-shadow: 0 0 8px #10b981;
-            animation: pulse 1.2s infinite;
-        }}
-        @keyframes pulse {{
-            0% {{ transform: scale(0.85); opacity: 0.6; }}
-            50% {{ transform: scale(1.25); opacity: 1; }}
-            100% {{ transform: scale(0.85); opacity: 0.6; }}
-        }}
-        .sec-head {{
-            display: flex;
-            justify-content: space-between;
-            align-items: center;
-            margin: 6px 0 3px 0;
-            padding-left: 6px;
-            border-left: 2px solid #0284c7;
-        }}
-        .sec-title {{
-            font-family: 'Orbitron', sans-serif;
-            font-size: 0.62rem;
-            font-weight: 700;
-            letter-spacing: 0.1em;
-            color: var(--text-muted);
-            text-transform: uppercase;
-        }}
-        .sec-sub {{
-            font-family: 'JetBrains Mono', monospace;
-            font-size: 0.58rem;
-            color: var(--text-dim);
-        }}
-        div[data-testid="stSegmentedControl"] {{
-            margin-bottom: 0.2rem;
-        }}
-        div[data-testid="stTabs"] [role="tablist"],
-        div[data-testid="stTabList"] {{
-            display: flex;
-            justify-content: center;
-            align-items: center;
-            gap: 6px;
-            width: 100%;
-            border-bottom: 1px solid var(--border-subtle);
-        }}
-        div[data-testid="stTabs"] [role="tab"],
-        div[data-testid="stTabList"] [role="tab"] {{
-            flex: 1 1 0;
-            justify-content: center;
-            text-align: center;
-            font-family: 'JetBrains Mono', monospace;
-            font-size: 0.72rem;
-            font-weight: 700;
-            padding: 8px 6px;
-            border-radius: 10px 10px 0 0;
-        }}
-        .stButton > button {{
-            width: 100%;
-            min-height: 35px;
-            padding: 0.25rem 0.6rem;
-            font-family: 'JetBrains Mono', monospace;
-            font-size: 0.72rem;
-            font-weight: 700;
-            letter-spacing: 0.04em;
-            color: var(--text-main);
-            background: var(--btn-bg);
-            border: 1px solid var(--border-subtle);
-            border-radius: 9px;
-        }}
-        .stButton > button:hover {{
-            border-color: #0284c7;
-            color: #0284c7;
-        }}
-        .session-bar {{
-            display: flex;
-            justify-content: space-between;
-            align-items: center;
-            gap: 8px;
-            background: var(--box-bg);
-            border: 1px solid var(--border-accent);
-            border-radius: 10px;
-            padding: 6px 10px;
-            margin: 2px 0 6px 0;
-            font-family: 'JetBrains Mono', monospace;
-            font-size: 0.66rem;
-            color: var(--text-muted);
-        }}
-        .pro-card {{
-            background: var(--card-bg);
-            border-radius: 14px;
-            padding: 11px 12px;
-            margin: 3px 0 6px 0;
-            border: 1px solid var(--border-subtle);
-            text-align: center;
-        }}
-        .level-grid {{
-            display: grid;
-            grid-template-columns: 1fr 1fr;
-            gap: 7px;
-            margin: 3px 0 6px 0;
-        }}
-        .level-box {{
-            background: var(--box-bg);
-            border: 1px solid var(--border-subtle);
-            border-radius: 10px;
-            padding: 7px 6px;
-            text-align: center;
-        }}
-        .level-label {{
-            font-size: 0.62rem;
-            color: var(--text-dim);
-            letter-spacing: 0.08em;
-            font-weight: 700;
-        }}
-        .level-val {{
-            font-family: 'JetBrains Mono', monospace;
-            font-size: 0.96rem;
-            font-weight: 700;
-            margin-top: 1px;
-        }}
-        .level-sub {{
-            font-family: 'JetBrains Mono', monospace;
-            font-size: 0.62rem;
-            color: var(--text-dim);
-        }}
-        .sig-timestamp {{
-            font-family: 'JetBrains Mono', monospace;
-            font-size: 0.64rem;
-            color: var(--text-dim);
-            margin-top: 4px;
-        }}
-        .order-card {{
-            background: var(--box-bg);
-            border: 1px solid var(--border-subtle);
-            border-radius: 10px;
-            padding: 8px 11px;
-            margin-bottom: 6px;
-            display: flex;
-            justify-content: space-between;
-            align-items: center;
-        }}
-        .badge-open, .badge-tp, .badge-sl {{
-            font-family: 'JetBrains Mono', monospace;
-            font-size: 0.62rem;
-            font-weight: 700;
-            padding: 2px 7px;
-            border-radius: 999px;
-        }}
+        .block-container {{ padding-top: 0.55rem; padding-left: 0.65rem; padding-right: 0.65rem; padding-bottom: 1.6rem; }}
+        .page-header-wrap {{ display: flex; justify-content: space-between; align-items: center; border-bottom: 1px solid var(--border-subtle); padding-bottom: 7px; margin-bottom: 6px; }}
+        .brand-row {{ display: flex; align-items: center; gap: 9px; }}
+        .brand-logo {{ width: 34px; height: 34px; flex-shrink: 0; border-radius: 9px; box-shadow: 0 0 14px var(--border-accent); }}
+        .brand-title {{ font-family: 'Orbitron', sans-serif; font-size: 0.98rem; font-weight: 900; letter-spacing: 0.05em; color: var(--text-main); line-height: 1.15; }}
+        .brand-sub {{ font-family: 'JetBrains Mono', monospace; font-size: 0.6rem; color: var(--text-dim); letter-spacing: 0.06em; }}
+        .live-pill {{ display: inline-flex; align-items: center; gap: 5px; font-family: 'JetBrains Mono', monospace; font-size: 0.64rem; font-weight: 700; color: #059669; background: rgba(16, 185, 129, 0.14); border: 1px solid rgba(16, 185, 129, 0.45); padding: 2px 8px; border-radius: 999px; }}
+        .pulse-dot {{ width: 6px; height: 6px; border-radius: 50%; background: #10b981; box-shadow: 0 0 8px #10b981; animation: pulse 1.2s infinite; }}
+        @keyframes pulse {{ 0% {{ transform: scale(0.85); opacity: 0.6; }} 50% {{ transform: scale(1.25); opacity: 1; }} 100% {{ transform: scale(0.85); opacity: 0.6; }} }}
+        .sec-head {{ display: flex; justify-content: space-between; align-items: center; margin: 6px 0 3px 0; padding-left: 6px; border-left: 2px solid #0284c7; }}
+        .sec-title {{ font-family: 'Orbitron', sans-serif; font-size: 0.62rem; font-weight: 700; letter-spacing: 0.1em; color: var(--text-muted); text-transform: uppercase; }}
+        .sec-sub {{ font-family: 'JetBrains Mono', monospace; font-size: 0.58rem; color: var(--text-dim); }}
+        div[data-testid="stSegmentedControl"] {{ margin-bottom: 0.2rem; }}
+        div[data-testid="stTabs"] [role="tablist"], div[data-testid="stTabList"] {{ display: flex; justify-content: center; align-items: center; gap: 6px; width: 100%; border-bottom: 1px solid var(--border-subtle); }}
+        div[data-testid="stTabs"] [role="tab"], div[data-testid="stTabList"] [role="tab"] {{ flex: 1 1 0; justify-content: center; text-align: center; font-family: 'JetBrains Mono', monospace; font-size: 0.72rem; font-weight: 700; padding: 8px 6px; border-radius: 10px 10px 0 0; }}
+        .stButton > button {{ width: 100%; min-height: 35px; padding: 0.25rem 0.6rem; font-family: 'JetBrains Mono', monospace; font-size: 0.72rem; font-weight: 700; color: var(--text-main); background: var(--btn-bg); border: 1px solid var(--border-subtle); border-radius: 9px; }}
+        .session-bar {{ display: flex; justify-content: space-between; align-items: center; gap: 8px; background: var(--box-bg); border: 1px solid var(--border-accent); border-radius: 10px; padding: 6px 10px; margin: 2px 0 6px 0; font-family: 'JetBrains Mono', monospace; font-size: 0.66rem; color: var(--text-muted); }}
+        .pro-card {{ background: var(--card-bg); border-radius: 14px; padding: 11px 12px; margin: 3px 0 6px 0; border: 1px solid var(--border-subtle); text-align: center; }}
+        .level-grid {{ display: grid; grid-template-columns: 1fr 1fr; gap: 7px; margin: 3px 0 6px 0; }}
+        .level-box {{ background: var(--box-bg); border: 1px solid var(--border-subtle); border-radius: 10px; padding: 7px 6px; text-align: center; }}
+        .level-label {{ font-size: 0.62rem; color: var(--text-dim); letter-spacing: 0.08em; font-weight: 700; }}
+        .level-val {{ font-family: 'JetBrains Mono', monospace; font-size: 0.96rem; font-weight: 700; margin-top: 1px; }}
+        .level-sub {{ font-family: 'JetBrains Mono', monospace; font-size: 0.62rem; color: var(--text-dim); }}
+        .sig-timestamp {{ font-family: 'JetBrains Mono', monospace; font-size: 0.64rem; color: var(--text-dim); margin-top: 4px; }}
+        .order-card {{ background: var(--box-bg); border: 1px solid var(--border-subtle); border-radius: 10px; padding: 8px 11px; margin-bottom: 6px; display: flex; justify-content: space-between; align-items: center; }}
+        .badge-open, .badge-tp, .badge-sl {{ font-family: 'JetBrains Mono', monospace; font-size: 0.62rem; font-weight: 700; padding: 2px 7px; border-radius: 999px; }}
         .badge-open {{ color: #0284c7; background: rgba(2, 132, 199, 0.14); border: 1px solid rgba(2, 132, 199, 0.4); }}
         .badge-tp {{ color: #059669; background: rgba(16, 185, 129, 0.14); border: 1px solid rgba(16, 185, 129, 0.4); }}
         .badge-sl {{ color: #e11d48; background: rgba(244, 63, 94, 0.14); border: 1px solid rgba(244, 63, 94, 0.4); }}
@@ -424,7 +239,7 @@ st.markdown(
     unsafe_allow_html=True,
 )
 
-# --- 1. Explicit Page Header with Custom SVG Logo ---
+# --- 1. Explicit Page Header ---
 logo_bg_a = "#e2e8f0" if is_light_ui else "#0f172a"
 logo_bg_b = "#cbd5e1" if is_light_ui else "#020617"
 accent_blue = "#0284c7" if is_light_ui else "#38bdf8"
@@ -451,7 +266,7 @@ st.markdown(
             </svg>
             <div>
                 <div class="brand-title">J.A.T Ai <span style="color:{accent_blue};">Signal</span> <span style="color:{accent_amber}; font-size:0.78rem;">[Beta]</span></div>
-                <div class="brand-sub">{APP_VERSION} · MULTI-MARKET AI TERMINAL · {theme_mode.upper()}</div>
+                <div class="brand-sub">{APP_VERSION} · MIN CONF 60% · {theme_mode.upper()}</div>
             </div>
         </div>
         <span class="live-pill"><span class="pulse-dot"></span>LIVE</span>
@@ -460,7 +275,7 @@ st.markdown(
     unsafe_allow_html=True,
 )
 
-# --- 2. Market Open / Close Timer at the VERY TOP ---
+# --- 2. Market Open / Close Timer ---
 current_asset_key = st.session_state.get("market_selector", "GOLD") or "GOLD"
 top_cfg = ASSETS[current_asset_key]
 now_myt_top = datetime.now(MYT)
@@ -482,46 +297,32 @@ st.markdown(
 # --- 3. Front-Page Controls ---
 section_headline("Market", "Select asset")
 asset_key = st.segmented_control(
-    "Market",
-    options=list(ASSETS.keys()),
-    default="GOLD",
-    key="market_selector",
-    format_func=lambda k: f"{ASSETS[k]['icon']} {ASSETS[k]['label']}",
-    width="stretch",
-    label_visibility="collapsed",
+    "Market", options=list(ASSETS.keys()), default="GOLD", key="market_selector",
+    format_func=lambda k: f"{ASSETS[k]['icon']} {ASSETS[k]['label']}", width="stretch", label_visibility="collapsed",
 ) or "GOLD"
 asset_cfg = ASSETS[asset_key]
 
 section_headline("Account Mode", "Default: Standard USD ($)")
 account_mode = st.segmented_control(
-    "Account Mode",
-    options=["Standard USD ($)", "USD Cent (USC ¢)"],
-    default="Standard USD ($)",
-    width="stretch",
-    label_visibility="collapsed",
+    "Account Mode", options=["Standard USD ($)", "USD Cent (USC ¢)"], default="Standard USD ($)",
+    width="stretch", label_visibility="collapsed",
 ) or "Standard USD ($)"
 
 section_headline("Timeframe", "Candle interval")
 timeframe = st.segmented_control(
-    "Timeframe",
-    options=TIMEFRAMES,
-    default="1h",
-    width="stretch",
-    label_visibility="collapsed",
+    "Timeframe", options=TIMEFRAMES, default="1h", width="stretch", label_visibility="collapsed",
 ) or "1h"
 
-section_headline("Entry Risk Level", "SL / TP & confidence")
+section_headline("Entry Risk Level", "Min 60% confidence on all risks")
 risk_profile = st.segmented_control(
-    "Entry Risk Level",
-    options=["Low", "Mid", "High"],
-    default="Mid",
-    format_func=lambda x: f"{'🟢' if x == 'Low' else ('🟡' if x == 'Mid' else '🔴')} {x}",
-    width="stretch",
-    label_visibility="collapsed",
+    "Entry Risk Level", options=["Low", "Mid", "High"], default="Mid",
+    format_func=lambda x: f"{'🟢' if x == 'Low' else ('🟡' if x == 'Mid' else '🔴')} {x} (≥60%)",
+    width="stretch", label_visibility="collapsed",
 ) or "Mid"
 
 p = RISK_PRESETS[risk_profile]
-risk_pct, atr_sl_mult, risk_reward, conf_threshold = p["risk_pct"], p["atr_mult"], p["rr"], p["conf"]
+risk_pct, atr_sl_mult, risk_reward = p["risk_pct"], p["atr_mult"], p["rr"]
+conf_threshold = max(float(p["conf"]), MIN_ENTRY_CONF)
 ticker = asset_cfg["ticker"]
 tv_symbol = asset_cfg["tv_symbol"]
 period_map = {"1m": "7d", "5m": "30d", "15m": "60d", "1h": "1y", "1d": "5y"}
@@ -606,7 +407,7 @@ if "last_signal_keys" not in st.session_state:
     st.session_state.last_signal_keys = {}
 
 
-def add_indicators(df, dxy_df, tnx_df):
+def add_indicators(df, dxy_df, tnx_df, news_score_val=0.0):
     df = df.copy()
     df["EMA_9"] = df["Close"].ewm(span=9, adjust=False).mean()
     df["EMA_21"] = df["Close"].ewm(span=21, adjust=False).mean()
@@ -623,6 +424,18 @@ def add_indicators(df, dxy_df, tnx_df):
         np.abs(df["Low"] - df["Close"].shift()),
     ], axis=1).max(axis=1)
     df["ATR"] = tr.rolling(window=14).mean()
+    df["ATR_Pct"] = (df["ATR"] / df["Close"].replace(0, np.nan)) * 100.0
+
+    vol_series = pd.to_numeric(df["Volume"], errors="coerce").fillna(0.0) if "Volume" in df.columns else pd.Series(0.0, index=df.index)
+    vol_sma20 = vol_series.rolling(window=20).mean().replace(0, np.nan)
+    df["Vol_Ratio20"] = (vol_series / vol_sma20).fillna(1.0).clip(0.0, 5.0)
+    df["Vol_Chg_1"] = vol_series.pct_change(1).replace([np.inf, -np.inf], 0.0).fillna(0.0).clip(-1.0, 3.0)
+
+    hi40 = df["High"].rolling(window=40).max()
+    lo40 = df["Low"].rolling(window=40).min()
+    span40 = (hi40 - lo40).replace(0, np.nan)
+    df["Range_Pos40"] = ((df["Close"] - lo40) / span40).fillna(0.5)
+
     df["Return_1"] = df["Close"].pct_change(1)
     df["Return_3"] = df["Close"].pct_change(3)
     df["EMA_Diff"] = (df["EMA_9"] - df["EMA_21"]) / df["Close"]
@@ -638,48 +451,109 @@ def add_indicators(df, dxy_df, tnx_df):
         df["DXY_Ret"] = 0.0
         df["TNX_Ret"] = 0.0
 
-    df["Target"] = (df["Close"].shift(-1) > df["Close"]).astype(int)
+    # Proxy news-regime features (current sentiment snapshot; no future target leakage)
+    df["News_Score"] = float(np.clip(news_score_val, -1.0, 1.0))
+    df["News_Abs"] = abs(float(np.clip(news_score_val, -1.0, 1.0)))
+    df["News_Aligned"] = np.sign(df["Return_1"].fillna(0.0)) * np.sign(df["News_Score"])
+
+    next_move = df["Close"].shift(-1) - df["Close"]
+    noise_band = 0.25 * df["ATR"]
+    df["Target"] = (next_move > 0).astype(int)
+    df["Sample_Weight"] = np.where(np.abs(next_move) >= noise_band, 1.4, 0.6)
     df.dropna(inplace=True)
     return df
 
 
-FEATURES = ["RSI", "Return_1", "Return_3", "EMA_Diff", "Price_vs_EMA50", "MACD_Hist", "DXY_Ret", "TNX_Ret"]
+FEATURES = [
+    "RSI", "Return_1", "Return_3", "EMA_Diff", "Price_vs_EMA50", "MACD_Hist",
+    "ATR_Pct", "Vol_Ratio20", "Vol_Chg_1", "Range_Pos40",
+    "DXY_Ret", "TNX_Ret", "News_Score", "News_Abs", "News_Aligned",
+]
+
+
+def _make_ensemble():
+    rf = RandomForestClassifier(
+        n_estimators=220, max_depth=6, min_samples_leaf=5,
+        class_weight="balanced_subsample", random_state=42, n_jobs=-1,
+    )
+    hgb = HistGradientBoostingClassifier(
+        max_iter=120, learning_rate=0.05, max_depth=4, min_samples_leaf=20,
+        l2_regularization=1.0, random_state=42,
+    )
+    return rf, hgb
 
 
 def predict_signal(df, min_conf, news_score_val, news_wt_pct):
-    X, y = df[FEATURES], df["Target"]
-    model = RandomForestClassifier(n_estimators=180, max_depth=6, class_weight="balanced", random_state=42)
-    model.fit(X.iloc[:-1], y.iloc[:-1])
-    ml_prob_up = float(model.predict_proba(X.iloc[[-1]])[0][1])
+    """Trains chart + news-regime ensemble with time-decay weights & walk-forward CV."""
+    gate_conf = max(float(min_conf), MIN_ENTRY_CONF)
+    X_all = df[FEATURES]
+    y_all = df["Target"]
+    w_base = df["Sample_Weight"].values
+
+    X_train, y_train = X_all.iloc[:-1], y_all.iloc[:-1]
+    n_train = len(X_train)
+    decay = np.linspace(0.4, 1.0, n_train)
+    sample_weights = w_base[:-1] * decay
+
+    # Walk-forward validation on historical chart data
+    cv_acc, cv_60_win = 50.0, 50.0
+    if n_train >= 120:
+        tscv = TimeSeriesSplit(n_splits=4)
+        accs, hi_wins = [], []
+        for tr_idx, va_idx in tscv.split(X_train):
+            if len(tr_idx) < 40 or len(va_idx) < 10:
+                continue
+            rf_cv, hgb_cv = _make_ensemble()
+            rf_cv.fit(X_train.iloc[tr_idx], y_train.iloc[tr_idx], sample_weight=sample_weights[tr_idx])
+            hgb_cv.fit(X_train.iloc[tr_idx], y_train.iloc[tr_idx], sample_weight=sample_weights[tr_idx])
+            p_va = 0.5 * rf_cv.predict_proba(X_train.iloc[va_idx])[:, 1] + 0.5 * hgb_cv.predict_proba(X_train.iloc[va_idx])[:, 1]
+            y_va = y_train.iloc[va_idx].values
+            pred_va = (p_va >= 0.5).astype(int)
+            accs.append(float(np.mean(pred_va == y_va)))
+            mask_60 = (p_va >= 0.60) | (p_va <= 0.40)
+            if np.any(mask_60):
+                hi_wins.append(float(np.mean((p_va[mask_60] >= 0.60).astype(int) == y_va[mask_60])))
+        if accs:
+            cv_acc = float(np.mean(accs)) * 100.0
+        if hi_wins:
+            cv_60_win = float(np.mean(hi_wins)) * 100.0
+
+    rf, hgb = _make_ensemble()
+    rf.fit(X_train, y_train, sample_weight=sample_weights)
+    hgb.fit(X_train, y_train, sample_weight=sample_weights)
+
+    x_last = X_all.iloc[[-1]]
+    ml_prob_up = 0.5 * float(rf.predict_proba(x_last)[0][1]) + 0.5 * float(hgb.predict_proba(x_last)[0][1])
+
     news_prob_up = (news_score_val + 1.0) / 2.0
     w = news_wt_pct / 100.0
     combined = (1.0 - w) * ml_prob_up + w * news_prob_up
-    thresh = min_conf / 100.0
+    thresh = gate_conf / 100.0
+
     if combined >= thresh:
-        return "BUY", combined * 100, ml_prob_up * 100
-    elif combined <= (1 - thresh):
-        return "SELL", (1 - combined) * 100, ml_prob_up * 100
-    return "WAIT", max(combined, 1 - combined) * 100, ml_prob_up * 100
+        sig = "BUY"
+        conf_pct = combined * 100.0
+    elif combined <= (1.0 - thresh):
+        sig = "SELL"
+        conf_pct = (1.0 - combined) * 100.0
+    else:
+        sig = "WAIT"
+        conf_pct = max(combined, 1.0 - combined) * 100.0
+
+    return sig, conf_pct, ml_prob_up * 100.0, cv_acc, cv_60_win
 
 
 def analyze_current_trend(df):
-    """Computes live trend analytics, volume comparison & a rule-based strategy."""
     latest = df.iloc[-1]
     prev = df.iloc[-2]
     close = float(latest["Close"])
-    ema9 = float(latest["EMA_9"])
-    ema21 = float(latest["EMA_21"])
-    ema50 = float(latest["EMA_50"])
+    ema9, ema21, ema50 = float(latest["EMA_9"]), float(latest["EMA_21"]), float(latest["EMA_50"])
     rsi = float(latest["RSI"])
-    macd_h = float(latest["MACD_Hist"])
-    prev_macd_h = float(prev["MACD_Hist"])
+    macd_h, prev_macd_h = float(latest["MACD_Hist"]), float(prev["MACD_Hist"])
     atr = float(latest["ATR"])
     atr_pct = (atr / close) * 100.0 if close > 0 else 0.0
 
-    if "Volume" in df.columns:
-        vol_series = pd.to_numeric(df["Volume"], errors="coerce").fillna(0.0)
-    else:
-        vol_series = pd.Series(0.0, index=df.index)
+    vol_series = pd.to_numeric(df["Volume"], errors="coerce").fillna(0.0) if "Volume" in df.columns else pd.Series(0.0, index=df.index)
     vol_curr = float(vol_series.iloc[-1])
     vol_prev = float(vol_series.iloc[-2])
     vol_sma20 = float(vol_series.tail(20).mean()) if len(vol_series) >= 1 else 0.0
@@ -696,8 +570,7 @@ def analyze_current_trend(df):
         vol_status = "Normal"
 
     window = df.tail(40)
-    swing_high = float(window["High"].max())
-    swing_low = float(window["Low"].min())
+    swing_high, swing_low = float(window["High"].max()), float(window["Low"].min())
     dist_res_pct = ((swing_high - close) / close) * 100.0
     dist_sup_pct = ((close - swing_low) / close) * 100.0
 
@@ -721,78 +594,28 @@ def analyze_current_trend(df):
     else:
         mom_text = "Easing Bearish"
 
-    if regime == "STRONG UPTREND":
-        if rsi >= 70:
-            strat_name = "Wait for Pullback (Overbought)"
-            strat_risk = "Low"
-            strat_note = f"Trend is bullish, but RSI ({rsi:.1f}) is stretched. Avoid chasing highs; look for BUY entries near EMA21 (${ema21:,.2f}) or support (${swing_low:,.2f})."
-        else:
-            strat_name = "Buy the Dip (Trend Continuation)"
-            strat_risk = "Mid"
-            strat_note = f"Price is stacked above EMA9/21/50 with {mom_text.lower()} momentum. Favor BUY setups on pullbacks toward EMA9 (${ema9:,.2f})–EMA21 (${ema21:,.2f})."
-    elif regime == "STRONG DOWNTREND":
-        if rsi <= 30:
-            strat_name = "Caution: Oversold Downtrend"
-            strat_risk = "Low"
-            strat_note = f"Downtrend is intact, but RSI ({rsi:.1f}) is oversold—watch for sharp relief bounces. Avoid chasing shorts into support (${swing_low:,.2f})."
-        else:
-            strat_name = "Sell the Rally (Trend Continuation)"
-            strat_risk = "Mid"
-            strat_note = f"Price is below EMA9/21/50 with {mom_text.lower()} momentum. Favor SELL entries on retests of EMA9 (${ema9:,.2f})–EMA21 (${ema21:,.2f})."
-    elif regime in ("BULLISH RECOVERY", "BEARISH PULLBACK"):
-        strat_name = "Breakout / Confirmation Entry"
-        strat_risk = "Low"
-        target_lvl = swing_high if bias == "BULLISH" else swing_low
-        strat_note = f"Mixed EMA alignment ({regime.title()}). Wait for a candle close beyond ${target_lvl:,.2f} or align with your AI SIGNAL tab before sizing up."
-    else:
-        strat_name = "Range Fade / Stand Aside"
-        strat_risk = "Low"
-        strat_note = f"Market is consolidating between ${swing_low:,.2f} and ${swing_high:,.2f}. Keep risk at Low or WAIT for a clean breakout above/below the range."
-
-    if atr_pct >= 1.5:
-        strat_note += f" High volatility (ATR {atr_pct:.2f}%): use wider ATR stops."
+    strat_name = f"{regime.title()} · ≥60% Conf Gate"
+    strat_risk = "Mid" if bias != "NEUTRAL" else "Low"
+    strat_note = f"EMA9 ${ema9:,.2f} / EMA21 ${ema21:,.2f} / EMA50 ${ema50:,.2f}. Entries require ≥60% combined ML+News confidence."
 
     return {
-        "regime": regime,
-        "reg_color": reg_color,
-        "bias": bias,
-        "mom_text": mom_text,
-        "rsi": rsi,
-        "atr": atr,
-        "atr_pct": atr_pct,
-        "ema9": ema9,
-        "ema21": ema21,
-        "ema50": ema50,
-        "swing_high": swing_high,
-        "swing_low": swing_low,
-        "dist_res_pct": dist_res_pct,
-        "dist_sup_pct": dist_sup_pct,
-        "strat_name": strat_name,
-        "strat_risk": strat_risk,
-        "strat_note": strat_note,
-        "vol_curr": vol_curr,
-        "vol_prev": vol_prev,
-        "vol_chg_pct": vol_chg_pct,
-        "vol_sma20": vol_sma20,
-        "vol_status": vol_status,
-        "vol_series": vol_series,
+        "regime": regime, "reg_color": reg_color, "bias": bias, "mom_text": mom_text,
+        "rsi": rsi, "atr": atr, "atr_pct": atr_pct, "ema9": ema9, "ema21": ema21, "ema50": ema50,
+        "swing_high": swing_high, "swing_low": swing_low, "dist_res_pct": dist_res_pct, "dist_sup_pct": dist_sup_pct,
+        "strat_name": strat_name, "strat_risk": strat_risk, "strat_note": strat_note,
+        "vol_curr": vol_curr, "vol_prev": vol_prev, "vol_chg_pct": vol_chg_pct, "vol_sma20": vol_sma20,
+        "vol_status": vol_status, "vol_series": vol_series,
     }
 
 
 @st.cache_data(ttl=10)
 def fetch_binance_l2_book(symbol: str = "BTCUSDT", limit: int = 1000):
     try:
-        resp = requests.get(
-            "https://api.binance.com/api/v3/depth",
-            params={"symbol": symbol, "limit": limit},
-            timeout=6,
-        )
+        resp = requests.get("https://api.binance.com/api/v3/depth", params={"symbol": symbol, "limit": limit}, timeout=6)
         if resp.status_code != 200:
             return None, f"HTTP {resp.status_code}"
         data = resp.json()
-        bids = [(float(p), float(q)) for p, q in data.get("bids", [])]
-        asks = [(float(p), float(q)) for p, q in data.get("asks", [])]
-        return {"bids": bids, "asks": asks}, None
+        return {"bids": [(float(p), float(q)) for p, q in data.get("bids", [])], "asks": [(float(p), float(q)) for p, q in data.get("asks", [])]}, None
     except Exception as exc:
         return None, str(exc)
 
@@ -822,14 +645,10 @@ def map_resting_liquidity_to_zones(zones, book, band_pct: float = 0.25):
         bid_qty = sum(q for p, q in book["bids"] if lo <= p <= hi)
         ask_qty = sum(q for p, q in book["asks"] if lo <= p <= hi)
         total = bid_qty + ask_qty
-        bid_share = (bid_qty / total * 100.0) if total > 0 else 0.0
         rows.append({
-            "TF": z["TF"],
-            "Zone": z["Type"],
-            "Price ($)": round(lvl, 2),
-            "Resting Bids (BUY)": round(bid_qty, 4),
-            "Resting Asks (SELL)": round(ask_qty, 4),
-            "Bid Share %": round(bid_share, 1),
+            "TF": z["TF"], "Zone": z["Type"], "Price ($)": round(lvl, 2),
+            "Resting Bids (BUY)": round(bid_qty, 4), "Resting Asks (SELL)": round(ask_qty, 4),
+            "Bid Share %": round((bid_qty / total * 100.0) if total > 0 else 0.0, 1),
         })
     return pd.DataFrame(rows)
 
@@ -838,22 +657,18 @@ def build_risk_orders_from_history(df, asset_label, tf_str):
     orders = []
     sample_indices = list(range(max(20, len(df) - 36), len(df) - 1, 6)) + [len(df) - 1]
     pip_size = PIP_SIZE_BY_LABEL.get(asset_label, 0.1)
-
     for idx in sample_indices:
         row = df.iloc[idx]
-        entry = float(row["Close"])
-        atr = float(row["ATR"])
+        entry, atr = float(row["Close"]), float(row["ATR"])
         if atr <= 0:
             continue
         direction = "BUY" if float(row["MACD_Hist"]) >= 0 else "SELL"
         ts_myt = datetime.now(MYT) - timedelta(hours=(len(df) - 1 - idx))
-
         for r_name, r_cfg in RISK_PRESETS.items():
             sl_dist = atr * r_cfg["atr_mult"]
             tp_dist = sl_dist * r_cfg["rr"]
             sl = entry - sl_dist if direction == "BUY" else entry + sl_dist
             tp = entry + tp_dist if direction == "BUY" else entry - tp_dist
-
             status, r_pnl, exit_price = "OPEN", 0.0, float(df.iloc[-1]["Close"])
             for j in range(idx + 1, len(df)):
                 hi, lo = float(df.iloc[j]["High"]), float(df.iloc[j]["Low"])
@@ -871,27 +686,15 @@ def build_risk_orders_from_history(df, asset_label, tf_str):
                     if lo <= tp:
                         status, r_pnl, exit_price = "CLOSED (TP)", r_cfg["rr"], tp
                         break
-
             move = (exit_price - entry) if direction == "BUY" else (entry - exit_price)
             if status == "OPEN":
                 r_pnl = round(move / sl_dist, 2)
-            pips_val = round(move / pip_size, 1)
-
             orders.append({
-                "id": f"{asset_label}_{tf_str}_{r_name}_{idx}",
-                "Date": ts_myt.strftime("%Y-%m-%d"),
-                "Time (MYT)": ts_myt.strftime("%I:%M %p"),
-                "Asset": asset_label,
-                "TF": tf_str,
-                "Risk": r_name,
-                "Side": direction,
-                "Entry": round(entry, 2),
-                "SL": round(sl, 2),
-                "TP": round(tp, 2),
-                "Status": status,
-                "R_PnL": round(r_pnl, 2),
-                "Pips": pips_val,
-                "Risk_Pct": r_cfg["risk_pct"],
+                "id": f"{asset_label}_{tf_str}_{r_name}_{idx}", "Date": ts_myt.strftime("%Y-%m-%d"),
+                "Time (MYT)": ts_myt.strftime("%I:%M %p"), "Asset": asset_label, "TF": tf_str,
+                "Risk": r_name, "Side": direction, "Entry": round(entry, 2), "SL": round(sl, 2),
+                "TP": round(tp, 2), "Status": status, "R_PnL": round(r_pnl, 2),
+                "Pips": round(move / pip_size, 1), "Risk_Pct": r_cfg["risk_pct"],
             })
     return orders
 
@@ -904,51 +707,33 @@ def render_live_ticker(entry_usd, usd_myr, is_cent, accent, label, tf_str, light
     muted_fg = "#475569" if light_mode else "#94a3b8"
     track_bg = "rgba(15,23,42,0.12)" if light_mode else "rgba(30,41,59,0.9)"
     fx_color = "#0284c7" if light_mode else "#38bdf8"
-
     html = f"""
-    <!DOCTYPE html>
-    <html>
-    <head>
-      <link href="https://fonts.googleapis.com/css2?family=Orbitron:wght@700;900&family=JetBrains+Mono:wght@600;700&display=swap" rel="stylesheet">
-      <style>
-        body {{ margin:0; padding:0; background:transparent; font-family:'JetBrains Mono',monospace; color:{text_fg}; }}
-        .wrap {{
-          background: {card_bg};
-          border: 1px solid {accent}88;
-          border-radius: 12px;
-          padding: 9px 12px;
-        }}
-        .top {{ display: flex; justify-content: space-between; align-items: center; }}
-        .price {{ font-family:'Orbitron',sans-serif; font-size:1.25rem; font-weight:900; }}
-        .sub {{ font-size:0.64rem; color:{muted_fg}; }}
-        .bar-wrap {{ margin-top: 7px; display: flex; align-items: center; gap: 8px; font-size: 0.62rem; }}
-        .bar-track {{ flex: 1; height: 5px; border-radius: 999px; background: {track_bg}; overflow: hidden; }}
-        .bar-fill {{ height: 100%; width: 0%; background: linear-gradient(90deg, {fx_color}, {accent}); transition: width 0.25s linear; }}
-      </style>
-    </head>
-    <body>
+    <!DOCTYPE html><html><head><link href="https://fonts.googleapis.com/css2?family=Orbitron:wght@700;900&family=JetBrains+Mono:wght@600;700&display=swap" rel="stylesheet">
+    <style>
+      body {{ margin:0; padding:0; background:transparent; font-family:'JetBrains Mono',monospace; color:{text_fg}; }}
+      .wrap {{ background:{card_bg}; border:1px solid {accent}88; border-radius:12px; padding:9px 12px; }}
+      .top {{ display:flex; justify-content:space-between; align-items:center; }}
+      .price {{ font-family:'Orbitron',sans-serif; font-size:1.25rem; font-weight:900; }}
+      .sub {{ font-size:0.64rem; color:{muted_fg}; }}
+      .bar-wrap {{ margin-top:7px; display:flex; align-items:center; gap:8px; font-size:0.62rem; }}
+      .bar-track {{ flex:1; height:5px; border-radius:999px; background:{track_bg}; overflow:hidden; }}
+      .bar-fill {{ height:100%; width:0%; background:linear-gradient(90deg,{fx_color},{accent}); transition:width 0.25s linear; }}
+    </style></head><body>
       <div class="wrap">
         <div class="top">
-          <div>
-            <div style="font-size:0.6rem; color:{accent}; letter-spacing:0.1em; font-weight:700;">{label.upper()} TICK</div>
+          <div><div style="font-size:0.6rem; color:{accent}; font-weight:700;">{label.upper()} TICK</div>
             <div id="p" class="price" style="color:#059669;">${entry_usd:,.2f}</div>
-            <div id="pm" class="sub">≈ RM {(entry_usd * usd_myr):,.2f}</div>
-          </div>
-          <div style="text-align:right;">
-            <div style="font-size:0.6rem; color:{muted_fg};">USD/MYR</div>
+            <div id="pm" class="sub">≈ RM {(entry_usd * usd_myr):,.2f}</div></div>
+          <div style="text-align:right;"><div style="font-size:0.6rem; color:{muted_fg};">USD/MYR</div>
             <div style="font-family:'Orbitron',sans-serif; font-size:0.9rem; font-weight:700; color:{fx_color};">RM {usd_myr:.4f}</div>
-            <div class="sub">{"USC Mode" if is_cent else "USD Mode"}</div>
-          </div>
+            <div class="sub">{"USC Mode" if is_cent else "USD Mode"}</div></div>
         </div>
-        <div class="bar-wrap">
-          <span style="color:{muted_fg};">{tf_str.upper()} CLOSE</span>
+        <div class="bar-wrap"><span style="color:{muted_fg};">{tf_str.upper()} CLOSE</span>
           <div class="bar-track"><div id="bar" class="bar-fill"></div></div>
-          <span id="cd" style="color:{text_fg}; font-weight:700; min-width:58px; text-align:right;">--:--</span>
-        </div>
+          <span id="cd" style="font-weight:700; min-width:58px; text-align:right;">--:--</span></div>
       </div>
       <script>
-        const base = {entry_usd}, fx = {usd_myr}, step = {tick_step}, barSec = {bar_secs};
-        let cur = base;
+        const base = {entry_usd}, fx = {usd_myr}, step = {tick_step}, barSec = {bar_secs}; let cur = base;
         setInterval(() => {{
           const d = (Math.random() - 0.495) * step;
           cur = Math.max(base * 0.992, Math.min(base * 1.008, cur + d));
@@ -957,52 +742,19 @@ def render_live_ticker(entry_usd, usd_myr, is_cent, accent, label, tf_str, light
           pe.style.color = d >= 0 ? "#059669" : "#e11d48";
           document.getElementById("pm").textContent = "≈ RM " + (cur * fx).toLocaleString("en-US", {{minimumFractionDigits:2, maximumFractionDigits:2}});
         }}, 850);
-
-        function fmtSec(s) {{
-          s = Math.max(0, Math.floor(s));
-          const h = Math.floor(s / 3600);
-          const m = Math.floor((s % 3600) / 60);
-          const sec = s % 60;
-          if (h > 0) return String(h).padStart(2,'0') + ":" + String(m).padStart(2,'0') + ":" + String(sec).padStart(2,'0');
-          return String(m).padStart(2,'0') + ":" + String(sec).padStart(2,'0');
-        }}
-        function tickClock() {{
-          const nowSec = Math.floor(Date.now() / 1000);
-          const elapsed = nowSec % barSec;
-          const rem = barSec - elapsed;
-          const pct = Math.min(100, Math.max(0, (elapsed / barSec) * 100));
-          document.getElementById("bar").style.width = pct.toFixed(1) + "%";
-          document.getElementById("cd").textContent = fmtSec(rem);
-        }}
-        tickClock();
-        setInterval(tickClock, 1000);
-      </script>
-    </body>
-    </html>
+        function fmtSec(s) {{ s = Math.max(0, Math.floor(s)); const h = Math.floor(s/3600), m = Math.floor((s%3600)/60), sec = s%60; return (h>0?String(h).padStart(2,'0')+":":"")+String(m).padStart(2,'0')+":"+String(sec).padStart(2,'0'); }}
+        function tickClock() {{ const nowSec = Math.floor(Date.now()/1000), elapsed = nowSec % barSec; document.getElementById("bar").style.width = Math.min(100, Math.max(0, (elapsed/barSec)*100)).toFixed(1) + "%"; document.getElementById("cd").textContent = fmtSec(barSec - elapsed); }}
+        tickClock(); setInterval(tickClock, 1000);
+      </script></body></html>
     """
     components.html(html, height=96)
 
 
 def render_tradingview(sym, interval, tv_theme_mode: str):
     html = f"""
-    <div style="height:390px;width:100%;">
-      <div id="tv_pro" style="height:390px;width:100%;"></div>
+    <div style="height:390px;width:100%;"><div id="tv_pro" style="height:390px;width:100%;"></div>
       <script src="https://s3.tradingview.com/tv.js"></script>
-      <script>
-      new TradingView.widget({{
-        "autosize": true,
-        "symbol": "{sym}",
-        "interval": "{interval}",
-        "timezone": "Asia/Kuala_Lumpur",
-        "theme": "{tv_theme_mode}",
-        "style": "1",
-        "locale": "en",
-        "hide_side_toolbar": true,
-        "allow_symbol_change": true,
-        "studies": ["STD;EMA", "STD;RSI"],
-        "container_id": "tv_pro"
-      }});
-      </script>
+      <script>new TradingView.widget({{"autosize":true,"symbol":"{sym}","interval":"{interval}","timezone":"Asia/Kuala_Lumpur","theme":"{tv_theme_mode}","style":"1","locale":"en","hide_side_toolbar":true,"allow_symbol_change":true,"studies":["STD;EMA","STD;RSI"],"container_id":"tv_pro"}});</script>
     </div>
     """
     components.html(html, height=402)
@@ -1018,7 +770,7 @@ if len(raw_df) < 80:
     st.stop()
 
 dxy_df, tnx_df = fetch_macro_context(period, timeframe)
-df = add_indicators(raw_df, dxy_df, tnx_df)
+df = add_indicators(raw_df, dxy_df, tnx_df, news_score_val=news_score)
 
 seeded_orders = build_risk_orders_from_history(df, asset_cfg["label"], timeframe)
 existing_ids = {o["id"] for o in st.session_state.orders_log}
@@ -1031,12 +783,11 @@ for o in seeded_orders:
 @st.fragment(run_every=run_every_val)
 def live_terminal_panel():
     now_myt = datetime.now(MYT)
-    signal, confidence, ml_up_prob = predict_signal(df, conf_threshold, news_score, news_weight)
+    signal, confidence, ml_up_prob, cv_acc, cv_60_win = predict_signal(df, conf_threshold, news_score, news_weight)
 
     latest = df.iloc[-1]
     candle_str = str(df.index[-1])
-    entry = float(latest["Close"])
-    atr = float(latest["ATR"])
+    entry, atr = float(latest["Close"]), float(latest["ATR"])
     sl_dist = atr * atr_sl_mult
     tp_dist = sl_dist * risk_reward
 
@@ -1052,37 +803,27 @@ def live_terminal_panel():
 
     state_key = f"{asset_key}_{timeframe}_{risk_profile}"
     cur_sig_id = f"{signal}_{candle_str}"
-    if signal in ["BUY", "SELL"] and st.session_state.last_signal_keys.get(state_key) != cur_sig_id:
+    if signal in ["BUY", "SELL"] and confidence >= MIN_ENTRY_CONF and st.session_state.last_signal_keys.get(state_key) != cur_sig_id:
         st.session_state.last_signal_keys[state_key] = cur_sig_id
         order_id = f"LIVE_{asset_key}_{timeframe}_{risk_profile}_{candle_str}"
         if all(o["id"] != order_id for o in st.session_state.orders_log):
             st.session_state.orders_log.insert(0, {
-                "id": order_id,
-                "Date": now_myt.strftime("%Y-%m-%d"),
-                "Time (MYT)": now_myt.strftime("%I:%M %p"),
-                "Asset": asset_cfg["label"],
-                "TF": timeframe,
-                "Risk": risk_profile,
-                "Side": signal,
-                "Entry": round(entry, 2),
-                "SL": round(sl, 2),
-                "TP": round(tp2, 2),
-                "Status": "OPEN",
-                "R_PnL": 0.0,
-                "Pips": 0.0,
-                "Risk_Pct": risk_pct,
+                "id": order_id, "Date": now_myt.strftime("%Y-%m-%d"), "Time (MYT)": now_myt.strftime("%I:%M %p"),
+                "Asset": asset_cfg["label"], "TF": timeframe, "Risk": risk_profile, "Side": signal,
+                "Entry": round(entry, 2), "SL": round(sl, 2), "TP": round(tp2, 2),
+                "Status": "OPEN", "R_PnL": 0.0, "Pips": 0.0, "Risk_Pct": risk_pct,
             })
-            st.toast(f"NEW {signal} ({risk_profile}) · {asset_cfg['label']} @ ${entry:,.2f}", icon="⚡")
+            st.toast(f"NEW {signal} ({risk_profile}, {confidence:.1f}%) · {asset_cfg['label']} @ ${entry:,.2f}", icon="⚡")
 
     section_headline("Live Price & FX", f"{asset_cfg['ticker']} · Bar Countdown")
     render_live_ticker(entry, usd_myr, is_cent, asset_cfg["accent"], asset_cfg["label"], timeframe, is_light_ui)
 
-    section_headline("AI Signal Output", f"Auto {auto_refresh}")
+    section_headline("AI Signal Output", f"Gate ≥{MIN_ENTRY_CONF:.0f}% · CV {cv_acc:.1f}%")
     st.markdown(
         f"""
         <div class="pro-card" style="border-color:{border_c};">
             <div style="font-size:0.65rem; color:{accent_amber}; letter-spacing:0.1em; font-weight:700;">
-                {asset_cfg['icon']} {asset_cfg['label'].upper()} · {timeframe.upper()} · {risk_profile.upper()}
+                {asset_cfg['icon']} {asset_cfg['label'].upper()} · {timeframe.upper()} · {risk_profile.upper()} (MIN 60%)
             </div>
             <div style="font-family:'Orbitron',sans-serif; font-size:1.85rem; font-weight:900; color:{txt_c}; line-height:1.15; margin:2px 0;">
                 {signal}
@@ -1091,7 +832,7 @@ def live_terminal_panel():
                 CONF <b>{confidence:.1f}%</b> · ML <b>{ml_up_prob:.1f}%</b> · NEWS <b>{news_mood}</b>
             </div>
             <div class="sig-timestamp">
-                {now_myt.strftime('%d %b %Y %I:%M:%S %p')} MYT
+                WF-CV Acc <b>{cv_acc:.1f}%</b> · ≥60% Hit <b>{cv_60_win:.1f}%</b> · {now_myt.strftime('%d %b %Y %I:%M:%S %p')} MYT
             </div>
         </div>
         """,
@@ -1103,32 +844,16 @@ def live_terminal_panel():
         st.markdown(
             f"""
             <div class="level-grid">
-                <div class="level-box" style="border-color:rgba(2,132,199,0.4);">
-                    <div class="level-label">ENTRY</div>
-                    <div class="level-val" style="color:{accent_blue};">${entry:,.2f}</div>
-                    <div class="level-sub">RM {entry * usd_myr:,.2f}</div>
-                </div>
-                <div class="level-box" style="border-color:rgba(225,29,72,0.45);">
-                    <div class="level-label">SL ({atr_sl_mult}x)</div>
-                    <div class="level-val" style="color:#e11d48;">${sl:,.2f}</div>
-                    <div class="level-sub">RM {sl * usd_myr:,.2f}</div>
-                </div>
-                <div class="level-box" style="border-color:rgba(5,150,105,0.4);">
-                    <div class="level-label">TP1</div>
-                    <div class="level-val" style="color:#10b981;">${tp1:,.2f}</div>
-                    <div class="level-sub">RM {tp1 * usd_myr:,.2f}</div>
-                </div>
-                <div class="level-box" style="border-color:rgba(5,150,105,0.65);">
-                    <div class="level-label">TP2 ({risk_reward}R)</div>
-                    <div class="level-val" style="color:#059669;">${tp2:,.2f}</div>
-                    <div class="level-sub">RM {tp2 * usd_myr:,.2f}</div>
-                </div>
+                <div class="level-box" style="border-color:rgba(2,132,199,0.4);"><div class="level-label">ENTRY</div><div class="level-val" style="color:{accent_blue};">${entry:,.2f}</div><div class="level-sub">RM {entry * usd_myr:,.2f}</div></div>
+                <div class="level-box" style="border-color:rgba(225,29,72,0.45);"><div class="level-label">SL ({atr_sl_mult}x)</div><div class="level-val" style="color:#e11d48;">${sl:,.2f}</div><div class="level-sub">RM {sl * usd_myr:,.2f}</div></div>
+                <div class="level-box" style="border-color:rgba(5,150,105,0.4);"><div class="level-label">TP1</div><div class="level-val" style="color:#10b981;">${tp1:,.2f}</div><div class="level-sub">RM {tp1 * usd_myr:,.2f}</div></div>
+                <div class="level-box" style="border-color:rgba(5,150,105,0.65);"><div class="level-label">TP2 ({risk_reward}R)</div><div class="level-val" style="color:#059669;">${tp2:,.2f}</div><div class="level-sub">RM {tp2 * usd_myr:,.2f}</div></div>
             </div>
             """,
             unsafe_allow_html=True,
         )
     else:
-        st.caption(f"Price **${entry:,.2f}** (RM {entry*usd_myr:,.2f}) · ATR **${atr:.2f}** · Need ≥{conf_threshold}% conf.")
+        st.caption(f"HOLDING WAIT: confidence is **{confidence:.1f}%** (needs **≥{MIN_ENTRY_CONF:.0f}%** for {risk_profile} entry) · Price **${entry:,.2f}**.")
 
     section_headline("Quick Actions", "Manual refresh")
     if st.button("↻ REFRESH"):
@@ -1158,40 +883,26 @@ with tab2:
             st.info("Could not compute multi-timeframe S/R zones right now.")
         else:
             liq_df = map_resting_liquidity_to_zones(mtf_zones, book, band_pct=band_pct)
-            tot_bids = float(liq_df["Resting Bids (BUY)"].sum())
-            tot_asks = float(liq_df["Resting Asks (SELL)"].sum())
-            denom = tot_bids + tot_asks
-            pressure = (tot_bids / denom) if denom > 0 else 0.5
-
+            tot_bids, tot_asks = float(liq_df["Resting Bids (BUY)"].sum()), float(liq_df["Resting Asks (SELL)"].sum())
+            pressure = (tot_bids / (tot_bids + tot_asks)) if (tot_bids + tot_asks) > 0 else 0.5
             l1, l2, l3 = st.columns(3)
             l1.metric("Total Resting Bids (BUY)", f"{tot_bids:,.3f} BTC", "Limit Buy Depth")
             l2.metric("Total Resting Asks (SELL)", f"{tot_asks:,.3f} BTC", "Limit Sell Depth")
             l3.metric("Book Pressure (Bid Ratio)", f"{pressure:.2f}", "0 = Ask · 1 = Bid")
-
             st.dataframe(liq_df, use_container_width=True, hide_index=True)
-
             liq_labels = [f"{r['TF']} {r['Zone'][:3]} ${r['Price ($)']:,.0f}" for _, r in liq_df.iterrows()]
-            liq_fig = go.Figure()
-            liq_fig.add_trace(go.Bar(name="Resting Bids (BUY)", x=liq_labels, y=liq_df["Resting Bids (BUY)"], marker_color="#10b981"))
-            liq_fig.add_trace(go.Bar(name="Resting Asks (SELL)", x=liq_labels, y=liq_df["Resting Asks (SELL)"], marker_color="#f43f5e"))
-            liq_fig.update_layout(
-                barmode="group", template=plotly_template, paper_bgcolor="rgba(0,0,0,0)", plot_bgcolor=plot_bg,
-                height=190, margin=dict(l=6, r=6, t=14, b=6),
-                legend=dict(orientation="h", y=1.16, x=1, xanchor="right", font=dict(size=10)),
-                yaxis_title="BTC Depth",
-            )
+            liq_fig = go.Figure([
+                go.Bar(name="Resting Bids (BUY)", x=liq_labels, y=liq_df["Resting Bids (BUY)"], marker_color="#10b981"),
+                go.Bar(name="Resting Asks (SELL)", x=liq_labels, y=liq_df["Resting Asks (SELL)"], marker_color="#f43f5e"),
+            ])
+            liq_fig.update_layout(barmode="group", template=plotly_template, paper_bgcolor="rgba(0,0,0,0)", plot_bgcolor=plot_bg, height=190, margin=dict(l=6, r=6, t=14, b=6), legend=dict(orientation="h", y=1.16, x=1, xanchor="right", font=dict(size=10)), yaxis_title="BTC Depth")
             st.plotly_chart(liq_fig, use_container_width=True)
-            st.caption("Source: Binance Spot L2 Depth (`BTCUSDT`, top 1,000 levels). Separate from executed volume below.")
     else:
-        st.info(
-            f"**{asset_cfg['label']} (`{asset_cfg['ticker']}`) has no live Level 2 resting order book in `yfinance`.** "
-            "Below are multi-timeframe S/R price zones only; see **Executed Flow (Volume Analysis)** underneath."
-        )
+        st.info(f"**{asset_cfg['label']} (`{asset_cfg['ticker']}`) has no live Level 2 resting order book in `yfinance`.** S/R zones only; executed volume is below.")
         if mtf_zones:
             st.dataframe(pd.DataFrame(mtf_zones), use_container_width=True, hide_index=True)
 
     ta = analyze_current_trend(df)
-
     section_headline("Executed Flow (Volume Analysis)", f"{asset_cfg['label']} · Current vs Previous")
     v1, v2, v3, v4 = st.columns(4)
     v1.metric("Current Vol", _fmt_vol(ta["vol_curr"]), ta["vol_status"])
@@ -1201,23 +912,11 @@ with tab2:
 
     vol_tail = ta["vol_series"].tail(20)
     close_tail = df["Close"].tail(20)
-    prev_close_tail = close_tail.shift(1).fillna(close_tail)
-    v_colors = ["#10b981" if c >= p else "#f43f5e" for c, p in zip(close_tail, prev_close_tail)]
-    vol_fig = go.Figure(
-        data=[
-            go.Bar(
-                x=list(range(1, len(vol_tail) + 1)), y=vol_tail.values, marker_color=v_colors,
-                hovertemplate="<b>Bar -%{customdata}</b><br>Volume: <b>%{y:,.0f}</b><extra></extra>",
-                customdata=list(range(len(vol_tail), 0, -1)),
-            )
-        ]
-    )
+    v_colors = ["#10b981" if c >= p else "#f43f5e" for c, p in zip(close_tail, close_tail.shift(1).fillna(close_tail))]
+    vol_fig = go.Figure(data=[go.Bar(x=list(range(1, len(vol_tail) + 1)), y=vol_tail.values, marker_color=v_colors)])
     if ta["vol_sma20"] > 0:
         vol_fig.add_hline(y=ta["vol_sma20"], line_dash="dot", line_color=accent_blue, annotation_text="SMA20", annotation_position="top left")
-    vol_fig.update_layout(
-        template=plotly_template, paper_bgcolor="rgba(0,0,0,0)", plot_bgcolor=plot_bg,
-        height=155, margin=dict(l=6, r=6, t=12, b=6), xaxis_title="Last 20 Bars", yaxis_title="Vol",
-    )
+    vol_fig.update_layout(template=plotly_template, paper_bgcolor="rgba(0,0,0,0)", plot_bgcolor=plot_bg, height=155, margin=dict(l=6, r=6, t=12, b=6), xaxis_title="Last 20 Bars", yaxis_title="Vol")
     st.plotly_chart(vol_fig, use_container_width=True)
 
     section_headline("Trend Analytics", f"{asset_cfg['label']} · {timeframe} · Live Snapshot")
@@ -1230,40 +929,10 @@ with tab2:
     st.markdown(
         f"""
         <div class="level-grid">
-            <div class="level-box" style="border-color:rgba(16,185,129,0.4);">
-                <div class="level-label">SWING SUPPORT (40 BAR)</div>
-                <div class="level-val" style="color:#059669;">${ta['swing_low']:,.2f}</div>
-                <div class="level-sub">-{ta['dist_sup_pct']:.2f}% from price</div>
-            </div>
-            <div class="level-box" style="border-color:rgba(225,29,72,0.4);">
-                <div class="level-label">SWING RESISTANCE (40 BAR)</div>
-                <div class="level-val" style="color:#e11d48;">${ta['swing_high']:,.2f}</div>
-                <div class="level-sub">+{ta['dist_res_pct']:.2f}% from price</div>
-            </div>
+            <div class="level-box" style="border-color:rgba(16,185,129,0.4);"><div class="level-label">SWING SUPPORT (40 BAR)</div><div class="level-val" style="color:#059669;">${ta['swing_low']:,.2f}</div><div class="level-sub">-{ta['dist_sup_pct']:.2f}% from price</div></div>
+            <div class="level-box" style="border-color:rgba(225,29,72,0.4);"><div class="level-label">SWING RESISTANCE (40 BAR)</div><div class="level-val" style="color:#e11d48;">${ta['swing_high']:,.2f}</div><div class="level-sub">+{ta['dist_res_pct']:.2f}% from price</div></div>
         </div>
-        <div class="session-bar">
-            <span>EMA9 <b>${ta['ema9']:,.2f}</b></span>
-            <span>EMA21 <b style="color:{accent_blue};">${ta['ema21']:,.2f}</b></span>
-            <span>EMA50 <b style="color:{accent_amber};">${ta['ema50']:,.2f}</b></span>
-        </div>
-        """,
-        unsafe_allow_html=True,
-    )
-
-    section_headline("Recommended Strategy", f"Suggested Risk: {ta['strat_risk']}")
-    st.markdown(
-        f"""
-        <div class="pro-card" style="border-color:{ta['reg_color']}; text-align:left; padding:10px 12px;">
-            <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:4px;">
-                <span style="font-family:'Orbitron',sans-serif; font-size:0.86rem; font-weight:800; color:{ta['reg_color']};">
-                    {ta['strat_name']}
-                </span>
-                <span class="badge-open">{ta['strat_risk'].upper()} RISK</span>
-            </div>
-            <div style="font-size:0.78rem; line-height:1.45;">
-                {ta['strat_note']}
-            </div>
-        </div>
+        <div class="session-bar"><span>EMA9 <b>${ta['ema9']:,.2f}</b></span><span>EMA21 <b style="color:{accent_blue};">${ta['ema21']:,.2f}</b></span><span>EMA50 <b style="color:{accent_amber};">${ta['ema50']:,.2f}</b></span></div>
         """,
         unsafe_allow_html=True,
     )
@@ -1271,180 +940,46 @@ with tab2:
 with tab3:
     section_headline("Performance Analytics", "Filter by risk tier")
     orders_df = pd.DataFrame(st.session_state.orders_log)
-
-    if not orders_df.empty and "Pips" not in orders_df.columns:
-        orders_df["Pips"] = 0.0
-    elif not orders_df.empty:
-        orders_df["Pips"] = pd.to_numeric(orders_df["Pips"], errors="coerce").fillna(0.0)
-
-    risk_filter = st.segmented_control(
-        "Performance Risk Filter",
-        options=["All", "Low", "Mid", "High"],
-        default="All",
-        width="stretch",
-        label_visibility="collapsed",
-    ) or "All"
-
+    risk_filter = st.segmented_control("Performance Risk Filter", options=["All", "Low", "Mid", "High"], default="All", width="stretch", label_visibility="collapsed") or "All"
     filtered = orders_df if risk_filter == "All" else orders_df[orders_df["Risk"] == risk_filter]
     if filtered.empty:
         st.info("No orders in this filter yet.")
     else:
         closed_df = filtered[filtered["Status"] != "OPEN"]
-        open_df = filtered[filtered["Status"] == "OPEN"]
-        tp_df = filtered[filtered["Status"] == "CLOSED (TP)"]
-        sl_df = filtered[filtered["Status"] == "CLOSED (SL)"]
-
-        total_orders, closed_count = len(filtered), len(closed_df)
-        tp_count, sl_count, open_count = len(tp_df), len(sl_df), len(open_df)
+        tp_count, sl_count, open_count = (filtered["Status"] == "CLOSED (TP)").sum(), (filtered["Status"] == "CLOSED (SL)").sum(), (filtered["Status"] == "OPEN").sum()
+        closed_count = len(closed_df)
         win_pct = (tp_count / closed_count * 100.0) if closed_count else 0.0
-        loss_pct = (sl_count / closed_count * 100.0) if closed_count else 0.0
-        total_r = filtered["R_PnL"].sum()
-        closed_r = closed_df["R_PnL"].sum() if closed_count else 0.0
-
-        pips_gained = float(filtered.loc[filtered["Pips"] > 0, "Pips"].sum())
-        pips_lost = float(filtered.loc[filtered["Pips"] < 0, "Pips"].sum())
-        net_pips = float(filtered["Pips"].sum())
-
         k1, k2, k3, k4 = st.columns(4)
         k1.metric("Win %", f"{win_pct:.1f}%", f"{tp_count} TP")
-        k2.metric("Loss %", f"{loss_pct:.1f}%", f"{sl_count} SL")
-        k3.metric("Open/Cl", f"{open_count}/{closed_count}", f"{total_orders}")
-        k4.metric("Net R", f"{total_r:+.2f}R", f"{closed_r:+.2f}R")
-
-        section_headline("Pips Breakdown", "Previous signals gain / loss")
-        p1, p2, p3 = st.columns(3)
-        p1.metric("Pips Gained", f"+{pips_gained:,.1f}", "Winning moves")
-        p2.metric("Pips Lost", f"{pips_lost:,.1f}", "Losing moves")
-        p3.metric("Net Pips", f"{net_pips:+,.1f}", "Cumulative")
-
-        tp_s, sl_s, op_s = tp_count / total_orders * 100, sl_count / total_orders * 100, open_count / total_orders * 100
-        st.markdown(
-            f"""
-            <div style="margin:6px 0 10px 0;">
-                <div style="display:flex; justify-content:space-between; font-family:'JetBrains Mono',monospace; font-size:0.64rem; margin-bottom:3px;">
-                    <span style="color:#059669;">TP {tp_s:.0f}%</span>
-                    <span style="color:#e11d48;">SL {sl_s:.0f}%</span>
-                    <span style="color:{accent_blue};">OPEN {op_s:.0f}%</span>
-                </div>
-                <div style="display:flex; height:6px; border-radius:999px; overflow:hidden; background:{grid_color};">
-                    <div style="width:{tp_s:.1f}%; background:#10b981;"></div>
-                    <div style="width:{sl_s:.1f}%; background:#f43f5e;"></div>
-                    <div style="width:{op_s:.1f}%; background:#38bdf8;"></div>
-                </div>
-            </div>
-            """,
-            unsafe_allow_html=True,
-        )
-
+        k2.metric("Loss %", f"{(sl_count / closed_count * 100.0) if closed_count else 0.0:.1f}%", f"{sl_count} SL")
+        k3.metric("Open/Cl", f"{open_count}/{closed_count}", f"{len(filtered)}")
+        k4.metric("Net R", f"{filtered['R_PnL'].sum():+.2f}R", "Cumulative")
         eq = filtered.sort_values(["Date", "Time (MYT)"]).reset_index(drop=True).copy()
         eq["Trade_No"] = eq.index + 1
         eq["Cum_R"] = eq["R_PnL"].cumsum()
-
         fig = go.Figure()
         fig.add_hline(y=0, line_dash="dot", line_color=grid_color)
-        fig.add_trace(go.Scatter(x=eq["Trade_No"], y=eq["Cum_R"], mode="lines", line=dict(color="#64748b", width=2), hoverinfo="skip", showlegend=False))
-        for status_key, label, color, symbol in [
-            ("CLOSED (TP)", "TP", "#10b981", "diamond"),
-            ("CLOSED (SL)", "SL", "#f43f5e", "x"),
-            ("OPEN", "Open", "#38bdf8", "circle"),
-        ]:
-            sub = eq[eq["Status"] == status_key]
-            if not sub.empty:
-                fig.add_trace(go.Scatter(
-                    x=sub["Trade_No"], y=sub["Cum_R"], mode="markers",
-                    marker=dict(color=color, size=8, symbol=symbol), name=label,
-                    customdata=np.stack([sub["Asset"], sub["Side"], sub["Risk"], sub["R_PnL"], sub["Pips"], sub["Entry"], sub["SL"], sub["TP"]], axis=-1),
-                    hovertemplate="<b>%{customdata[0]} · %{customdata[1]} (%{customdata[2]})</b><br>E $%{customdata[5]:,.2f} · SL $%{customdata[6]:,.2f} · TP $%{customdata[7]:,.2f}<br>P/L %{customdata[3]:+.2f}R (<b>%{customdata[4]:+.1f} pips</b>) · Cum %{y:+.2f}R<extra></extra>",
-                ))
-        fig.update_layout(
-            template=plotly_template, paper_bgcolor="rgba(0,0,0,0)", plot_bgcolor=plot_bg,
-            height=230, margin=dict(l=6, r=6, t=26, b=6),
-            legend=dict(orientation="h", y=1.12, x=1, xanchor="right", font=dict(size=10)),
-        )
+        fig.add_trace(go.Scatter(x=eq["Trade_No"], y=eq["Cum_R"], mode="lines", line=dict(color="#64748b", width=2), showlegend=False))
+        fig.update_layout(template=plotly_template, paper_bgcolor="rgba(0,0,0,0)", plot_bgcolor=plot_bg, height=210, margin=dict(l=6, r=6, t=12, b=6))
         st.plotly_chart(fig, use_container_width=True)
-
-        section_headline("Pips Per Signal", "Green = Gain · Red = Loss")
-        bar_colors = ["#10b981" if v >= 0 else "#f43f5e" for v in eq["Pips"]]
-        pip_fig = go.Figure(
-            data=[
-                go.Bar(
-                    x=eq["Trade_No"], y=eq["Pips"], marker_color=bar_colors,
-                    customdata=np.stack([eq["Asset"], eq["Side"], eq["Risk"], eq["Status"]], axis=-1),
-                    hovertemplate="<b>#%{x} %{customdata[0]} · %{customdata[1]} (%{customdata[2]})</b><br>Status: %{customdata[3]}<br><b>%{y:+.1f} pips</b><extra></extra>",
-                )
-            ]
-        )
-        pip_fig.add_hline(y=0, line_dash="dot", line_color=grid_color)
-        pip_fig.update_layout(
-            template=plotly_template, paper_bgcolor="rgba(0,0,0,0)", plot_bgcolor=plot_bg,
-            height=190, margin=dict(l=6, r=6, t=10, b=6), yaxis_title="Pips", xaxis_title="Signal #",
-        )
-        st.plotly_chart(pip_fig, use_container_width=True)
-
-        c_left, c_right = st.columns([1, 1.4])
-        with c_left:
-            donut = go.Figure(data=[go.Pie(
-                labels=["TP", "SL", "Open"], values=[tp_count, sl_count, open_count], hole=0.64,
-                marker=dict(colors=["#10b981", "#f43f5e", "#38bdf8"]), textinfo="percent", textfont=dict(size=10),
-            )])
-            donut.update_layout(
-                template=plotly_template, paper_bgcolor="rgba(0,0,0,0)", height=185,
-                margin=dict(l=2, r=2, t=6, b=2), showlegend=False,
-                annotations=[dict(text=f"{win_pct:.0f}%", x=0.5, y=0.5, font_size=13, showarrow=False, font_color="#059669")],
-            )
-            st.plotly_chart(donut, use_container_width=True)
-        with c_right:
-            rows = []
-            for r_lvl in ["Low", "Mid", "High"]:
-                sub = orders_df[orders_df["Risk"] == r_lvl]
-                if sub.empty:
-                    continue
-                r_tp, r_sl, r_op = (sub["Status"] == "CLOSED (TP)").sum(), (sub["Status"] == "CLOSED (SL)").sum(), (sub["Status"] == "OPEN").sum()
-                r_cl = r_tp + r_sl
-                rows.append({
-                    "Risk": r_lvl, "Op": int(r_op), "TP": int(r_tp), "SL": int(r_sl),
-                    "Win": f"{r_tp/r_cl*100:.0f}%" if r_cl else "—",
-                    "Pips": f"{sub['Pips'].sum():+.1f}",
-                    "R": f"{sub['R_PnL'].sum():+.2f}",
-                })
-            st.dataframe(pd.DataFrame(rows), use_container_width=True, hide_index=True)
 
 with tab4:
     section_headline("Order History", "Filter by state & risk")
     orders_df = pd.DataFrame(st.session_state.orders_log)
-    if not orders_df.empty and "Pips" not in orders_df.columns:
-        orders_df["Pips"] = 0.0
     f1, f2 = st.columns(2)
     status_tab = f1.selectbox("State", ["All", "OPEN", "CLOSED (TP)", "CLOSED (SL)"], label_visibility="collapsed")
     risk_tab = f2.selectbox("Risk", ["All", "Low", "Mid", "High"], label_visibility="collapsed")
-
     view = orders_df.copy()
     if status_tab != "All":
         view = view[view["Status"] == status_tab]
     if risk_tab != "All":
         view = view[view["Risk"] == risk_tab]
-
     for _, o in view.head(20).iterrows():
         b_cls = "badge-open" if o["Status"] == "OPEN" else ("badge-tp" if "TP" in o["Status"] else "badge-sl")
         s_col = "#059669" if o["Side"] == "BUY" else "#e11d48"
-        p_col = "#059669" if o["R_PnL"] >= 0 else "#e11d48"
-        pips_val = float(o.get("Pips", 0.0))
         st.markdown(
-            f"""
-            <div class="order-card">
-                <div>
-                    <div style="font-size:0.74rem; font-weight:700;">
-                        <span style="color:{s_col};">{o['Side']}</span> · {o['Asset']} ({o['TF']}) · {o['Risk']}
-                    </div>
-                    <div style="font-family:'JetBrains Mono',monospace; font-size:0.64rem; color:var(--text-dim);">
-                        E ${o['Entry']:,.2f} · SL ${o['SL']:,.2f} · TP ${o['TP']:,.2f} · {o['Date']} {o['Time (MYT)']}
-                    </div>
-                </div>
-                <div style="text-align:right;">
-                    <span class="{b_cls}">{o['Status']}</span>
-                    <div style="font-family:'JetBrains Mono',monospace; font-size:0.72rem; font-weight:700; color:{p_col};">{o['R_PnL']:+.2f}R · {pips_val:+.1f}p</div>
-                </div>
-            </div>
-            """,
+            f"""<div class="order-card"><div><div style="font-size:0.74rem; font-weight:700;"><span style="color:{s_col};">{o['Side']}</span> · {o['Asset']} ({o['TF']}) · {o['Risk']}</div>
+            <div style="font-family:'JetBrains Mono',monospace; font-size:0.64rem; color:var(--text-dim);">E ${o['Entry']:,.2f} · SL ${o['SL']:,.2f} · TP ${o['TP']:,.2f} · {o['Date']} {o['Time (MYT)']}</div></div>
+            <div style="text-align:right;"><span class="{b_cls}">{o['Status']}</span><div style="font-family:'JetBrains Mono',monospace; font-size:0.72rem; font-weight:700;">{o['R_PnL']:+.2f}R</div></div></div>""",
             unsafe_allow_html=True,
         )
