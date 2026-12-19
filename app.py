@@ -11,7 +11,7 @@ import streamlit.components.v1 as components
 from vaderSentiment.vaderSentiment import SentimentIntensityAnalyzer
 import yfinance as yf
 
-APP_VERSION = "v4.1"
+APP_VERSION = "v4.2"
 MYT = timezone(timedelta(hours=8))
 
 st.set_page_config(
@@ -31,8 +31,8 @@ ASSETS = {
         "accent": "#fbbf24",
         "unit_label": "oz",
         "icon": "🥇",
-        "session_mode": "futures_myt",
-        "session_text": "Mon–Sat 06:00–05:00 MYT (1h maint.)",
+        "session_mode": "futures_cme",
+        "session_text": "CME Mon–Sat 07:00–06:00 MYT (STD)",
     },
     "BITCOIN": {
         "label": "Bitcoin",
@@ -53,8 +53,8 @@ ASSETS = {
         "accent": "#38bdf8",
         "unit_label": "bbl",
         "icon": "🛢️",
-        "session_mode": "futures_myt",
-        "session_text": "Mon–Sat 06:00–05:00 MYT (1h maint.)",
+        "session_mode": "futures_cme",
+        "session_text": "CME Mon–Sat 07:00–06:00 MYT (STD)",
     },
 }
 
@@ -67,28 +67,44 @@ RISK_PRESETS = {
 }
 
 
+def _fmt_remaining(delta: timedelta) -> str:
+    total_mins = max(0, int(delta.total_seconds() // 60))
+    days, rem = divmod(total_mins, 1440)
+    hours, mins = divmod(rem, 60)
+    if days > 0:
+        return f"{days}d {hours}h {mins}m"
+    return f"{hours}h {mins}m"
+
+
 def get_market_session_status(mode: str, now_myt: datetime):
-    """Returns (status_label, color_hex, detail_text) in MYT (UTC+8)."""
+    """Returns (status_label, color_hex, countdown_text) in MYT (UTC+8, US Standard Time)."""
     if mode == "crypto_24_7":
-        return "24/7 OPEN", "#10b981", "Spot crypto runs non-stop"
+        return "24/7 OPEN", "#10b981", "No close"
 
     wd = now_myt.weekday()  # 0=Mon ... 4=Fri, 5=Sat, 6=Sun
-    mins = now_myt.hour * 60 + now_myt.minute
-    maint_start = 5 * 60          # 05:00 MYT
-    maint_end = 6 * 60            # 06:00 MYT
+    day_start = now_myt.replace(hour=0, minute=0, second=0, microsecond=0)
+    open_today = day_start + timedelta(hours=7)   # 07:00 MYT
+    close_today = day_start + timedelta(hours=6)  # 06:00 MYT
 
-    if wd == 6:
-        if mins < maint_end:
-            return "CLOSED", "#f43f5e", "Reopens Sun 06:00 MYT"
-        return "OPEN", "#10b981", "Closes Sat 05:00 MYT"
-    if wd == 5:
-        if mins < maint_start:
-            return "OPEN", "#10b981", "Closes today 05:00 MYT"
-        return "WEEKEND CLOSED", "#f43f5e", "Reopens Sun 06:00 MYT"
+    if wd == 5:  # Saturday
+        if now_myt < close_today:
+            return "OPEN", "#10b981", f"Closes in {_fmt_remaining(close_today - now_myt)}"
+        next_open = day_start + timedelta(days=1, hours=7)  # Sun 07:00 MYT
+        return "WEEKEND CLOSED", "#f43f5e", f"Opens in {_fmt_remaining(next_open - now_myt)}"
 
-    if maint_start <= mins < maint_end:
-        return "MAINT. BREAK", "#fbbf24", "Reopens 06:00 MYT"
-    return "OPEN", "#10b981", "Daily close 05:00 MYT"
+    if wd == 6:  # Sunday
+        if now_myt < open_today:
+            return "WEEKEND CLOSED", "#f43f5e", f"Opens in {_fmt_remaining(open_today - now_myt)}"
+        next_close = day_start + timedelta(days=1, hours=6)  # Mon 06:00 MYT
+        return "OPEN", "#10b981", f"Closes in {_fmt_remaining(next_close - now_myt)}"
+
+    # Mon–Fri
+    if close_today <= now_myt < open_today:
+        return "MAINT. BREAK", "#fbbf24", f"Opens in {_fmt_remaining(open_today - now_myt)}"
+    if now_myt < close_today:
+        return "OPEN", "#10b981", f"Closes in {_fmt_remaining(close_today - now_myt)}"
+    next_close = day_start + timedelta(days=1, hours=6)
+    return "OPEN", "#10b981", f"Closes in {_fmt_remaining(next_close - now_myt)}"
 
 
 # --- Telegram Helpers ---
@@ -161,9 +177,17 @@ st.markdown(
             padding-right: 0.65rem;
             padding-bottom: 1.6rem;
         }
+        .page-header-wrap {
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            border-bottom: 1px solid rgba(148, 163, 184, 0.16);
+            padding-bottom: 6px;
+            margin-bottom: 8px;
+        }
         .brand-title {
             font-family: 'Orbitron', sans-serif;
-            font-size: 1rem;
+            font-size: 1.02rem;
             font-weight: 900;
             letter-spacing: 0.05em;
             color: #f8fafc;
@@ -297,20 +321,18 @@ st.markdown(
     unsafe_allow_html=True,
 )
 
-# --- Top Brand Bar ---
-now_myt_top = datetime.now(MYT)
-top_l, top_r = st.columns([3.4, 1])
-with top_l:
-    st.markdown(
-        f"<div class='brand-title'>⚡ Apex Ai <span style='color:#38bdf8;'>Signal Pro</span> "
-        f"<span style='font-size:0.68rem; color:#94a3b8;'>[BETA · {APP_VERSION}]</span></div>",
-        unsafe_allow_html=True,
-    )
-with top_r:
-    st.markdown(
-        "<div style='text-align:right;'><span class='live-pill'><span class='pulse-dot'></span>LIVE</span></div>",
-        unsafe_allow_html=True,
-    )
+# --- Explicit Page Header ---
+st.markdown(
+    f"""
+    <div class="page-header-wrap">
+        <div class="brand-title">⚡ Apex Ai <span style="color:#38bdf8;">Signal Pro</span>
+            <span style="font-size:0.68rem; color:#94a3b8;">[BETA · {APP_VERSION}]</span>
+        </div>
+        <span class="live-pill"><span class="pulse-dot"></span>LIVE</span>
+    </div>
+    """,
+    unsafe_allow_html=True,
+)
 
 # --- Front-Page Segmented Controls ---
 asset_key = st.segmented_control(
@@ -339,8 +361,9 @@ risk_profile = st.segmented_control(
     label_visibility="collapsed",
 ) or "Mid"
 
+now_myt_top = datetime.now(MYT)
 asset_cfg = ASSETS[asset_key]
-sess_status, sess_color, sess_detail = get_market_session_status(asset_cfg["session_mode"], now_myt_top)
+sess_status, sess_color, sess_countdown = get_market_session_status(asset_cfg["session_mode"], now_myt_top)
 
 st.markdown(
     f"""
@@ -349,7 +372,7 @@ st.markdown(
             <span style="color:{sess_color}; font-weight:700;">● {sess_status}</span>
             <span style="color:#cbd5e1;"> · {asset_cfg['session_text']}</span>
         </div>
-        <div style="color:#64748b;">{sess_detail}</div>
+        <div style="color:#f8fafc; font-weight:700;">{sess_countdown}</div>
     </div>
     """,
     unsafe_allow_html=True,
@@ -363,30 +386,6 @@ period_map = {"1m": "7d", "5m": "30d", "15m": "60d", "1h": "1y", "1d": "5y"}
 period = period_map[timeframe]
 tv_interval_map = {"1m": "1", "5m": "5", "15m": "15", "1h": "60", "1d": "D"}
 tv_interval = tv_interval_map[timeframe]
-
-# --- Minimal Sidebar Settings ---
-st.sidebar.header("1. Display & Account Mode")
-account_mode = st.sidebar.radio("Account Type", ["USD Cent (USC ¢)", "Standard USD ($)"], index=0)
-
-st.sidebar.header("2. News & Auto-Update")
-news_weight = st.sidebar.slider("News Weight (%)", 0, 40, 20, 5)
-auto_refresh = st.sidebar.selectbox("Auto-update every", ["Off", "30s", "1m", "5m"], index=2)
-run_every_val = None if auto_refresh == "Off" else auto_refresh
-
-st.sidebar.header("3. Telegram Push Alerts")
-tg_auto_push = st.sidebar.toggle("Auto-push new BUY/SELL signals", value=True)
-tg_silent = st.sidebar.toggle("Silent notifications", value=False)
-st.sidebar.text_input("Bot Token (optional override)", type="password", key="tg_token_override")
-st.sidebar.text_input("Chat ID (optional override)", key="tg_chat_override")
-
-# --- Session State ---
-if "orders_log" not in st.session_state:
-    st.session_state.orders_log = []
-if "last_signal_keys" not in st.session_state:
-    st.session_state.last_signal_keys = {}
-if "tg_sent_ids" not in st.session_state:
-    st.session_state.tg_sent_ids = set()
-
 
 # --- Data & FX Functions ---
 @st.cache_data(ttl=30)
@@ -439,6 +438,47 @@ def fetch_news(query):
     return pd.DataFrame(articles), float(np.mean(scores)) if scores else 0.0
 
 
+# --- Sidebar Settings + Live News ---
+st.sidebar.header("1. Display & Account Mode")
+account_mode = st.sidebar.radio("Account Type", ["USD Cent (USC ¢)", "Standard USD ($)"], index=0)
+
+st.sidebar.header("2. News & Auto-Update")
+news_weight = st.sidebar.slider("News Weight (%)", 0, 40, 20, 5)
+auto_refresh = st.sidebar.selectbox("Auto-update every", ["Off", "30s", "1m", "5m"], index=2)
+run_every_val = None if auto_refresh == "Off" else auto_refresh
+
+st.sidebar.header("3. Telegram Push Alerts")
+tg_auto_push = st.sidebar.toggle("Auto-push new BUY/SELL signals", value=True)
+tg_silent = st.sidebar.toggle("Silent notifications", value=False)
+st.sidebar.text_input("Bot Token (optional override)", type="password", key="tg_token_override")
+st.sidebar.text_input("Chat ID (optional override)", key="tg_chat_override")
+
+st.sidebar.divider()
+st.sidebar.header(f"📰 {asset_cfg['label']} News")
+news_df, news_score = fetch_news(asset_cfg["news_query"])
+news_mood = "BULLISH" if news_score >= 0.05 else ("BEARISH" if news_score <= -0.05 else "NEUTRAL")
+st.sidebar.caption(f"Mood: **{news_mood}** ({news_score:+.3f}) · Weight: **{news_weight}%**")
+if news_df.empty:
+    st.sidebar.info("No live headlines available.")
+else:
+    for _, row in news_df.head(8).iterrows():
+        c = "#10b981" if row["Sentiment"] == "BULLISH" else ("#f43f5e" if row["Sentiment"] == "BEARISH" else "#94a3b8")
+        st.sidebar.markdown(
+            f"<div style='padding:5px 0; border-bottom:1px solid rgba(148,163,184,0.14); font-size:0.78rem;'>"
+            f"<span style='color:{c}; font-weight:700; font-family:JetBrains Mono;'>[{row['Sentiment']} {row['Score']:+.2f}]</span> "
+            f"{row['Headline']}</div>",
+            unsafe_allow_html=True,
+        )
+
+# --- Session State ---
+if "orders_log" not in st.session_state:
+    st.session_state.orders_log = []
+if "last_signal_keys" not in st.session_state:
+    st.session_state.last_signal_keys = {}
+if "tg_sent_ids" not in st.session_state:
+    st.session_state.tg_sent_ids = set()
+
+
 def add_indicators(df, dxy_df, tnx_df):
     df = df.copy()
     df["EMA_9"] = df["Close"].ewm(span=9, adjust=False).mean()
@@ -479,12 +519,12 @@ def add_indicators(df, dxy_df, tnx_df):
 FEATURES = ["RSI", "Return_1", "Return_3", "EMA_Diff", "Price_vs_EMA50", "MACD_Hist", "DXY_Ret", "TNX_Ret"]
 
 
-def predict_signal(df, min_conf, news_score, news_wt_pct):
+def predict_signal(df, min_conf, news_score_val, news_wt_pct):
     X, y = df[FEATURES], df["Target"]
     model = RandomForestClassifier(n_estimators=180, max_depth=6, class_weight="balanced", random_state=42)
     model.fit(X.iloc[:-1], y.iloc[:-1])
     ml_prob_up = float(model.predict_proba(X.iloc[[-1]])[0][1])
-    news_prob_up = (news_score + 1.0) / 2.0
+    news_prob_up = (news_score_val + 1.0) / 2.0
     w = news_wt_pct / 100.0
     combined = (1.0 - w) * ml_prob_up + w * news_prob_up
     thresh = min_conf / 100.0
@@ -654,7 +694,6 @@ for o in seeded_orders:
 @st.fragment(run_every=run_every_val)
 def live_terminal_panel():
     now_myt = datetime.now(MYT)
-    _, news_score = fetch_news(asset_cfg["news_query"])
     signal, confidence, ml_up_prob = predict_signal(df, conf_threshold, news_score, news_weight)
 
     latest = df.iloc[-1]
@@ -663,7 +702,6 @@ def live_terminal_panel():
     atr = float(latest["ATR"])
     sl_dist = atr * atr_sl_mult
     tp_dist = sl_dist * risk_reward
-    news_mood = "BULLISH" if news_score >= 0.05 else ("BEARISH" if news_score <= -0.05 else "NEUTRAL")
 
     if signal == "BUY":
         border_c, txt_c = "#10b981", "#10b981"
@@ -778,14 +816,14 @@ def live_terminal_panel():
             st.toast(info, icon="✅" if ok else "⚠️")
 
 
-# --- Pro Tabs ---
-tab1, tab2, tab3, tab4, tab5 = st.tabs(["⚡ SIGNAL", "📊 CHART", "📈 PERF", "🕒 ORDERS", "📰 NEWS"])
+# --- Pro Tabs (News moved to Sidebar) ---
+tab1, tab2, tab3, tab4 = st.tabs(["⚡ SIGNAL", "📊 CHART", "📈 PERF", "🕒 ORDERS"])
 
 with tab1:
     live_terminal_panel()
 
 with tab2:
-    st.caption(f"TradingView · **{tv_symbol}** · **{timeframe}** · {sess_status}")
+    st.caption(f"TradingView · **{tv_symbol}** · **{timeframe}** · {sess_status} ({sess_countdown})")
     render_tradingview(tv_symbol, tv_interval)
 
 with tab3:
@@ -927,18 +965,5 @@ with tab4:
                 </div>
             </div>
             """,
-            unsafe_allow_html=True,
-        )
-
-with tab5:
-    news_df, news_score = fetch_news(asset_cfg["news_query"])
-    mood = "BULLISH" if news_score >= 0.05 else ("BEARISH" if news_score <= -0.05 else "NEUTRAL")
-    st.caption(f"**{asset_cfg['label']}** · **{mood}** ({news_score:+.3f}) · Weight {news_weight}%")
-    for _, row in news_df.iterrows():
-        c = "#10b981" if row["Sentiment"] == "BULLISH" else ("#f43f5e" if row["Sentiment"] == "BEARISH" else "#94a3b8")
-        st.markdown(
-            f"<div style='padding:6px 0; border-bottom:1px solid rgba(148,163,184,0.12);'>"
-            f"<span style='color:{c}; font-weight:700; font-size:0.7rem; font-family:JetBrains Mono;'>[{row['Sentiment']}]</span> "
-            f"<span style='font-size:0.83rem;'>{row['Headline']}</span></div>",
             unsafe_allow_html=True,
         )
