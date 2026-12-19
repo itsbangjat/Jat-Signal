@@ -1,5 +1,3 @@
-Here is **v4.7** with the live chart line (render_live_sparkline) removed, while keeping the rest of v4.7 intact (no Telegram/alert code, auto-update defaulting to 30s, and the live price tick in live_terminal_panel()).
-```python
 from datetime import datetime, timedelta, timezone
 from urllib.parse import quote
 import feedparser
@@ -1190,5 +1188,3 @@ with tab4:
             """,
             unsafe_allow_html=True,
         )
-
-```
