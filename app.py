@@ -5,18 +5,17 @@ from urllib.parse import quote
 
 import numpy as np
 import pandas as pd
-import plotly.graph_objects as go
 import requests
 import streamlit as st
 import streamlit.components.v1 as components
 
-APP_VERSION = "v2.4"
+APP_VERSION = "v2.5"
 MYT = timezone(timedelta(hours=8))
 FALLBACK_FX = 4.1834
-FIXED_RELEARN_WINDOW = 120
+FIXED_RELEARN_WINDOW = 140
 
 st.set_page_config(
-    page_title="J.A.T Ai Signal [Beta] · v2.4",
+    page_title="J.A.T Ai Signal [Beta] · v2.5",
     page_icon="⚡",
     layout="centered",
     initial_sidebar_state="collapsed",
@@ -50,17 +49,23 @@ TF_CFG = {
 }
 
 RISK_PRESETS = {
-    "Low": {"risk_pct": 0.5, "atr_mult": 1.8, "rr": 2.5, "conf": 58},
-    "Mid": {"risk_pct": 1.0, "atr_mult": 1.5, "rr": 2.0, "conf": 54},
-    "High": {"risk_pct": 2.5, "atr_mult": 1.0, "rr": 1.5, "conf": 51},
+    "Low": {"risk_pct": 0.5, "atr_mult": 1.8, "rr": 2.5, "conf": 57},
+    "Mid": {"risk_pct": 1.0, "atr_mult": 1.5, "rr": 2.0, "conf": 53},
+    "High": {"risk_pct": 2.5, "atr_mult": 1.0, "rr": 1.5, "conf": 50},
 }
 
 STRATEGY_NAMES = [
     "EMA Stack + Pullback",
     "BB Squeeze Breakout",
     "RSI Mean Reversion",
-    "Structure + MACD Confluence",
+    "ADX + MACD Trend",
+    "Stoch/CCI Reversal",
     "Donchian Breakout",
+]
+
+INDICATOR_COLS = [
+    "EMA_Spread", "EMA_200_Dist", "RSI", "MACD_Hist", "BB_PctB",
+    "BB_Width", "ADX", "Stoch_K", "CCI", "OBV_Slope", "Pattern_Score",
 ]
 
 
@@ -222,9 +227,6 @@ run_every_val = None if auto_refresh == "Off" else auto_refresh
 
 is_light_ui = theme_mode == "Light"
 tv_theme = "light" if is_light_ui else "dark"
-plotly_template = "plotly_white" if is_light_ui else "plotly_dark"
-plot_bg = "rgba(248, 250, 252, 0.92)" if is_light_ui else "rgba(9, 15, 28, 0.85)"
-grid_color = "rgba(15, 23, 42, 0.10)" if is_light_ui else "rgba(148, 163, 184, 0.14)"
 
 light_override_css = """
         .stApp {
@@ -289,6 +291,7 @@ st.markdown(
         .sec-title {{ font-family: 'Orbitron', sans-serif; font-size: 0.64rem; font-weight: 700; letter-spacing: 0.1em; color: var(--text-muted); text-transform: uppercase; }}
         .sec-sub {{ font-family: 'JetBrains Mono', monospace; font-size: 0.58rem; color: var(--text-dim); }}
         .session-bar {{ display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 6px; background: var(--box-bg); border: 1px solid var(--border-accent); border-radius: 10px; padding: 7px 12px; margin: 4px 0 7px 0; font-family: 'JetBrains Mono', monospace; font-size: 0.65rem; color: var(--text-muted); }}
+        .ai-bar {{ display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 8px; background: var(--card-bg); border: 1px solid var(--border-subtle); border-radius: 10px; padding: 7px 12px; margin: 2px 0 8px 0; font-family: 'JetBrains Mono', monospace; font-size: 0.63rem; color: var(--text-muted); }}
         .pro-card-compact {{ display: flex; justify-content: space-between; align-items: center; gap: 10px; background: var(--card-bg); border-radius: 12px; padding: 10px 14px; margin: 3px 0 6px 0; border: 1px solid var(--border-subtle); box-shadow: 0 6px 18px rgba(0, 0, 0, 0.12); }}
         .level-grid {{ display: grid; grid-template-columns: repeat(4, 1fr); gap: 6px; margin: 3px 0 8px 0; }}
         @media (max-width: 520px) {{ .level-grid {{ grid-template-columns: 1fr 1fr; }} }}
@@ -302,7 +305,7 @@ st.markdown(
         .cond-k {{ font-size: 0.58rem; color: var(--text-dim); text-transform: uppercase; font-weight: 700; letter-spacing: 0.07em; }}
         .cond-v {{ font-family: 'JetBrains Mono', monospace; font-size: 0.88rem; font-weight: 800; color: var(--text-main); margin-top: 2px; }}
         .cond-s {{ font-size: 0.62rem; color: var(--text-muted); margin-top: 2px; }}
-        .perf-strip {{ display: grid; grid-template-columns: repeat(6, 1fr); gap: 6px; margin: 4px 0 8px 0; }}
+        .perf-strip {{ display: grid; grid-template-columns: repeat(6, 1fr); gap: 6px; margin: 4px 0 10px 0; }}
         @media (max-width: 560px) {{ .perf-strip {{ grid-template-columns: repeat(3, 1fr); }} }}
         .perf-cell {{ background: var(--box-bg); border: 1px solid var(--border-subtle); border-radius: 10px; padding: 8px 5px; text-align: center; font-family: 'JetBrains Mono', monospace; }}
         .perf-k {{ font-size: 0.55rem; color: var(--text-dim); font-weight: 700; text-transform: uppercase; }}
@@ -312,9 +315,6 @@ st.markdown(
         .badge-open {{ color: {accent_blue}; background: var(--accent-soft); border: 1px solid var(--border-accent); }}
         .badge-tp {{ color: #059669; background: var(--tp-bg); border: 1px solid rgba(16, 185, 129, 0.42); }}
         .badge-sl {{ color: #e11d48; background: var(--sl-bg); border: 1px solid rgba(244, 63, 94, 0.42); }}
-        div[data-testid="stPlotlyChart"], div[data-testid="stDataFrame"] {{
-            background: var(--box-bg); border: 1px solid var(--border-subtle); border-radius: 12px; padding: 4px 6px; margin-bottom: 8px;
-        }}
         .foot-note {{ text-align: center; font-family: 'JetBrains Mono', monospace; font-size: 0.6rem; color: var(--text-dim); margin: 14px 0 6px 0; }}
         .stButton > button {{ width: 100%; min-height: 36px; font-family: 'JetBrains Mono', monospace; font-size: 0.72rem; font-weight: 700; color: var(--text-main); background: var(--btn-bg); border: 1px solid var(--border-subtle); border-radius: 10px; }}
         .stButton > button:hover {{ border-color: {accent_blue}; color: {accent_blue}; }}
@@ -363,7 +363,7 @@ st.markdown(
 )
 
 
-@st.cache_data(ttl=45, show_spinner=False)
+@st.cache_data(ttl=25, show_spinner=False)
 def fetch_candles(key: str, tf: str) -> pd.DataFrame:
     cfg = ASSETS[key]
     interval, rng, _, _ = TF_CFG[tf]
@@ -371,9 +371,9 @@ def fetch_candles(key: str, tf: str) -> pd.DataFrame:
     try:
         if cfg["crypto"]:
             b_tf = {"1m": "1m", "5m": "5m", "15m": "15m", "1h": "1h", "1d": "1d"}[tf]
-            r = requests.get("https://api.binance.com/api/v3/klines", params={"symbol": "BTCUSDT", "interval": b_tf, "limit": 220}, timeout=6)
+            r = requests.get("https://api.binance.com/api/v3/klines", params={"symbol": "BTCUSDT", "interval": b_tf, "limit": 260}, timeout=6)
             r.raise_for_status()
-            rows = [{"Open": float(x[1]), "High": float(x[2]), "Low": float(x[3]), "Close": float(x[4])} for x in r.json()]
+            rows = [{"Open": float(x[1]), "High": float(x[2]), "Low": float(x[3]), "Close": float(x[4]), "Vol": float(x[5])} for x in r.json()]
         else:
             r = requests.get(
                 f"https://query1.finance.yahoo.com/v8/finance/chart/{quote(cfg['ticker'])}",
@@ -381,9 +381,10 @@ def fetch_candles(key: str, tf: str) -> pd.DataFrame:
             )
             r.raise_for_status()
             q = r.json()["chart"]["result"][0]["indicators"]["quote"][0]
-            for o, h, l, c in zip(q["open"], q["high"], q["low"], q["close"]):
+            vols = q.get("volume") or [1.0] * len(q["close"])
+            for o, h, l, c, v in zip(q["open"], q["high"], q["low"], q["close"], vols):
                 if None not in (o, h, l, c):
-                    rows.append({"Open": float(o), "High": float(h), "Low": float(l), "Close": float(c)})
+                    rows.append({"Open": float(o), "High": float(h), "Low": float(l), "Close": float(c), "Vol": float(v or 1.0)})
     except Exception:
         rows = []
 
@@ -391,15 +392,15 @@ def fetch_candles(key: str, tf: str) -> pd.DataFrame:
         base = cfg["base"]
         cur = base
         rows = []
-        for i in range(220):
+        for i in range(260):
             step = math.sin(i / 8.5) * base * 0.0018 + ((i % 7) - 3) * base * 0.00035
             o, c = cur, max(base * 0.7, cur + step)
-            rows.append({"Open": o, "High": max(o, c) + base * 0.001, "Low": min(o, c) - base * 0.001, "Close": c})
+            rows.append({"Open": o, "High": max(o, c) + base * 0.001, "Low": min(o, c) - base * 0.001, "Close": c, "Vol": 100.0 + (i % 15) * 12.0})
             cur = c
-    return pd.DataFrame(rows[-220:])
+    return pd.DataFrame(rows[-260:])
 
 
-@st.cache_data(ttl=300, show_spinner=False)
+@st.cache_data(ttl=180, show_spinner=False)
 def fetch_fx() -> float:
     try:
         r = requests.get("https://query1.finance.yahoo.com/v8/finance/chart/MYR=X", params={"interval": "1h", "range": "1d"}, headers={"User-Agent": "Mozilla/5.0"}, timeout=5)
@@ -414,9 +415,15 @@ def fetch_fx() -> float:
 
 def compute_indicators(df: pd.DataFrame) -> pd.DataFrame:
     d = df.copy()
+    if "Vol" not in d.columns:
+        d["Vol"] = 1.0
+
     d["EMA_9"] = d["Close"].ewm(span=9, adjust=False).mean()
     d["EMA_21"] = d["Close"].ewm(span=21, adjust=False).mean()
     d["EMA_50"] = d["Close"].ewm(span=50, adjust=False).mean()
+    d["EMA_200"] = d["Close"].ewm(span=min(200, max(30, len(d))), adjust=False).mean()
+    d["EMA_Spread"] = ((d["EMA_9"] - d["EMA_21"]) / d["Close"].replace(0, np.nan)).fillna(0.0)
+    d["EMA_200_Dist"] = ((d["Close"] - d["EMA_200"]) / d["Close"].replace(0, np.nan)).fillna(0.0)
 
     delta = d["Close"].diff()
     gain = delta.clip(lower=0).rolling(14).mean()
@@ -424,7 +431,7 @@ def compute_indicators(df: pd.DataFrame) -> pd.DataFrame:
     d["RSI"] = (100 - (100 / (1 + gain / loss))).fillna(50.0)
 
     macd = d["Close"].ewm(span=12, adjust=False).mean() - d["Close"].ewm(span=26, adjust=False).mean()
-    d["MACD_Hist"] = macd - macd.ewm(span=9, adjust=False).mean()
+    d["MACD_Hist"] = (macd - macd.ewm(span=9, adjust=False).mean()).fillna(0.0)
 
     bb_mid = d["Close"].rolling(20).mean().bfill()
     bb_std = d["Close"].rolling(20).std().bfill().replace(0, np.nan)
@@ -436,6 +443,31 @@ def compute_indicators(df: pd.DataFrame) -> pd.DataFrame:
 
     tr = pd.concat([d["High"] - d["Low"], (d["High"] - d["Close"].shift()).abs(), (d["Low"] - d["Close"].shift()).abs()], axis=1).max(axis=1)
     d["ATR"] = tr.rolling(14).mean().bfill()
+
+    up_move = d["High"].diff()
+    down_move = -d["Low"].diff()
+    plus_dm = np.where((up_move > down_move) & (up_move > 0), up_move, 0.0)
+    minus_dm = np.where((down_move > up_move) & (down_move > 0), down_move, 0.0)
+    atr_safe = d["ATR"].replace(0, np.nan)
+    plus_di = 100.0 * pd.Series(plus_dm, index=d.index).rolling(14).mean() / atr_safe
+    minus_di = 100.0 * pd.Series(minus_dm, index=d.index).rolling(14).mean() / atr_safe
+    dx = (100.0 * (plus_di - minus_di).abs() / (plus_di + minus_di).replace(0, np.nan)).fillna(0.0)
+    d["ADX"] = dx.rolling(14).mean().fillna(20.0)
+
+    low_14 = d["Low"].rolling(14).min().bfill()
+    high_14 = d["High"].rolling(14).max().bfill()
+    stoch_k = (100.0 * (d["Close"] - low_14) / (high_14 - low_14).replace(0, np.nan)).clip(0.0, 100.0).fillna(50.0)
+    d["Stoch_K"] = stoch_k
+    d["Stoch_D"] = stoch_k.rolling(3).mean().fillna(50.0)
+
+    tp = (d["High"] + d["Low"] + d["Close"]) / 3.0
+    tp_sma = tp.rolling(20).mean().bfill()
+    tp_mad = (tp - tp_sma).abs().rolling(20).mean().bfill().replace(0, np.nan)
+    d["CCI"] = ((tp - tp_sma) / (0.015 * tp_mad)).clip(-250.0, 250.0).fillna(0.0)
+
+    sign = np.sign(d["Close"].diff().fillna(0.0))
+    obv = (sign * d["Vol"].fillna(1.0)).cumsum()
+    d["OBV_Slope"] = obv.diff(5).fillna(0.0)
 
     body = (d["Close"] - d["Open"]).abs()
     rng = (d["High"] - d["Low"]).replace(0, np.nan)
@@ -450,12 +482,13 @@ def compute_indicators(df: pd.DataFrame) -> pd.DataFrame:
 def classify_trend(df: pd.DataFrame) -> tuple[str, str, str]:
     last = df.iloc[-1]
     e9, e21, e50 = float(last["EMA_9"]), float(last["EMA_21"]), float(last["EMA_50"])
+    adx = float(last["ADX"])
     c = float(last["Close"])
     if c > e9 > e21 and e21 >= e50 * 0.998:
-        return "BULLISH", "#059669", "Price & fast EMAs stacked upward; pullbacks into EMA21/50 are favored."
+        return "BULLISH", "#059669", f"ADX {adx:.0f} · Price & EMAs stacked upward; pullbacks into EMA21/50 favored."
     if c < e9 < e21 and e21 <= e50 * 1.002:
-        return "BEARISH", "#e11d48", "Price & fast EMAs stacked downward; rallies into EMA21/50 are favored."
-    return "NEUTRAL / RANGE", accent_amber, "EMAs are overlapping; wait for a clean break and retest."
+        return "BEARISH", "#e11d48", f"ADX {adx:.0f} · Price & EMAs stacked downward; rallies into EMA21/50 favored."
+    return "NEUTRAL / RANGE", accent_amber, f"ADX {adx:.0f} · Range/transition regime; wait for multi-indicator confirmation."
 
 
 def _strategy_bias_series(df: pd.DataFrame, strat: str) -> np.ndarray:
@@ -465,6 +498,10 @@ def _strategy_bias_series(df: pd.DataFrame, strat: str) -> np.ndarray:
     e50 = df["EMA_50"].to_numpy(dtype=float)
     rsi = df["RSI"].to_numpy(dtype=float)
     macd = df["MACD_Hist"].to_numpy(dtype=float)
+    adx = df["ADX"].to_numpy(dtype=float)
+    sk = df["Stoch_K"].to_numpy(dtype=float)
+    cci = df["CCI"].to_numpy(dtype=float)
+    obv_s = df["OBV_Slope"].to_numpy(dtype=float)
     bb_pct = df["BB_PctB"].to_numpy(dtype=float)
     bb_w = df["BB_Width"].to_numpy(dtype=float)
     bb_med = pd.Series(bb_w).rolling(40).median().bfill().to_numpy(dtype=float)
@@ -474,98 +511,108 @@ def _strategy_bias_series(df: pd.DataFrame, strat: str) -> np.ndarray:
     if strat == "EMA Stack + Pullback":
         return np.where((c > e9) & (e9 > e21) & (e21 > e50), 1, np.where((c < e9) & (e9 < e21) & (e21 < e50), -1, 0))
     if strat == "BB Squeeze Breakout":
-        sq = bb_w < (bb_med * 0.72)
+        sq = bb_w < (bb_med * 0.78)
         return np.where(sq & (bb_pct >= 0.55), 1, np.where(sq & (bb_pct <= 0.45), -1, 0))
     if strat == "RSI Mean Reversion":
-        return np.where(rsi <= 32, 1, np.where(rsi >= 68, -1, 0))
-    if strat == "Donchian Breakout":
-        return np.where(c >= dh, 1, np.where(c <= dl, -1, 0))
-    return np.where(macd > 0, 1, np.where(macd < 0, -1, 0))
+        return np.where(rsi <= 33, 1, np.where(rsi >= 67, -1, 0))
+    if strat == "ADX + MACD Trend":
+        return np.where((adx >= 22) & (macd > 0), 1, np.where((adx >= 22) & (macd < 0), -1, 0))
+    if strat == "Stoch/CCI Reversal":
+        return np.where((sk <= 25) & (cci <= -90), 1, np.where((sk >= 75) & (cci >= 90), -1, 0))
+    return np.where((c >= dh) & (obv_s >= 0), 1, np.where((c <= dl) & (obv_s <= 0), -1, 0))
 
 
-@st.cache_data(ttl=120, show_spinner=False)
-def learn_best_strategy_for_mode(active_key: str, tf: str, risk_key: str, acc_mode: str, close_sig: tuple):
+@st.cache_data(ttl=60, show_spinner=False)
+def learn_all_indicators_and_strategies(active_key: str, tf: str, risk_key: str, acc_mode: str, close_sig: tuple):
     is_cent_mode = "USC" in acc_mode
-    atr_mult = RISK_PRESETS[risk_key]["atr_mult"]
+    r_cfg = RISK_PRESETS[risk_key]
+    atr_mult = r_cfg["atr_mult"]
+    rr = r_cfg["rr"]
     horizon = 2 if risk_key == "Low" else 1
 
-    scores = {s: [] for s in STRATEGY_NAMES}
+    # 1. Rank strategies across assets using forward TP/SL hit expectancy
+    strat_scores = {s: [] for s in STRATEGY_NAMES}
+    strat_hit_rates = {s: [] for s in STRATEGY_NAMES}
     for k in ASSETS:
         d_k = compute_indicators(fetch_candles(k, tf))
-        fwd = (d_k["Close"].shift(-horizon) - d_k["Close"]) / (d_k["ATR"].replace(0, np.nan) * atr_mult)
+        atr_safe = d_k["ATR"].replace(0, np.nan)
+        fwd_r = (d_k["Close"].shift(-horizon) - d_k["Close"]) / (atr_safe * atr_mult)
         for s in STRATEGY_NAMES:
             sig = _strategy_bias_series(d_k, s)[:-horizon]
-            r_k = sig * fwd.iloc[:-horizon].to_numpy(dtype=float)
+            r_k = sig * fwd_r.iloc[:-horizon].to_numpy(dtype=float)
             r_k = r_k[np.isfinite(r_k)]
             if len(r_k) > 0:
-                scores[s].append(float(np.mean(r_k) - (0.15 * np.std(r_k) if is_cent_mode else 0.0)))
+                strat_scores[s].append(float(np.mean(r_k) - (0.12 * np.std(r_k) if is_cent_mode else 0.0)))
+                strat_hit_rates[s].append(float(np.mean(r_k >= 0.35)) * 100.0)
 
     ranked = []
     for s in STRATEGY_NAMES:
-        vals = scores[s] or [0.0]
-        avg_score = float(np.mean(vals))
-        win_proxy = float(np.mean([1.0 if v > 0 else 0.0 for v in vals])) * 100.0
-        ranked.append((s, avg_score, win_proxy))
+        sc = float(np.mean(strat_scores[s] or [0.0]))
+        hr = float(np.mean(strat_hit_rates[s] or [50.0]))
+        ranked.append((s, sc, hr))
     ranked.sort(key=lambda x: x[1], reverse=True)
+    best_strat, _, best_hit = ranked[0]
 
-    best_name, _, best_win = ranked[0]
-    active_df = compute_indicators(fetch_candles(active_key, tf))
-    cur_bias = int(_strategy_bias_series(active_df, best_name)[-1])
-    notes = {
-        "EMA Stack + Pullback": "Best trend expectancy for this mode; enter on EMA9/21 pullback.",
-        "BB Squeeze Breakout": "Best compression edge for this mode; wait for expansion close.",
-        "RSI Mean Reversion": "Best snapback edge for this mode; confirm with rejection wick.",
-        "Donchian Breakout": "Best range-break edge for this mode; trail with ATR.",
-        "Structure + MACD Confluence": "Best momentum edge for this mode; align with S/R.",
-    }
-    return best_name, notes[best_name], cur_bias, best_win, ranked
+    # 2. Learn indicator directional weights & ML ensemble on active market
+    df = compute_indicators(fetch_candles(active_key, tf))
+    win = df.tail(FIXED_RELEARN_WINDOW).copy()
+    fwd_ret = (win["Close"].shift(-horizon) - win["Close"]) / win["Close"].replace(0, np.nan)
 
+    ind_weights = {}
+    ind_votes = []
+    for col in INDICATOR_COLS:
+        series = win[col].astype(float)
+        med = float(series.median())
+        mad = float((series - med).abs().median())
+        norm = ((series - med) / (mad * 1.4826 + 1e-9)).clip(-3.0, 3.0)
+        vote = np.tanh(norm.to_numpy(dtype=float))
+        corr = float(np.corrcoef(vote[:-horizon], fwd_ret.iloc[:-horizon].fillna(0.0).to_numpy(dtype=float))[0, 1]) if len(win) > 25 else 0.0
+        if not np.isfinite(corr):
+            corr = 0.0
+        w_col = max(0.15, abs(corr) + 0.35)
+        ind_weights[col] = w_col
+        ind_votes.append(w_col * vote[-1])
 
-@st.cache_data(ttl=120, show_spinner=False)
-def relearn_confluence_model(key: str, tf: str, acc_mode: str, n_bars: int, train_len: int, close_tail: tuple):
-    df = compute_indicators(fetch_candles(key, tf))
-    win_len = train_len if "USD" in acc_mode else max(90, train_len - 20)
-    win = df.tail(max(80, win_len)).copy()
+    total_w = sum(ind_weights.values()) or 1.0
+    ind_prob = float(np.clip(0.5 + 0.32 * np.tanh(sum(ind_votes) / total_w), 0.08, 0.92))
+    top_indicators = [k for k, _ in sorted(ind_weights.items(), key=lambda x: x[1], reverse=True)[:3]]
 
-    c = win["Close"]
-    ema_stack = np.where((c > win["EMA_9"]) & (win["EMA_9"] > win["EMA_21"]) & (win["EMA_21"] > win["EMA_50"]), 0.25, 0.0)
-    ema_stack -= np.where((c < win["EMA_9"]) & (win["EMA_9"] < win["EMA_21"]) & (win["EMA_21"] < win["EMA_50"]), 0.25, 0.0)
-    rsi_sig = np.where((win["RSI"] > 50) & (win["RSI"] < 72), 0.12, np.where((win["RSI"] < 50) & (win["RSI"] > 28), -0.12, 0.0))
-    macd_sig = np.clip(win["MACD_Hist"] / (win["ATR"].replace(0, np.nan)) * 0.15, -0.15, 0.15).fillna(0.0)
-    bb_sig = np.where(win["BB_PctB"] < 0.2, 0.10, np.where(win["BB_PctB"] > 0.8, -0.10, 0.0))
-    pat_sig = np.clip(win["Pattern_Score"] * 0.12, -0.18, 0.18)
-    confluence_up = np.clip(0.5 + ema_stack + rsi_sig + macd_sig + bb_sig + pat_sig, 0.05, 0.95)
-
-    ml_up = float(confluence_up.iloc[-1])
-    cv_acc = 53.0
+    ml_up = ind_prob
+    cv_acc = 54.0
     try:
         from sklearn.ensemble import HistGradientBoostingClassifier, RandomForestClassifier
 
         feat = pd.DataFrame({
-            "ret1": win["Close"].pct_change(1),
-            "ema_d": (win["EMA_9"] - win["EMA_21"]) / win["Close"],
-            "ema50_d": (win["Close"] - win["EMA_50"]) / win["Close"],
+            "ema_s": win["EMA_Spread"],
+            "ema200": win["EMA_200_Dist"],
             "rsi": (win["RSI"] - 50.0) / 50.0,
+            "macd": win["MACD_Hist"] / (win["ATR"].replace(0, np.nan) + 1e-9),
             "bb": win["BB_PctB"] - 0.5,
+            "adx": (win["ADX"] - 25.0) / 25.0,
+            "sk": (win["Stoch_K"] - 50.0) / 50.0,
+            "cci": win["CCI"] / 150.0,
+            "obv": np.tanh(win["OBV_Slope"] / (win["OBV_Slope"].abs().rolling(20).mean().replace(0, np.nan) + 1e-9)),
             "pat": win["Pattern_Score"],
         }).fillna(0.0)
-        target = (win["Close"].shift(-1) > win["Close"]).astype(int)
-        X_tr, y_tr = feat.iloc[:-2], target.iloc[:-2]
-        if len(X_tr) >= 50 and y_tr.nunique() == 2:
+        target = (win["Close"].shift(-horizon) > win["Close"]).astype(int)
+        X_tr, y_tr = feat.iloc[:-horizon], target.iloc[:-horizon]
+        if len(X_tr) >= 60 and y_tr.nunique() == 2:
             split = int(len(X_tr) * 0.75)
-            rf = RandomForestClassifier(n_estimators=70, max_depth=5, random_state=42, n_jobs=1).fit(X_tr.iloc[:split], y_tr.iloc[:split])
-            hgb = HistGradientBoostingClassifier(max_iter=55, max_depth=3, random_state=42).fit(X_tr.iloc[:split], y_tr.iloc[:split])
+            rf = RandomForestClassifier(n_estimators=90, max_depth=5, random_state=42, n_jobs=1).fit(X_tr.iloc[:split], y_tr.iloc[:split])
+            hgb = HistGradientBoostingClassifier(max_iter=70, max_depth=3, random_state=42).fit(X_tr.iloc[:split], y_tr.iloc[:split])
             val_p = 0.5 * rf.predict_proba(X_tr.iloc[split:])[:, 1] + 0.5 * hgb.predict_proba(X_tr.iloc[split:])[:, 1]
             cv_acc = float(np.mean((val_p >= 0.5).astype(int) == y_tr.iloc[split:].values)) * 100.0
 
-            rf_full = RandomForestClassifier(n_estimators=70, max_depth=5, random_state=42, n_jobs=1).fit(X_tr, y_tr)
-            hgb_full = HistGradientBoostingClassifier(max_iter=55, max_depth=3, random_state=42).fit(X_tr, y_tr)
+            rf_full = RandomForestClassifier(n_estimators=90, max_depth=5, random_state=42, n_jobs=1).fit(X_tr, y_tr)
+            hgb_full = HistGradientBoostingClassifier(max_iter=70, max_depth=3, random_state=42).fit(X_tr, y_tr)
             ml_p = 0.5 * float(rf_full.predict_proba(feat.iloc[[-1]])[0][1]) + 0.5 * float(hgb_full.predict_proba(feat.iloc[[-1]])[0][1])
-            ml_up = 0.55 * ml_p + 0.45 * float(confluence_up.iloc[-1])
+            ml_up = 0.55 * ml_p + 0.45 * ind_prob
     except Exception:
         pass
 
-    return ml_up, cv_acc
+    cur_bias = int(_strategy_bias_series(df, best_strat)[-1])
+    entry_quality = float(np.clip(abs(ml_up - 0.5) * 200.0 + (best_hit - 50.0) * 0.4, 25.0, 99.0))
+    return best_strat, cur_bias, ml_up, cv_acc, best_hit, entry_quality, top_indicators, ranked
 
 
 def build_orders_for_tf_risk(df: pd.DataFrame, asset_key: str, tf: str, risk_key: str):
@@ -584,7 +631,7 @@ def build_orders_for_tf_risk(df: pd.DataFrame, asset_key: str, tf: str, risk_key
         sl_d = max(pip * 5, atr * r_cfg["atr_mult"])
         tp1_d = sl_d * (r_cfg["rr"] * 0.5)
         tp2_d = sl_d * r_cfg["rr"]
-        side = "BUY" if float(row["MACD_Hist"]) >= 0 else "SELL"
+        side = "BUY" if (float(row["MACD_Hist"]) + (float(row["RSI"]) - 50.0) * 0.05) >= 0 else "SELL"
 
         if side == "BUY":
             sl, tp1, tp2 = entry - sl_d, entry + tp1_d, entry + tp2_d
@@ -593,7 +640,6 @@ def build_orders_for_tf_risk(df: pd.DataFrame, asset_key: str, tf: str, risk_key
 
         entry_ts = now_myt - timedelta(seconds=tf_sec * (len(df) - 1 - idx))
         tp1_hit_ts = None
-        tp2_hit_ts = None
         hit_ts = entry_ts.strftime("%d %b %H:%M")
         status = "OPEN"
         exit_p = last_close
@@ -611,7 +657,6 @@ def build_orders_for_tf_risk(df: pd.DataFrame, asset_key: str, tf: str, risk_key
                 if tp1_hit_ts is None and hi >= tp1:
                     tp1_hit_ts = ts_str
                 if hi >= tp2:
-                    tp2_hit_ts = ts_str
                     status, r_pnl, exit_p, hit_ts = "TP HIT", r_cfg["rr"], tp2, ts_str
                     break
             else:
@@ -621,7 +666,6 @@ def build_orders_for_tf_risk(df: pd.DataFrame, asset_key: str, tf: str, risk_key
                 if tp1_hit_ts is None and lo <= tp1:
                     tp1_hit_ts = ts_str
                 if lo <= tp2:
-                    tp2_hit_ts = ts_str
                     status, r_pnl, exit_p, hit_ts = "TP HIT", r_cfg["rr"], tp2, ts_str
                     break
 
@@ -637,13 +681,12 @@ def build_orders_for_tf_risk(df: pd.DataFrame, asset_key: str, tf: str, risk_key
             "Timestamp": hit_ts,
             "Asset": cfg["label"], "TF": tf, "Risk": risk_key, "Side": side,
             "Entry": round(entry, 2), "SL": round(sl, 2), "TP1": round(tp1, 2), "TP2": round(tp2, 2),
-            "TP1_Hit": tp1_hit_ts or "—", "TP2_Hit": tp2_hit_ts or "—",
             "Status": status, "R_PnL": round(float(r_pnl), 2), "Pips": round(move / pip, 1),
         })
     return orders[::-1]
 
 
-@st.cache_data(ttl=90, show_spinner=False)
+@st.cache_data(ttl=60, show_spinner=False)
 def build_all_tf_risk_orders(asset_key: str, close_sig: tuple):
     rows = []
     for tf_k in TIMEFRAMES:
@@ -690,7 +733,7 @@ st.markdown(
             </svg>
             <div>
                 <div class="brand-title">J.A.T Ai <span style="color:{accent_blue};">Signal</span> <span style="color:{accent_amber}; font-size:0.78rem;">[Beta]</span></div>
-                <div class="brand-sub">{APP_VERSION} · MULTI-MARKET STRATEGY AI · {theme_mode.upper()}</div>
+                <div class="brand-sub">{APP_VERSION} · ALL-INDICATOR ADAPTIVE AI · {theme_mode.upper()}</div>
             </div>
         </div>
         <span class="live-pill"><span class="pulse-dot"></span>LIVE</span>
@@ -748,19 +791,29 @@ p = RISK_PRESETS[risk_profile]
 risk_pct, atr_sl_mult, risk_reward, conf_threshold = p["risk_pct"], p["atr_mult"], p["rr"], p["conf"]
 _, _, tv_interval, bar_secs = TF_CFG[timeframe]
 
-# --- Fetch & Learn ---
+# --- Fetch & Adaptive All-Indicator Learning ---
 usd_myr = fetch_fx()
 raw_df = fetch_candles(asset_key, timeframe)
 df = compute_indicators(raw_df)
 close_tail = tuple(np.round(df["Close"].tail(12).values, 2))
-ml_up_prob, cv_acc = relearn_confluence_model(asset_key, timeframe, account_mode, len(df), FIXED_RELEARN_WINDOW, close_tail)
-strategy_name, strategy_note, strat_bias, strat_win_proxy, ranked_strategies = learn_best_strategy_for_mode(
-    asset_key, timeframe, risk_profile, account_mode, (close_tail[-1], len(df))
+
+strategy_name, strat_bias, ml_up_prob, cv_acc, best_hit_rate, entry_quality, top_indicators, ranked_strategies = (
+    learn_all_indicators_and_strategies(asset_key, timeframe, risk_profile, account_mode, (close_tail[-1], len(df)))
 )
 trend_label, trend_color, trend_note = classify_trend(df)
 
 all_orders_df = build_all_tf_risk_orders(asset_key, (close_tail[-1], len(df), news_bias))
 orders_df = all_orders_df[(all_orders_df["TF"] == timeframe) & (all_orders_df["Risk"] == risk_profile)].copy()
+
+# Continuous online adaptation memory across cycles
+if "ai_adaptive_memory" not in st.session_state:
+    st.session_state["ai_adaptive_memory"] = {"cycles": 0, "prior_bias": 0.0}
+mem = st.session_state["ai_adaptive_memory"]
+mem["cycles"] += 1
+tp_n = int((orders_df["Status"] == "TP HIT").sum())
+sl_n = int((orders_df["Status"] == "SL HIT").sum())
+hist_edge = ((tp_n - sl_n) / max(1, tp_n + sl_n)) * 0.06
+mem["prior_bias"] = float(np.clip(0.75 * mem["prior_bias"] + 0.25 * hist_edge, -0.08, 0.08))
 
 latest_row = df.iloc[-1]
 cur_price = float(latest_row["Close"])
@@ -769,15 +822,15 @@ pip_size = asset_cfg["pip_size"]
 
 if "signal_tracker" not in st.session_state:
     st.session_state["signal_tracker"] = {}
-if "signal_history_log" not in st.session_state:
-    st.session_state["signal_history_log"] = []
 
 
 def compute_current_signal_state():
     now_myt = datetime.now(MYT)
     w = news_weight / 100.0
     strat_adj = 0.08 * strat_bias
-    combined = float(np.clip((1.0 - w) * ml_up_prob + w * ((news_bias + 1.0) / 2.0) + strat_adj, 0.05, 0.95))
+    combined = float(
+        np.clip((1.0 - w) * ml_up_prob + w * ((news_bias + 1.0) / 2.0) + strat_adj + mem["prior_bias"], 0.05, 0.95)
+    )
     gate = conf_threshold / 100.0
 
     if combined >= gate:
@@ -810,40 +863,14 @@ def compute_current_signal_state():
 
     return {
         "signal": signal, "confidence": confidence, "combined": combined,
-        "sl": sl, "tp1": tp1, "tp2": tp2, "sl_d": sl_d, "tp_d": tp_d,
-        "color": color, "now_myt": now_myt,
+        "sl": sl, "tp1": tp1, "tp2": tp2, "color": color, "now_myt": now_myt,
         "start_epoch_ms": tracker[tracker_key]["start_epoch_ms"],
-        "start_myt_str": tracker[tracker_key]["start_myt"],
     }
-
-
-def record_reload_snapshot(sig_state: dict):
-    ts_now = sig_state["now_myt"].strftime("%d %b %H:%M:%S")
-    log = st.session_state["signal_history_log"]
-    last_entry = log[-1] if log else None
-    snap_key = (asset_key, timeframe, risk_profile, account_mode, sig_state["signal"], round(cur_price, 2))
-    if last_entry is None or last_entry["snap_key"] != snap_key:
-        log.append({
-            "snap_key": snap_key,
-            "Timestamp": ts_now,
-            "Asset": asset_cfg["label"],
-            "TF": timeframe,
-            "Risk": risk_profile,
-            "Mode": account_mode,
-            "Signal": sig_state["signal"],
-            "Conf": round(sig_state["confidence"], 1),
-            "Price": round(cur_price, 2),
-            "Strategy": strategy_name,
-            "Status": "OPEN" if sig_state["signal"] != "WAIT" else "WAIT",
-        })
-        if len(log) > 200:
-            del log[:-200]
 
 
 @st.fragment(run_every=run_every_val)
 def top_live_signal_block():
     sig = compute_current_signal_state()
-    record_reload_snapshot(sig)
 
     section_headline("Live Price", f"{asset_cfg['ticker']}")
     render_live_ticker(cur_price, usd_myr, is_cent, asset_cfg["accent"], asset_cfg["label"], timeframe, bar_secs, is_light_ui)
@@ -861,10 +888,14 @@ def top_live_signal_block():
                 </div>
             </div>
             <div style="text-align:right; font-family:'JetBrains Mono',monospace;">
-                <div style="font-size:0.78rem; font-weight:700; color:var(--text-main);">Conf {sig['confidence']:.1f}%</div>
+                <div style="font-size:0.78rem; font-weight:700; color:var(--text-main);">Conf {sig['confidence']:.1f}% · Edge {entry_quality:.0f}/100</div>
                 <div style="font-size:0.62rem; color:{accent_blue}; font-weight:700;">{strategy_name}</div>
                 <div style="font-size:0.56rem; color:var(--text-dim);">Upd {sig['now_myt'].strftime('%I:%M:%S %p')} MYT</div>
             </div>
+        </div>
+        <div class="ai-bar">
+            <span>🧠 Learned Top: <b>{', '.join(top_indicators)}</b></span>
+            <span>Cycle #{mem['cycles']} · CV {cv_acc:.1f}%</span>
         </div>
         """,
         unsafe_allow_html=True,
@@ -885,7 +916,7 @@ def top_live_signal_block():
             unsafe_allow_html=True,
         )
     else:
-        st.caption(f"Price **${cur_price:,.2f}** · ATR **${cur_atr:,.2f}** · Waiting for ≥{conf_threshold}% confluence.")
+        st.caption(f"Price **${cur_price:,.2f}** · ATR **${cur_atr:,.2f}** · Waiting for ≥{conf_threshold}% multi-indicator confluence.")
 
 
 top_live_signal_block()
@@ -917,26 +948,6 @@ st.markdown(
     unsafe_allow_html=True,
 )
 
-eq_df = orders_df.iloc[::-1].copy()
-eq_df["Cum_R"] = eq_df["R_PnL"].cumsum()
-fig_eq = go.Figure()
-fig_eq.add_trace(go.Scatter(
-    x=eq_df["Timestamp"], y=eq_df["Cum_R"], mode="lines+markers",
-    name="Cum R", line=dict(color=accent_blue, width=2.2), marker=dict(size=5, color=accent_amber),
-    fill="tozeroy", fillcolor="rgba(56, 189, 248, 0.14)",
-))
-fig_eq.update_layout(
-    template=plotly_template, paper_bgcolor="rgba(0,0,0,0)", plot_bgcolor=plot_bg,
-    height=175, margin=dict(l=8, r=8, t=10, b=8),
-    xaxis=dict(showticklabels=False, showgrid=False),
-    yaxis=dict(title="Cum R", gridcolor=grid_color, zerolinecolor=grid_color),
-)
-st.plotly_chart(fig_eq, theme=None, use_container_width=True)
-
-if st.session_state["signal_history_log"]:
-    hist_view = pd.DataFrame(st.session_state["signal_history_log"]).drop(columns=["snap_key"]).iloc[::-1].head(6)
-    st.dataframe(hist_view, use_container_width=True, hide_index=True)
-
 # ==============================================================================
 # SECTION 2: LIVE TRADINGVIEW & CURRENT MARKET CONDITIONS
 # ==============================================================================
@@ -950,8 +961,8 @@ bb_pct_val = float(latest_row["BB_PctB"]) * 100.0
 bb_w_val = float(latest_row["BB_Width"])
 bb_med_val = float(df["BB_Width"].tail(40).median())
 squeeze_txt = "SQUEEZE" if bb_w_val < bb_med_val * 0.78 else "EXPANDED"
-pat_val = float(latest_row["Pattern_Score"])
-pat_txt = "Bullish Wick/Engulf" if pat_val > 0 else ("Bearish Wick/Engulf" if pat_val < 0 else "No Pattern")
+adx_val = float(latest_row["ADX"])
+stoch_val = float(latest_row["Stoch_K"])
 
 st.markdown(
     f"""
@@ -970,9 +981,9 @@ st.markdown(
             <div class="cond-s">{"Momentum Up" if macd_val >= 0 else "Momentum Down"}</div>
         </div>
         <div class="cond-card">
-            <div class="cond-k">ATR Volatility</div>
-            <div class="cond-v">${cur_atr:,.2f}</div>
-            <div class="cond-s">SL Span: {atr_sl_mult}x ATR</div>
+            <div class="cond-k">ADX Strength</div>
+            <div class="cond-v">{adx_val:.1f}</div>
+            <div class="cond-s">{"Strong Trend" if adx_val >= 25 else "Range / Chop"}</div>
         </div>
         <div class="cond-card">
             <div class="cond-k">Bollinger %B</div>
@@ -980,13 +991,13 @@ st.markdown(
             <div class="cond-s">Band State: {squeeze_txt}</div>
         </div>
         <div class="cond-card">
-            <div class="cond-k">Candle Pattern</div>
-            <div class="cond-v">{pat_val:+.1f}</div>
-            <div class="cond-s">{pat_txt}</div>
+            <div class="cond-k">Stoch %K</div>
+            <div class="cond-v">{stoch_val:.0f}</div>
+            <div class="cond-s">ATR: ${cur_atr:,.2f} ({atr_sl_mult}x SL)</div>
         </div>
         <div class="cond-card">
-            <div class="cond-k">Model CV Acc</div>
-            <div class="cond-v">{cv_acc:.1f}%</div>
+            <div class="cond-k">AI Strategy Edge</div>
+            <div class="cond-v">{best_hit_rate:.1f}%</div>
             <div class="cond-s">Best: {strategy_name}</div>
         </div>
     </div>
@@ -1037,7 +1048,6 @@ st.markdown(
 if st.button("↻ REFRESH", key="floating_refresh_btn"):
     fetch_candles.clear()
     fetch_fx.clear()
-    relearn_confluence_model.clear()
-    learn_best_strategy_for_mode.clear()
+    learn_all_indicators_and_strategies.clear()
     build_all_tf_risk_orders.clear()
     st.rerun()
