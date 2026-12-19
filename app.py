@@ -1,9 +1,3 @@
-Here is **v4.7** of app.py with:
- 1. **All Telegram & Alert Code Removed:** Removed requests, Telegram credential/alert helpers, sidebar Telegram controls/test button, tg_sent_ids, and all-market alert scanning.
- 2. **Default Auto-Update Set to 30s:** Changed the Auto-update every selectbox default to "30s" (index=1).
- 3. **Simple Live Chart Line Under Live Price Tick:** Added render_live_sparkline() right beneath render_live_ticker() inside live_terminal_panel(), drawing a compact real-time simulated/tick sparkline with a baseline reference line.
-### Complete app.py (v4.7)
-```python
 from datetime import datetime, timedelta, timezone
 from urllib.parse import quote
 import feedparser
@@ -1271,5 +1265,3 @@ with tab4:
             """,
             unsafe_allow_html=True,
         )
-
-```
