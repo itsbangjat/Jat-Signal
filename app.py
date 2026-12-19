@@ -114,8 +114,8 @@ def render_live_ticker(entry_usd, usd_myr, is_cent, accent, label, tf_str, bar_s
     <!DOCTYPE html><html><head>
       <link href="https://fonts.googleapis.com/css2?family=Orbitron:wght@700;900&family=JetBrains+Mono:wght@600;700&display=swap" rel="stylesheet">
       <style>
-        body {{ margin:0; background:transparent; font-family:'JetBrains Mono',monospace; color:{text_fg}; }}
-        .wrap {{ background:{card_bg}; border:1px solid {accent}77; border-radius:12px; padding:9px 13px; }}
+        body {{ margin:0; background:transparent; font-family:'JetBrains Mono',monospace; color:{text_fg}; font-variant-numeric:tabular-nums; }}
+        .wrap {{ background:{card_bg}; border:1px solid {accent}66; border-radius:12px; padding:9px 13px; }}
         .top {{ display:flex; justify-content:space-between; align-items:center; }}
         .price {{ font-family:'Orbitron',sans-serif; font-size:1.22rem; font-weight:900; color:#059669; }}
         .sub {{ font-size:0.64rem; color:{muted_fg}; }}
@@ -175,10 +175,10 @@ def render_signal_timer_js(start_epoch_ms: int, label_color: str, is_light: bool
     <!DOCTYPE html><html><head>
       <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@600;700&display=swap" rel="stylesheet">
       <style>
-        body {{ margin:0; background:transparent; font-family:'JetBrains Mono',monospace; color:{fg}; }}
+        body {{ margin:0; background:transparent; font-family:'JetBrains Mono',monospace; color:{fg}; font-variant-numeric:tabular-nums; }}
         .pill {{
             display:flex; justify-content:space-between; align-items:center;
-            background:{bg}; border:1px solid {label_color}66; border-radius:9px;
+            background:{bg}; border:1px solid {label_color}55; border-radius:9px;
             padding:5px 11px; font-size:0.68rem;
         }}
         .lbl {{ color:{sub}; font-weight:600; }}
@@ -223,8 +223,8 @@ run_every_val = None if auto_refresh == "Off" else auto_refresh
 is_light_ui = theme_mode == "Light"
 tv_theme = "light" if is_light_ui else "dark"
 plotly_template = "plotly_white" if is_light_ui else "plotly_dark"
-plot_bg = "rgba(248, 250, 252, 0.90)" if is_light_ui else "rgba(10, 16, 30, 0.76)"
-grid_color = "rgba(15, 23, 42, 0.12)" if is_light_ui else "rgba(148, 163, 184, 0.18)"
+plot_bg = "rgba(248, 250, 252, 0.92)" if is_light_ui else "rgba(9, 15, 28, 0.85)"
+grid_color = "rgba(15, 23, 42, 0.10)" if is_light_ui else "rgba(148, 163, 184, 0.14)"
 
 light_override_css = """
         .stApp {
@@ -232,9 +232,10 @@ light_override_css = """
                         radial-gradient(circle at 90% 6%, rgba(217, 119, 6, 0.07) 0%, transparent 38%),
                         linear-gradient(180deg, #f8fafc 0%, #eef2f7 100%);
             --text-main: #0f172a; --text-muted: #475569; --text-dim: #64748b;
-            --border-subtle: rgba(15, 23, 42, 0.12); --border-accent: rgba(2, 132, 199, 0.32);
+            --border-subtle: rgba(15, 23, 42, 0.12); --border-accent: rgba(2, 132, 199, 0.30);
             --card-bg: linear-gradient(160deg, rgba(255, 255, 255, 0.98), rgba(241, 245, 249, 0.96));
-            --box-bg: rgba(255, 255, 255, 0.95); --btn-bg: rgba(255, 255, 255, 0.92);
+            --box-bg: rgba(255, 255, 255, 0.95); --btn-bg: rgba(255, 255, 255, 0.94);
+            --accent-soft: rgba(2, 132, 199, 0.12); --tp-bg: rgba(5, 150, 105, 0.12); --sl-bg: rgba(225, 29, 72, 0.12);
         }
 """
 auto_media_css = """
@@ -244,9 +245,10 @@ auto_media_css = """
                             radial-gradient(circle at 90% 6%, rgba(217, 119, 6, 0.07) 0%, transparent 38%),
                             linear-gradient(180deg, #f8fafc 0%, #eef2f7 100%);
                 --text-main: #0f172a; --text-muted: #475569; --text-dim: #64748b;
-                --border-subtle: rgba(15, 23, 42, 0.12); --border-accent: rgba(2, 132, 199, 0.32);
+                --border-subtle: rgba(15, 23, 42, 0.12); --border-accent: rgba(2, 132, 199, 0.30);
                 --card-bg: linear-gradient(160deg, rgba(255, 255, 255, 0.98), rgba(241, 245, 249, 0.96));
-                --box-bg: rgba(255, 255, 255, 0.95); --btn-bg: rgba(255, 255, 255, 0.92);
+                --box-bg: rgba(255, 255, 255, 0.95); --btn-bg: rgba(255, 255, 255, 0.94);
+                --accent-soft: rgba(2, 132, 199, 0.12); --tp-bg: rgba(5, 150, 105, 0.12); --sl-bg: rgba(225, 29, 72, 0.12);
             }
         }
 """
@@ -265,49 +267,55 @@ st.markdown(
                         radial-gradient(circle at 90% 6%, rgba(251, 191, 36, 0.08) 0%, transparent 36%),
                         linear-gradient(180deg, #070b14 0%, #04060c 100%);
             --text-main: #f1f5f9; --text-muted: #cbd5e1; --text-dim: #94a3b8;
-            --border-subtle: rgba(148, 163, 184, 0.18); --border-accent: rgba(56, 189, 248, 0.32);
+            --border-subtle: rgba(148, 163, 184, 0.18); --border-accent: rgba(56, 189, 248, 0.28);
             --card-bg: linear-gradient(160deg, rgba(15, 23, 42, 0.94), rgba(7, 11, 21, 0.98));
-            --box-bg: rgba(9, 15, 28, 0.90); --btn-bg: rgba(15, 23, 42, 0.85);
+            --box-bg: rgba(9, 15, 28, 0.90); --btn-bg: rgba(15, 23, 42, 0.88);
+            --accent-soft: rgba(56, 189, 248, 0.14); --tp-bg: rgba(16, 185, 129, 0.14); --sl-bg: rgba(244, 63, 94, 0.14);
             background: var(--bg-app); color: var(--text-main); font-family: 'Inter', sans-serif;
+            font-variant-numeric: tabular-nums;
         }}
         {mode_theme_block}
-        .block-container {{ max-width: 740px; padding-top: 0.6rem; padding-left: 0.7rem; padding-right: 0.7rem; padding-bottom: 4.5rem; }}
-        .page-header-wrap {{ display: flex; justify-content: space-between; align-items: center; border-bottom: 1px solid var(--border-subtle); padding-bottom: 7px; margin-bottom: 6px; }}
+        .block-container {{ max-width: 740px; padding-top: 0.65rem; padding-left: 0.75rem; padding-right: 0.75rem; padding-bottom: 4.8rem; }}
+        .page-header-wrap {{ display: flex; justify-content: space-between; align-items: center; border-bottom: 1px solid var(--border-subtle); padding-bottom: 8px; margin-bottom: 8px; }}
         .brand-row {{ display: flex; align-items: center; gap: 10px; }}
         .brand-logo {{ width: 32px; height: 32px; border-radius: 9px; box-shadow: 0 0 14px var(--border-accent); }}
         .brand-title {{ font-family: 'Orbitron', sans-serif; font-size: 0.95rem; font-weight: 900; letter-spacing: 0.05em; color: var(--text-main); line-height: 1.15; }}
         .brand-sub {{ font-family: 'JetBrains Mono', monospace; font-size: 0.58rem; color: var(--text-dim); letter-spacing: 0.06em; }}
-        .live-pill {{ display: inline-flex; align-items: center; gap: 5px; font-family: 'JetBrains Mono', monospace; font-size: 0.62rem; font-weight: 700; color: #059669; background: rgba(16, 185, 129, 0.14); border: 1px solid rgba(16, 185, 129, 0.45); padding: 2px 9px; border-radius: 999px; }}
+        .live-pill {{ display: inline-flex; align-items: center; gap: 5px; font-family: 'JetBrains Mono', monospace; font-size: 0.62rem; font-weight: 700; color: #059669; background: var(--tp-bg); border: 1px solid rgba(16, 185, 129, 0.42); padding: 2px 9px; border-radius: 999px; }}
         .pulse-dot {{ width: 6px; height: 6px; border-radius: 50%; background: #10b981; animation: pulse 1.3s infinite; }}
         @keyframes pulse {{ 0% {{ opacity: 0.55; }} 50% {{ opacity: 1; }} 100% {{ opacity: 0.55; }} }}
-        .top-sess-bar {{ display: flex; justify-content: space-between; align-items: center; background: var(--box-bg); border: 1px solid var(--border-accent); border-radius: 9px; padding: 5px 11px; margin: 2px 0 6px 0; font-family: 'JetBrains Mono', monospace; font-size: 0.66rem; color: var(--text-muted); }}
-        .sec-head {{ display: flex; justify-content: space-between; align-items: center; margin: 12px 0 5px 0; padding-left: 7px; border-left: 2px solid {accent_blue}; }}
+        .top-sess-bar {{ display: flex; justify-content: space-between; align-items: center; background: var(--box-bg); border: 1px solid var(--border-accent); border-radius: 10px; padding: 6px 12px; margin: 2px 0 8px 0; font-family: 'JetBrains Mono', monospace; font-size: 0.66rem; color: var(--text-muted); }}
+        .sec-head {{ display: flex; justify-content: space-between; align-items: center; margin: 14px 0 6px 0; padding-left: 8px; border-left: 2px solid {accent_blue}; }}
         .sec-title {{ font-family: 'Orbitron', sans-serif; font-size: 0.64rem; font-weight: 700; letter-spacing: 0.1em; color: var(--text-muted); text-transform: uppercase; }}
         .sec-sub {{ font-family: 'JetBrains Mono', monospace; font-size: 0.58rem; color: var(--text-dim); }}
-        .session-bar {{ display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 6px; background: var(--box-bg); border: 1px solid var(--border-accent); border-radius: 10px; padding: 6px 11px; margin: 4px 0 6px 0; font-family: 'JetBrains Mono', monospace; font-size: 0.64rem; color: var(--text-muted); }}
-        .pro-card-compact {{ display: flex; justify-content: space-between; align-items: center; gap: 10px; background: var(--card-bg); border-radius: 12px; padding: 9px 14px; margin: 3px 0 5px 0; border: 1px solid var(--border-subtle); box-shadow: 0 6px 18px rgba(0, 0, 0, 0.12); }}
-        .level-grid {{ display: grid; grid-template-columns: repeat(4, 1fr); gap: 6px; margin: 3px 0 7px 0; }}
+        .session-bar {{ display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 6px; background: var(--box-bg); border: 1px solid var(--border-accent); border-radius: 10px; padding: 7px 12px; margin: 4px 0 7px 0; font-family: 'JetBrains Mono', monospace; font-size: 0.65rem; color: var(--text-muted); }}
+        .pro-card-compact {{ display: flex; justify-content: space-between; align-items: center; gap: 10px; background: var(--card-bg); border-radius: 12px; padding: 10px 14px; margin: 3px 0 6px 0; border: 1px solid var(--border-subtle); box-shadow: 0 6px 18px rgba(0, 0, 0, 0.12); }}
+        .level-grid {{ display: grid; grid-template-columns: repeat(4, 1fr); gap: 6px; margin: 3px 0 8px 0; }}
         @media (max-width: 520px) {{ .level-grid {{ grid-template-columns: 1fr 1fr; }} }}
-        .level-box {{ background: var(--box-bg); border: 1px solid var(--border-subtle); border-radius: 10px; padding: 7px 6px; text-align: center; }}
+        .level-box {{ background: var(--box-bg); border: 1px solid var(--border-subtle); border-radius: 10px; padding: 8px 6px; text-align: center; }}
         .level-label {{ font-size: 0.58rem; color: var(--text-dim); letter-spacing: 0.08em; font-weight: 700; }}
-        .level-val {{ font-family: 'JetBrains Mono', monospace; font-size: 0.88rem; font-weight: 700; margin-top: 1px; }}
+        .level-val {{ font-family: 'JetBrains Mono', monospace; font-size: 0.88rem; font-weight: 700; margin-top: 2px; }}
         .level-sub {{ font-family: 'JetBrains Mono', monospace; font-size: 0.58rem; color: var(--text-dim); }}
-        .cond-grid {{ display: grid; grid-template-columns: repeat(3, 1fr); gap: 7px; margin: 5px 0 8px 0; }}
+        .cond-grid {{ display: grid; grid-template-columns: repeat(3, 1fr); gap: 7px; margin: 5px 0 10px 0; }}
         @media (max-width: 560px) {{ .cond-grid {{ grid-template-columns: 1fr 1fr; }} }}
-        .cond-card {{ background: var(--box-bg); border: 1px solid var(--border-subtle); border-radius: 10px; padding: 9px 10px; }}
+        .cond-card {{ background: var(--box-bg); border: 1px solid var(--border-subtle); border-radius: 10px; padding: 9px 11px; }}
         .cond-k {{ font-size: 0.58rem; color: var(--text-dim); text-transform: uppercase; font-weight: 700; letter-spacing: 0.07em; }}
-        .cond-v {{ font-family: 'JetBrains Mono', monospace; font-size: 0.86rem; font-weight: 800; color: var(--text-main); margin-top: 2px; }}
-        .cond-s {{ font-size: 0.62rem; color: var(--text-muted); margin-top: 1px; }}
-        .perf-strip {{ display: grid; grid-template-columns: repeat(6, 1fr); gap: 5px; margin: 4px 0 7px 0; }}
+        .cond-v {{ font-family: 'JetBrains Mono', monospace; font-size: 0.88rem; font-weight: 800; color: var(--text-main); margin-top: 2px; }}
+        .cond-s {{ font-size: 0.62rem; color: var(--text-muted); margin-top: 2px; }}
+        .perf-strip {{ display: grid; grid-template-columns: repeat(6, 1fr); gap: 6px; margin: 4px 0 8px 0; }}
         @media (max-width: 560px) {{ .perf-strip {{ grid-template-columns: repeat(3, 1fr); }} }}
-        .perf-cell {{ background: var(--box-bg); border: 1px solid var(--border-subtle); border-radius: 9px; padding: 7px 5px; text-align: center; font-family: 'JetBrains Mono', monospace; }}
+        .perf-cell {{ background: var(--box-bg); border: 1px solid var(--border-subtle); border-radius: 10px; padding: 8px 5px; text-align: center; font-family: 'JetBrains Mono', monospace; }}
         .perf-k {{ font-size: 0.55rem; color: var(--text-dim); font-weight: 700; text-transform: uppercase; }}
-        .perf-v {{ font-size: 0.86rem; font-weight: 800; color: var(--text-main); margin-top: 2px; }}
-        .order-card {{ background: var(--box-bg); border: 1px solid var(--border-subtle); border-radius: 10px; padding: 8px 12px; margin-bottom: 6px; display: flex; justify-content: space-between; align-items: center; }}
-        .badge-open, .badge-tp, .badge-sl {{ font-family: 'JetBrains Mono', monospace; font-size: 0.62rem; font-weight: 700; padding: 2px 7px; border-radius: 999px; }}
-        .badge-open {{ color: {accent_blue}; background: rgba(2, 132, 199, 0.14); border: 1px solid rgba(2, 132, 199, 0.4); }}
-        .badge-tp {{ color: #059669; background: rgba(16, 185, 129, 0.14); border: 1px solid rgba(16, 185, 129, 0.4); }}
-        .badge-sl {{ color: #e11d48; background: rgba(244, 63, 94, 0.14); border: 1px solid rgba(244, 63, 94, 0.4); }}
+        .perf-v {{ font-size: 0.88rem; font-weight: 800; color: var(--text-main); margin-top: 2px; }}
+        .order-card {{ background: var(--box-bg); border: 1px solid var(--border-subtle); border-radius: 10px; padding: 9px 12px; margin-bottom: 6px; display: flex; justify-content: space-between; align-items: center; gap: 10px; }}
+        .badge-open, .badge-tp, .badge-sl {{ font-family: 'JetBrains Mono', monospace; font-size: 0.62rem; font-weight: 700; padding: 2px 8px; border-radius: 999px; }}
+        .badge-open {{ color: {accent_blue}; background: var(--accent-soft); border: 1px solid var(--border-accent); }}
+        .badge-tp {{ color: #059669; background: var(--tp-bg); border: 1px solid rgba(16, 185, 129, 0.42); }}
+        .badge-sl {{ color: #e11d48; background: var(--sl-bg); border: 1px solid rgba(244, 63, 94, 0.42); }}
+        div[data-testid="stPlotlyChart"], div[data-testid="stDataFrame"] {{
+            background: var(--box-bg); border: 1px solid var(--border-subtle); border-radius: 12px; padding: 4px 6px; margin-bottom: 8px;
+        }}
+        .foot-note {{ text-align: center; font-family: 'JetBrains Mono', monospace; font-size: 0.6rem; color: var(--text-dim); margin: 14px 0 6px 0; }}
         .stButton > button {{ width: 100%; min-height: 36px; font-family: 'JetBrains Mono', monospace; font-size: 0.72rem; font-weight: 700; color: var(--text-main); background: var(--btn-bg); border: 1px solid var(--border-subtle); border-radius: 10px; }}
         .stButton > button:hover {{ border-color: {accent_blue}; color: {accent_blue}; }}
         /* Floating sticky Refresh button — LEFT */
@@ -323,18 +331,17 @@ st.markdown(
             width: auto !important;
             padding: 8px 16px !important;
             border-radius: 999px !important;
-            background: #0284c7 !important;
+            background: {accent_blue} !important;
             color: #ffffff !important;
             border: 1px solid rgba(255,255,255,0.28) !important;
-            box-shadow: 0 8px 22px rgba(2, 132, 199, 0.45) !important;
+            box-shadow: 0 8px 22px rgba(2, 132, 199, 0.40) !important;
             font-family: 'JetBrains Mono', monospace !important;
             font-size: 0.74rem !important;
             font-weight: 800 !important;
         }}
         .st-key-floating_refresh_btn button:hover {{
-            background: #0369a1 !important;
-            color: #ffffff !important;
-            border-color: #fbbf24 !important;
+            filter: brightness(0.92);
+            border-color: {accent_amber} !important;
         }}
         div[data-testid="stButtonGroup"] button[aria-checked="true"],
         div[data-testid="stButtonGroup"] button[aria-pressed="true"],
@@ -648,7 +655,7 @@ def build_all_tf_risk_orders(asset_key: str, close_sig: tuple):
 
 def render_tradingview(sym, interval, tv_theme_mode: str):
     html = f"""
-    <div style="height:380px;width:100%;">
+    <div style="height:380px;width:100%;border-radius:12px;overflow:hidden;">
       <div id="tv_pro" style="height:380px;width:100%;"></div>
       <script src="https://s3.tradingview.com/tv.js"></script>
       <script>
@@ -891,7 +898,6 @@ section_headline("Performance History", f"{asset_cfg['label']} · {timeframe.upp
 win_cnt = int((orders_df["Status"] == "TP HIT").sum())
 sl_cnt = int((orders_df["Status"] == "SL HIT").sum())
 open_cnt = int(orders_df["Status"].isin(["OPEN", "TP1 HIT"]).sum())
-loss_cnt = sl_cnt + int((orders_df["R_PnL"] < 0).sum() - sl_cnt)
 loss_cnt = max(sl_cnt, int((orders_df["R_PnL"] < 0).sum()))
 net_pips = float(orders_df["Pips"].sum()) if len(orders_df) else 0.0
 closed_cnt = win_cnt + sl_cnt
@@ -921,34 +927,11 @@ fig_eq.add_trace(go.Scatter(
 ))
 fig_eq.update_layout(
     template=plotly_template, paper_bgcolor="rgba(0,0,0,0)", plot_bgcolor=plot_bg,
-    height=170, margin=dict(l=6, r=6, t=8, b=6),
-    xaxis=dict(showticklabels=False), yaxis=dict(title="Cum R", gridcolor=grid_color),
+    height=175, margin=dict(l=8, r=8, t=10, b=8),
+    xaxis=dict(showticklabels=False, showgrid=False),
+    yaxis=dict(title="Cum R", gridcolor=grid_color, zerolinecolor=grid_color),
 )
 st.plotly_chart(fig_eq, theme=None, use_container_width=True)
-
-z_mat, text_mat = [], []
-for r_k in RISK_PRESETS:
-    z_row, t_row = [], []
-    for tf_k in TIMEFRAMES:
-        sub = all_orders_df[(all_orders_df["TF"] == tf_k) & (all_orders_df["Risk"] == r_k)]
-        n_tp = int((sub["Status"] == "TP HIT").sum())
-        n_sl = int((sub["Status"] == "SL HIT").sum())
-        tot = n_tp + n_sl
-        wr = (n_tp / tot * 100.0) if tot else 0.0
-        z_row.append(round(wr, 1))
-        t_row.append(f"{wr:.0f}%" if tot else "—")
-    z_mat.append(z_row)
-    text_mat.append(t_row)
-
-fig_hm = go.Figure(data=go.Heatmap(
-    z=z_mat, x=TIMEFRAMES, y=list(RISK_PRESETS.keys()), text=text_mat, texttemplate="%{text}",
-    colorscale=[[0.0, "#1e293b"], [0.5, "#0284c7"], [1.0, "#10b981"]], zmin=0, zmax=100,
-))
-fig_hm.update_layout(
-    template=plotly_template, paper_bgcolor="rgba(0,0,0,0)", plot_bgcolor=plot_bg,
-    height=150, margin=dict(l=6, r=6, t=6, b=6),
-)
-st.plotly_chart(fig_hm, theme=None, use_container_width=True)
 
 if st.session_state["signal_history_log"]:
     hist_view = pd.DataFrame(st.session_state["signal_history_log"]).drop(columns=["snap_key"]).iloc[::-1].head(6)
@@ -1044,6 +1027,11 @@ else:
             """,
             unsafe_allow_html=True,
         )
+
+st.markdown(
+    '<div class="foot-note">Educational market-analysis tool only · Not personalized financial advice</div>',
+    unsafe_allow_html=True,
+)
 
 # --- Floating Sticky Refresh Button (LEFT) ---
 if st.button("↻ REFRESH", key="floating_refresh_btn"):
