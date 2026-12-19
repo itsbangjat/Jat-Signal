@@ -10,13 +10,13 @@ import requests
 import streamlit as st
 import streamlit.components.v1 as components
 
-APP_VERSION = "v2.0"
+APP_VERSION = "v2.1"
 MYT = timezone(timedelta(hours=8))
 FALLBACK_FX = 4.1834
 FIXED_RELEARN_WINDOW = 120
 
 st.set_page_config(
-    page_title="J.A.T Ai Signal [Beta] · v2.0",
+    page_title="J.A.T Ai Signal [Beta] · v2.1",
     page_icon="⚡",
     layout="centered",
     initial_sidebar_state="collapsed",
@@ -26,19 +26,16 @@ ASSETS = {
     "GOLD": {
         "label": "Gold", "ticker": "GC=F", "tv_symbol": "OANDA:XAUUSD",
         "accent": "#fbbf24", "icon": "🥇", "session_mode": "futures_cme",
-        "session_text": "MYT Mon 07:00 – Sat 06:00 (Break 06:00–07:00)",
         "pip_size": 0.1, "base": 2680.0, "crypto": False,
     },
     "BITCOIN": {
         "label": "Bitcoin", "ticker": "BTC-USD", "tv_symbol": "BINANCE:BTCUSDT",
         "accent": "#f97316", "icon": "₿", "session_mode": "crypto_24_7",
-        "session_text": "MYT 24/7 Continuous (No close)",
         "pip_size": 1.0, "base": 94500.0, "crypto": True,
     },
     "OIL": {
         "label": "Oil", "ticker": "CL=F", "tv_symbol": "TVC:USOIL",
         "accent": "#38bdf8", "icon": "🛢️", "session_mode": "futures_cme",
-        "session_text": "MYT Mon 07:00 – Sat 06:00 (Break 06:00–07:00)",
         "pip_size": 0.01, "base": 71.4, "crypto": False,
     },
 }
@@ -74,9 +71,10 @@ def _fmt_remaining(delta: timedelta) -> str:
     return f"{days}d {hours}h {mins}m" if days > 0 else f"{hours}h {mins}m"
 
 
-def get_market_session_status(mode: str, now_myt: datetime):
+def get_market_session_simple(mode: str, now_myt: datetime):
+    """Returns (color, time_label, remaining_str)."""
     if mode == "crypto_24_7":
-        return "24/7 OPEN", "#10b981", "No close (MYT)"
+        return "#10b981", "24/7 Open", "Continuous"
 
     wd = now_myt.weekday()
     day_start = now_myt.replace(hour=0, minute=0, second=0, microsecond=0)
@@ -85,19 +83,19 @@ def get_market_session_status(mode: str, now_myt: datetime):
 
     if wd == 5:
         if now_myt < close_today:
-            return "OPEN", "#10b981", f"Closes Sat 06:00 MYT ({_fmt_remaining(close_today - now_myt)})"
+            return "#10b981", "Closes Sat 06:00 MYT", _fmt_remaining(close_today - now_myt)
         next_open = day_start + timedelta(days=2, hours=7)
-        return "WEEKEND CLOSED", "#f43f5e", f"Opens Mon 07:00 MYT ({_fmt_remaining(next_open - now_myt)})"
+        return "#f43f5e", "Opens Mon 07:00 MYT", _fmt_remaining(next_open - now_myt)
     if wd == 6:
         next_open = day_start + timedelta(days=1, hours=7)
-        return "WEEKEND CLOSED", "#f43f5e", f"Opens Mon 07:00 MYT ({_fmt_remaining(next_open - now_myt)})"
+        return "#f43f5e", "Opens Mon 07:00 MYT", _fmt_remaining(next_open - now_myt)
     if wd == 0 and now_myt < open_today:
-        return "WEEKEND CLOSED", "#f43f5e", f"Opens 07:00 MYT ({_fmt_remaining(open_today - now_myt)})"
+        return "#f43f5e", "Opens 07:00 MYT", _fmt_remaining(open_today - now_myt)
     if 1 <= wd <= 4 and close_today <= now_myt < open_today:
-        return "MAINT. BREAK", "#fbbf24", f"Reopens 07:00 MYT ({_fmt_remaining(open_today - now_myt)})"
+        return "#fbbf24", "Reopens 07:00 MYT", _fmt_remaining(open_today - now_myt)
 
     next_close = close_today if now_myt < close_today else (day_start + timedelta(days=1, hours=6))
-    return "OPEN", "#10b981", f"Closes 06:00 MYT ({_fmt_remaining(next_close - now_myt)})"
+    return "#10b981", "Closes 06:00 MYT", _fmt_remaining(next_close - now_myt)
 
 
 def section_headline(title: str, subtitle: str = ""):
@@ -135,7 +133,7 @@ def render_live_ticker(entry_usd, usd_myr, is_cent, accent, label, tf_str, bar_s
           </div>
           <div style="text-align:right;">
             <div id="pm" class="sub" style="font-size:0.74rem; font-weight:700; color:{text_fg};">≈ RM {(entry_usd * usd_myr):,.2f}</div>
-            <div class="sub">Account: {"USC ¢" if is_cent else "USD $"}</div>
+            <div class="sub">{"USC ¢" if is_cent else "USD $"}</div>
           </div>
         </div>
         <div class="bar-wrap">
@@ -274,15 +272,16 @@ st.markdown(
             background: var(--bg-app); color: var(--text-main); font-family: 'Inter', sans-serif;
         }}
         {mode_theme_block}
-        .block-container {{ max-width: 740px; padding-top: 0.65rem; padding-left: 0.7rem; padding-right: 0.7rem; padding-bottom: 1.8rem; }}
-        .page-header-wrap {{ display: flex; justify-content: space-between; align-items: center; border-bottom: 1px solid var(--border-subtle); padding-bottom: 8px; margin-bottom: 7px; }}
+        .block-container {{ max-width: 740px; padding-top: 0.6rem; padding-left: 0.7rem; padding-right: 0.7rem; padding-bottom: 1.8rem; }}
+        .page-header-wrap {{ display: flex; justify-content: space-between; align-items: center; border-bottom: 1px solid var(--border-subtle); padding-bottom: 7px; margin-bottom: 6px; }}
         .brand-row {{ display: flex; align-items: center; gap: 10px; }}
-        .brand-logo {{ width: 34px; height: 34px; border-radius: 9px; box-shadow: 0 0 14px var(--border-accent); }}
-        .brand-title {{ font-family: 'Orbitron', sans-serif; font-size: 0.98rem; font-weight: 900; letter-spacing: 0.05em; color: var(--text-main); line-height: 1.15; }}
-        .brand-sub {{ font-family: 'JetBrains Mono', monospace; font-size: 0.6rem; color: var(--text-dim); letter-spacing: 0.06em; }}
-        .live-pill {{ display: inline-flex; align-items: center; gap: 5px; font-family: 'JetBrains Mono', monospace; font-size: 0.64rem; font-weight: 700; color: #059669; background: rgba(16, 185, 129, 0.14); border: 1px solid rgba(16, 185, 129, 0.45); padding: 2px 9px; border-radius: 999px; }}
+        .brand-logo {{ width: 32px; height: 32px; border-radius: 9px; box-shadow: 0 0 14px var(--border-accent); }}
+        .brand-title {{ font-family: 'Orbitron', sans-serif; font-size: 0.95rem; font-weight: 900; letter-spacing: 0.05em; color: var(--text-main); line-height: 1.15; }}
+        .brand-sub {{ font-family: 'JetBrains Mono', monospace; font-size: 0.58rem; color: var(--text-dim); letter-spacing: 0.06em; }}
+        .live-pill {{ display: inline-flex; align-items: center; gap: 5px; font-family: 'JetBrains Mono', monospace; font-size: 0.62rem; font-weight: 700; color: #059669; background: rgba(16, 185, 129, 0.14); border: 1px solid rgba(16, 185, 129, 0.45); padding: 2px 9px; border-radius: 999px; }}
         .pulse-dot {{ width: 6px; height: 6px; border-radius: 50%; background: #10b981; animation: pulse 1.3s infinite; }}
         @keyframes pulse {{ 0% {{ opacity: 0.55; }} 50% {{ opacity: 1; }} 100% {{ opacity: 0.55; }} }}
+        .top-sess-bar {{ display: flex; justify-content: space-between; align-items: center; background: var(--box-bg); border: 1px solid var(--border-accent); border-radius: 9px; padding: 5px 11px; margin: 2px 0 6px 0; font-family: 'JetBrains Mono', monospace; font-size: 0.66rem; color: var(--text-muted); }}
         .sec-head {{ display: flex; justify-content: space-between; align-items: center; margin: 6px 0 3px 0; padding-left: 7px; border-left: 2px solid {accent_blue}; }}
         .sec-title {{ font-family: 'Orbitron', sans-serif; font-size: 0.6rem; font-weight: 700; letter-spacing: 0.1em; color: var(--text-muted); text-transform: uppercase; }}
         .sec-sub {{ font-family: 'JetBrains Mono', monospace; font-size: 0.57rem; color: var(--text-dim); }}
@@ -294,10 +293,13 @@ st.markdown(
         .level-label {{ font-size: 0.58rem; color: var(--text-dim); letter-spacing: 0.08em; font-weight: 700; }}
         .level-val {{ font-family: 'JetBrains Mono', monospace; font-size: 0.88rem; font-weight: 700; margin-top: 1px; }}
         .level-sub {{ font-family: 'JetBrains Mono', monospace; font-size: 0.58rem; color: var(--text-dim); }}
-        .sum-grid {{ display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin: 6px 0; }}
-        .sum-card {{ background: var(--box-bg); border: 1px solid var(--border-subtle); border-radius: 11px; padding: 10px 12px; }}
-        .sum-k {{ font-size: 0.6rem; color: var(--text-dim); text-transform: uppercase; letter-spacing: 0.08em; font-weight: 700; }}
-        .sum-v {{ font-family: 'JetBrains Mono', monospace; font-size: 0.88rem; font-weight: 700; color: var(--text-main); margin-top: 2px; }}
+        .trend-grid {{ display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin: 6px 0; }}
+        @media (max-width: 520px) {{ .trend-grid {{ grid-template-columns: 1fr; }} }}
+        .trend-card {{ background: var(--box-bg); border: 1px solid var(--border-subtle); border-radius: 12px; padding: 11px 13px; }}
+        .trend-k {{ font-size: 0.59rem; color: var(--text-dim); text-transform: uppercase; letter-spacing: 0.08em; font-weight: 700; }}
+        .trend-v {{ font-family: 'Orbitron', sans-serif; font-size: 1.05rem; font-weight: 800; margin: 3px 0; }}
+        .trend-note {{ font-size: 0.68rem; color: var(--text-muted); line-height: 1.35; }}
+        .prob-track {{ height: 7px; border-radius: 999px; background: rgba(148, 163, 184, 0.22); overflow: hidden; margin: 6px 0 4px 0; }}
         .order-card {{ background: var(--box-bg); border: 1px solid var(--border-subtle); border-radius: 10px; padding: 8px 12px; margin-bottom: 6px; display: flex; justify-content: space-between; align-items: center; }}
         .badge-open, .badge-tp, .badge-sl {{ font-family: 'JetBrains Mono', monospace; font-size: 0.62rem; font-weight: 700; padding: 2px 7px; border-radius: 999px; }}
         .badge-open {{ color: {accent_blue}; background: rgba(2, 132, 199, 0.14); border: 1px solid rgba(2, 132, 199, 0.4); }}
@@ -423,6 +425,70 @@ def classify_trend(df: pd.DataFrame) -> tuple[str, str, str]:
     return "NEUTRAL / RANGE", accent_amber, "EMAs are overlapping; wait for a clean break and retest."
 
 
+def forecast_next_trend(df: pd.DataFrame) -> dict:
+    """Estimates the potential next trend from momentum, squeeze, and RSI inflection."""
+    last = df.iloc[-1]
+    prev = df.iloc[-4] if len(df) >= 5 else df.iloc[0]
+
+    rsi = float(last["RSI"])
+    macd_now = float(last["MACD_Hist"])
+    macd_prev = float(prev["MACD_Hist"])
+    macd_slope = macd_now - macd_prev
+    bb_pct = float(last["BB_PctB"])
+    bb_w = float(last["BB_Width"])
+    bb_med = float(df["BB_Width"].tail(40).median())
+    squeeze = bb_w < (bb_med * 0.78)
+    e9_slope = float(last["EMA_9"]) - float(prev["EMA_9"])
+
+    score = 0.0
+    if macd_slope > 0:
+        score += 0.30
+    elif macd_slope < 0:
+        score -= 0.30
+
+    if e9_slope > 0:
+        score += 0.25
+    elif e9_slope < 0:
+        score -= 0.25
+
+    if rsi < 33:
+        score += 0.30
+    elif rsi > 67:
+        score -= 0.30
+    elif rsi >= 52:
+        score += 0.10
+    elif rsi <= 48:
+        score -= 0.10
+
+    if bb_pct < 0.18:
+        score += 0.15
+    elif bb_pct > 0.82:
+        score -= 0.15
+
+    if score >= 0.22:
+        prob = min(90.0, 52.0 + abs(score) * 38.0)
+        return {
+            "label": "BULLISH EXPANSION" if squeeze else "BULLISH CONTINUATION",
+            "color": "#059669",
+            "prob": prob,
+            "trigger": f"Hold above EMA21 (${float(last['EMA_21']):,.2f}) with rising MACD.",
+        }
+    if score <= -0.22:
+        prob = min(90.0, 52.0 + abs(score) * 38.0)
+        return {
+            "label": "BEARISH BREAKDOWN" if squeeze else "BEARISH CONTINUATION",
+            "color": "#e11d48",
+            "prob": prob,
+            "trigger": f"Reject below EMA21 (${float(last['EMA_21']):,.2f}) with falling MACD.",
+        }
+    return {
+        "label": "SIDEWAYS / SQUEEZE BUILDUP" if squeeze else "RANGE-BOUND ROTATION",
+        "color": accent_amber,
+        "prob": 50.0 + (10.0 if squeeze else 0.0),
+        "trigger": "Wait for candle close outside Donchian high/low.",
+    }
+
+
 def _strategy_bias_series(df: pd.DataFrame, strat: str) -> np.ndarray:
     c = df["Close"].to_numpy(dtype=float)
     e9 = df["EMA_9"].to_numpy(dtype=float)
@@ -449,17 +515,26 @@ def _strategy_bias_series(df: pd.DataFrame, strat: str) -> np.ndarray:
 
 
 @st.cache_data(ttl=120, show_spinner=False)
-def learn_best_strategy_all_markets(active_key: str, tf: str, close_sig: tuple):
+def learn_best_strategy_for_mode(active_key: str, tf: str, risk_key: str, acc_mode: str, close_sig: tuple):
+    """Evaluates all 5 strategies across all markets using fresh data per account/risk mode."""
+    is_cent_mode = "USC" in acc_mode
+    atr_mult = RISK_PRESETS[risk_key]["atr_mult"]
+    horizon = 2 if risk_key == "Low" else 1
+
     scores = {s: [] for s in STRATEGY_NAMES}
     for k in ASSETS:
         d_k = compute_indicators(fetch_candles(k, tf))
-        fwd = (d_k["Close"].shift(-1) - d_k["Close"]) / d_k["ATR"].replace(0, np.nan)
+        fwd = (d_k["Close"].shift(-horizon) - d_k["Close"]) / (d_k["ATR"].replace(0, np.nan) * atr_mult)
         for s in STRATEGY_NAMES:
-            sig = _strategy_bias_series(d_k, s)[:-1]
-            r_k = sig * fwd.iloc[:-1].to_numpy(dtype=float)
+            sig = _strategy_bias_series(d_k, s)[:-horizon]
+            r_k = sig * fwd.iloc[:-horizon].to_numpy(dtype=float)
             r_k = r_k[np.isfinite(r_k)]
             if len(r_k) > 0:
-                scores[s].append(float(np.mean(r_k)))
+                if is_cent_mode:
+                    # Cent mode emphasizes lower variance / smoother hit consistency
+                    scores[s].append(float(np.mean(r_k) - 0.15 * np.std(r_k)))
+                else:
+                    scores[s].append(float(np.mean(r_k)))
 
     ranked = []
     for s in STRATEGY_NAMES:
@@ -473,19 +548,20 @@ def learn_best_strategy_all_markets(active_key: str, tf: str, close_sig: tuple):
     active_df = compute_indicators(fetch_candles(active_key, tf))
     cur_bias = int(_strategy_bias_series(active_df, best_name)[-1])
     notes = {
-        "EMA Stack + Pullback": "Highest multi-market trend expectancy; enter on EMA9/21 pullback.",
-        "BB Squeeze Breakout": "Highest multi-market compression edge; wait for expansion close.",
-        "RSI Mean Reversion": "Highest multi-market snapback edge; confirm with rejection wick.",
-        "Donchian Breakout": "Highest multi-market range-break edge; trail with ATR.",
-        "Structure + MACD Confluence": "Highest multi-market momentum edge; align with S/R.",
+        "EMA Stack + Pullback": "Best trend expectancy for this mode; enter on EMA9/21 pullback.",
+        "BB Squeeze Breakout": "Best compression edge for this mode; wait for expansion close.",
+        "RSI Mean Reversion": "Best snapback edge for this mode; confirm with rejection wick.",
+        "Donchian Breakout": "Best range-break edge for this mode; trail with ATR.",
+        "Structure + MACD Confluence": "Best momentum edge for this mode; align with S/R.",
     }
     return best_name, notes[best_name], cur_bias, best_win, ranked
 
 
 @st.cache_data(ttl=120, show_spinner=False)
-def relearn_confluence_model(key: str, tf: str, n_bars: int, train_len: int, close_tail: tuple):
+def relearn_confluence_model(key: str, tf: str, acc_mode: str, n_bars: int, train_len: int, close_tail: tuple):
     df = compute_indicators(fetch_candles(key, tf))
-    win = df.tail(max(80, train_len)).copy()
+    win_len = train_len if "USD" in acc_mode else max(90, train_len - 20)
+    win = df.tail(max(80, win_len)).copy()
 
     c = win["Close"]
     ema_stack = np.where((c > win["EMA_9"]) & (win["EMA_9"] > win["EMA_21"]) & (win["EMA_21"] > win["EMA_50"]), 0.25, 0.0)
@@ -661,34 +737,66 @@ st.markdown(
     unsafe_allow_html=True,
 )
 
-# --- 1) Market Selector at the very top (above Live Price) ---
-section_headline("Market", "Select asset")
+# --- 1) Simplified Market Status Bar at the very top (time + remaining only) ---
+active_market_for_bar = st.session_state.get("market_selector", "GOLD") or "GOLD"
+s_col_top, s_time_top, s_rem_top = get_market_session_simple(ASSETS[active_market_for_bar]["session_mode"], datetime.now(MYT))
+st.markdown(
+    f"""
+    <div class="top-sess-bar">
+        <div><span style="color:{s_col_top}; font-weight:800;">●</span> {s_time_top}</div>
+        <div style="color:{s_col_top}; font-weight:700;">{s_rem_top}</div>
+    </div>
+    """,
+    unsafe_allow_html=True,
+)
+
+# --- 2) Market Selector ---
+section_headline("Market")
 asset_key = st.segmented_control(
     "Market", list(ASSETS.keys()), default="GOLD", key="market_selector",
     format_func=lambda k: f"{ASSETS[k]['icon']} {ASSETS[k]['label']}",
     width="stretch", label_visibility="collapsed",
 ) or "GOLD"
 
-account_mode = st.session_state.get("acc_mode_selector", "Standard USD ($)") or "Standard USD ($)"
-timeframe = st.session_state.get("tf_selector", "1h") or "1h"
-risk_profile = st.session_state.get("risk_selector", "Mid") or "Mid"
+# --- 3) Timeframe & Entry Risk Level directly below Market ---
+c_tf, c_rk = st.columns([1.25, 1])
+with c_tf:
+    section_headline("Timeframe")
+    timeframe = st.segmented_control(
+        "Timeframe", TIMEFRAMES, default="1h", key="tf_selector",
+        width="stretch", label_visibility="collapsed",
+    ) or "1h"
+with c_rk:
+    section_headline("Risk")
+    risk_profile = st.segmented_control(
+        "Entry Risk Level", ["Low", "Mid", "High"], default="Mid", key="risk_selector",
+        format_func=lambda x: f"{'🟢' if x == 'Low' else ('🟡' if x == 'Mid' else '🔴')} {x}",
+        width="stretch", label_visibility="collapsed",
+    ) or "Mid"
+
+# --- 4) Simplified Account Mode (re-runs all strategies per mode) ---
+account_mode = st.segmented_control(
+    "Account", ["USD $", "USC ¢"], default="USD $", key="acc_mode_selector",
+    width="stretch", label_visibility="collapsed",
+) or "USD $"
 
 asset_cfg = ASSETS[asset_key]
-is_cent = account_mode == "USD Cent (USC ¢)"
+is_cent = account_mode == "USC ¢"
 p = RISK_PRESETS[risk_profile]
 risk_pct, atr_sl_mult, risk_reward, conf_threshold = p["risk_pct"], p["atr_mult"], p["rr"], p["conf"]
 _, _, tv_interval, bar_secs = TF_CFG[timeframe]
 
-# --- Fetch & Learn ---
+# --- Fetch & Learn (re-evaluates all 5 strategies for the active Mode × Risk × TF) ---
 usd_myr = fetch_fx()
 raw_df = fetch_candles(asset_key, timeframe)
 df = compute_indicators(raw_df)
 close_tail = tuple(np.round(df["Close"].tail(12).values, 2))
-ml_up_prob, cv_acc = relearn_confluence_model(asset_key, timeframe, len(df), FIXED_RELEARN_WINDOW, close_tail)
-strategy_name, strategy_note, strat_bias, strat_win_proxy, ranked_strategies = learn_best_strategy_all_markets(
-    asset_key, timeframe, (close_tail[-1], len(df))
+ml_up_prob, cv_acc = relearn_confluence_model(asset_key, timeframe, account_mode, len(df), FIXED_RELEARN_WINDOW, close_tail)
+strategy_name, strategy_note, strat_bias, strat_win_proxy, ranked_strategies = learn_best_strategy_for_mode(
+    asset_key, timeframe, risk_profile, account_mode, (close_tail[-1], len(df))
 )
 trend_label, trend_color, trend_note = classify_trend(df)
+next_trend = forecast_next_trend(df)
 
 all_orders_df = build_all_tf_risk_orders(asset_key, (close_tail[-1], len(df), news_bias))
 orders_df = all_orders_df[(all_orders_df["TF"] == timeframe) & (all_orders_df["Risk"] == risk_profile)].copy()
@@ -700,19 +808,6 @@ pip_size = asset_cfg["pip_size"]
 
 if "signal_tracker" not in st.session_state:
     st.session_state["signal_tracker"] = {}
-
-# --- Market Session Status Bar (MYT) ---
-now_myt_top = datetime.now(MYT)
-sess_status, sess_color, sess_countdown = get_market_session_status(asset_cfg["session_mode"], now_myt_top)
-st.markdown(
-    f"""
-    <div class="session-bar">
-        <div><span style="color:{sess_color}; font-weight:700;">● {sess_status}</span> · {asset_cfg['label']} ({asset_cfg['session_text']})</div>
-        <div style="font-weight:700;">{sess_countdown}</div>
-    </div>
-    """,
-    unsafe_allow_html=True,
-)
 
 
 def compute_current_signal_state():
@@ -729,7 +824,7 @@ def compute_current_signal_state():
     else:
         signal, confidence = "WAIT", max(combined, 1.0 - combined) * 100.0
 
-    tracker_key = f"{asset_key}_{timeframe}_{risk_profile}"
+    tracker_key = f"{asset_key}_{timeframe}_{risk_profile}_{account_mode}"
     tracker = st.session_state["signal_tracker"]
     if tracker_key not in tracker or tracker[tracker_key]["signal"] != signal:
         tracker[tracker_key] = {
@@ -763,12 +858,10 @@ def compute_current_signal_state():
 def top_live_signal_block():
     sig = compute_current_signal_state()
 
-    # Live Price Tick (no 1 USD -> MYR text)
     section_headline("Live Price", f"{asset_cfg['ticker']}")
     render_live_ticker(cur_price, usd_myr, is_cent, asset_cfg["accent"], asset_cfg["label"], timeframe, bar_secs, is_light_ui)
 
-    # Compact AI Signal Output
-    section_headline("AI Signal Output", f"{asset_cfg['tv_symbol']} · {timeframe.upper()} · {risk_profile.upper()}")
+    section_headline("AI Signal Output", f"{account_mode} · {timeframe.upper()} · {risk_profile.upper()}")
     st.markdown(
         f"""
         <div class="pro-card-compact" style="border-color:{sig['color']};">
@@ -791,7 +884,6 @@ def top_live_signal_block():
     )
     render_signal_timer_js(sig["start_epoch_ms"], sig["color"], is_light_ui)
 
-    # Execution Levels (compact 4-col row)
     section_headline("Execution Levels", f"R:R 1:{risk_reward} · ATR {atr_sl_mult}x")
     if sig["sl"] is not None:
         st.markdown(
@@ -811,89 +903,50 @@ def top_live_signal_block():
 
 top_live_signal_block()
 
-# --- Remaining Controls ---
-section_headline("Account Mode", "Default: Standard USD ($)")
-st.segmented_control(
-    "Account Mode", ["Standard USD ($)", "USD Cent (USC ¢)"], default="Standard USD ($)", key="acc_mode_selector",
-    width="stretch", label_visibility="collapsed",
-)
-
-section_headline("Timeframe", "Candle interval")
-st.segmented_control(
-    "Timeframe", TIMEFRAMES, default="1h", key="tf_selector",
-    width="stretch", label_visibility="collapsed",
-)
-
-section_headline("Entry Risk Level", "SL / TP & confidence")
-st.segmented_control(
-    "Entry Risk Level", ["Low", "Mid", "High"], default="Mid", key="risk_selector",
-    format_func=lambda x: f"{'🟢' if x == 'Low' else ('🟡' if x == 'Mid' else '🔴')} {x}",
-    width="stretch", label_visibility="collapsed",
-)
-
-# --- Tabs (Price Map removed, Summary added) ---
-tab1, tab2, tab3, tab4 = st.tabs(["📋 SUMMARY", "📊 CHART", "📈 PERF", "🕒 ORDERS"])
+# --- Tabs ---
+tab1, tab2, tab3, tab4 = st.tabs(["🔮 TREND FORECAST", "📊 CHART", "📈 PERF", "🕒 ORDERS"])
 
 with tab1:
     sig = compute_current_signal_state()
-    section_headline("Overall Current Signal Summary", f"{asset_cfg['label']} · {timeframe.upper()} · {risk_profile.upper()}")
+    section_headline("Current & Potential Next Trend", f"{asset_cfg['label']} · {timeframe.upper()} · {account_mode}")
 
     st.markdown(
         f"""
-        <div class="sum-grid">
-            <div class="sum-card" style="border-color:{sig['color']}88;">
-                <div class="sum-k">Current Signal</div>
-                <div class="sum-v" style="color:{sig['color']}; font-size:1.15rem;">{sig['signal']} ({sig['confidence']:.1f}%)</div>
-                <div class="level-sub">Started: {sig['start_myt_str']}</div>
+        <div class="trend-grid">
+            <div class="trend-card" style="border-color:{trend_color}88;">
+                <div class="trend-k">Current Trend</div>
+                <div class="trend-v" style="color:{trend_color};">{trend_label}</div>
+                <div class="trend-note">{trend_note}</div>
+                <div style="margin-top:8px; font-family:'JetBrains Mono',monospace; font-size:0.64rem; color:var(--text-dim);">
+                    Signal: <strong style="color:{sig['color']};">{sig['signal']} ({sig['confidence']:.1f}%)</strong> · CV {cv_acc:.1f}%
+                </div>
             </div>
-            <div class="sum-card" style="border-color:{trend_color}88;">
-                <div class="sum-k">Market Trend</div>
-                <div class="sum-v" style="color:{trend_color};">{trend_label}</div>
-                <div class="level-sub">{asset_cfg['label']} · {timeframe.upper()}</div>
-            </div>
-            <div class="sum-card">
-                <div class="sum-k">Best Strategy</div>
-                <div class="sum-v" style="color:{accent_blue};">{strategy_name}</div>
-                <div class="level-sub">Hit proxy: {strat_win_proxy:.0f}%</div>
-            </div>
-            <div class="sum-card">
-                <div class="sum-k">Session Status (MYT)</div>
-                <div class="sum-v" style="color:{sess_color};">{sess_status}</div>
-                <div class="level-sub">{sess_countdown}</div>
-            </div>
-            <div class="sum-card">
-                <div class="sum-k">Volatility & Model</div>
-                <div class="sum-v">ATR ${cur_atr:,.2f}</div>
-                <div class="level-sub">CV Accuracy: {cv_acc:.1f}% · News Bias: {news_bias:+.2f}</div>
-            </div>
-            <div class="sum-card">
-                <div class="sum-k">Risk Setup</div>
-                <div class="sum-v">{risk_profile} · R:R 1:{risk_reward}</div>
-                <div class="level-sub">Risk {risk_pct}% · ATR {atr_sl_mult}x · Gate ≥{conf_threshold}%</div>
+            <div class="trend-card" style="border-color:{next_trend['color']}88;">
+                <div class="trend-k">Forecast Next Trend</div>
+                <div class="trend-v" style="color:{next_trend['color']};">{next_trend['label']}</div>
+                <div class="prob-track"><div style="width:{next_trend['prob']:.0f}%; height:100%; background:{next_trend['color']};"></div></div>
+                <div style="font-family:'JetBrains Mono',monospace; font-size:0.64rem; color:{next_trend['color']}; font-weight:700;">
+                    Probability: {next_trend['prob']:.0f}%
+                </div>
+                <div class="trend-note" style="margin-top:4px;">{next_trend['trigger']}</div>
             </div>
         </div>
         """,
         unsafe_allow_html=True,
     )
 
-    if sig["sl"] is not None:
-        st.dataframe(
-            pd.DataFrame([
-                {"Level": "Entry", "USD": f"${cur_price:,.2f}", "MYR": f"RM {cur_price * usd_myr:,.2f}", "Distance": "0.0 pips"},
-                {"Level": "Stop Loss", "USD": f"${sig['sl']:,.2f}", "MYR": f"RM {sig['sl'] * usd_myr:,.2f}", "Distance": f"{abs(sig['sl'] - cur_price) / pip_size:.1f} pips"},
-                {"Level": "TP1", "USD": f"${sig['tp1']:,.2f}", "MYR": f"RM {sig['tp1'] * usd_myr:,.2f}", "Distance": f"{abs(sig['tp1'] - cur_price) / pip_size:.1f} pips"},
-                {"Level": f"TP2 ({risk_reward}R)", "USD": f"${sig['tp2']:,.2f}", "MYR": f"RM {sig['tp2'] * usd_myr:,.2f}", "Distance": f"{abs(sig['tp2'] - cur_price) / pip_size:.1f} pips"},
-            ]),
-            use_container_width=True, hide_index=True,
-        )
-    else:
-        st.info(f"**WAIT** — Model confluence ({sig['confidence']:.1f}%) is below the **{conf_threshold}%** threshold for **{risk_profile}** risk.")
+    section_headline(f"Best Strategy for {account_mode} / {risk_profile}", "All 5 strategies scored live")
+    st.info(f"**{strategy_name}** ({strat_win_proxy:.0f}% multi-market hit): {strategy_note}")
+    st.dataframe(
+        pd.DataFrame([{"Strategy": s, "Mode Score": f"{sc:+.3f}", "Hit Proxy": f"{wp:.0f}%"} for s, sc, wp in ranked_strategies]),
+        use_container_width=True, hide_index=True,
+    )
 
     if st.button("↻ REFRESH"):
         fetch_candles.clear()
         fetch_fx.clear()
         relearn_confluence_model.clear()
-        learn_best_strategy_all_markets.clear()
+        learn_best_strategy_for_mode.clear()
         build_all_tf_risk_orders.clear()
         st.rerun()
 
@@ -909,11 +962,6 @@ with tab2:
         </div>
         """,
         unsafe_allow_html=True,
-    )
-    st.info(f"**Learned Best Entry Strategy — {strategy_name}** ({strat_win_proxy:.0f}% multi-market hit): {strategy_note}")
-    st.dataframe(
-        pd.DataFrame([{"Strategy": s, "Multi-Market Score": f"{sc:+.3f}", "Hit Proxy": f"{wp:.0f}%"} for s, sc, wp in ranked_strategies]),
-        use_container_width=True, hide_index=True,
     )
 
 with tab3:
