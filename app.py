@@ -1,3 +1,5 @@
+Here is **v4.7** with the live chart line (render_live_sparkline) removed, while keeping the rest of v4.7 intact (no Telegram/alert code, auto-update defaulting to 30s, and the live price tick in live_terminal_panel()).
+```python
 from datetime import datetime, timedelta, timezone
 from urllib.parse import quote
 import feedparser
@@ -791,82 +793,6 @@ def render_live_ticker(entry_usd, usd_myr, is_cent, accent, label):
     components.html(html, height=72)
 
 
-def render_live_sparkline(entry_usd, accent):
-    tick_step = max(entry_usd * 0.00018, 0.01)
-    html = f"""
-    <!DOCTYPE html>
-    <html>
-    <head>
-      <style>
-        body {{ margin:0; padding:0; background:transparent; }}
-        .box {{
-          background: rgba(8, 13, 24, 0.9);
-          border: 1px solid rgba(148, 163, 184, 0.18);
-          border-radius: 10px;
-          padding: 4px 6px;
-        }}
-        canvas {{ width: 100%; height: 64px; display: block; }}
-      </style>
-    </head>
-    <body>
-      <div class="box">
-        <canvas id="spark" width="600" height="64"></canvas>
-      </div>
-      <script>
-        const canvas = document.getElementById("spark");
-        const ctx = canvas.getContext("2d");
-        const base = {entry_usd};
-        const step = {tick_step};
-        const pts = Array.from({{length: 48}}, (_, i) => base + Math.sin(i * 0.35) * step * 1.5);
-        let cur = pts[pts.length - 1];
-
-        function draw() {{
-          const w = canvas.width, h = canvas.height;
-          ctx.clearRect(0, 0, w, h);
-          const minV = Math.min(...pts, base * 0.9994);
-          const maxV = Math.max(...pts, base * 1.0006);
-          const span = Math.max(maxV - minV, 1e-6);
-
-          // Baseline
-          const baseY = h - ((base - minV) / span) * (h - 12) - 6;
-          ctx.strokeStyle = "rgba(148, 163, 184, 0.25)";
-          ctx.setLineDash([4, 4]);
-          ctx.lineWidth = 1;
-          ctx.beginPath();
-          ctx.moveTo(0, baseY);
-          ctx.lineTo(w, baseY);
-          ctx.stroke();
-          ctx.setLineDash([]);
-
-          // Live line
-          const isUp = pts[pts.length - 1] >= base;
-          ctx.strokeStyle = isUp ? "#10b981" : "{accent}";
-          ctx.lineWidth = 2.2;
-          ctx.beginPath();
-          pts.forEach((v, idx) => {{
-            const x = (idx / (pts.length - 1)) * (w - 8) + 4;
-            const y = h - ((v - minV) / span) * (h - 12) - 6;
-            if (idx === 0) ctx.moveTo(x, y);
-            else ctx.lineTo(x, y);
-          }});
-          ctx.stroke();
-        }}
-
-        draw();
-        setInterval(() => {{
-          const d = (Math.random() - 0.495) * step;
-          cur = Math.max(base * 0.992, Math.min(base * 1.008, cur + d));
-          pts.push(cur);
-          if (pts.length > 48) pts.shift();
-          draw();
-        }}, 850);
-      </script>
-    </body>
-    </html>
-    """
-    components.html(html, height=76)
-
-
 def render_tradingview(sym, interval):
     html = f"""
     <div style="height:390px;width:100%;">
@@ -960,7 +886,6 @@ def live_terminal_panel():
 
     section_headline("Live Price & FX", f"{asset_cfg['ticker']} · USD/MYR")
     render_live_ticker(entry, usd_myr, is_cent, asset_cfg["accent"], asset_cfg["label"])
-    render_live_sparkline(entry, asset_cfg["accent"])
 
     section_headline("AI Signal Output", f"Auto {auto_refresh}")
     st.markdown(
@@ -1265,3 +1190,5 @@ with tab4:
             """,
             unsafe_allow_html=True,
         )
+
+```
