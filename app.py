@@ -10,13 +10,13 @@ import requests
 import streamlit as st
 import streamlit.components.v1 as components
 
-APP_VERSION = "v2.2"
+APP_VERSION = "v2.3"
 MYT = timezone(timedelta(hours=8))
 FALLBACK_FX = 4.1834
 FIXED_RELEARN_WINDOW = 120
 
 st.set_page_config(
-    page_title="J.A.T Ai Signal [Beta] · v2.2",
+    page_title="J.A.T Ai Signal [Beta] · v2.3",
     page_icon="⚡",
     layout="centered",
     initial_sidebar_state="collapsed",
@@ -207,69 +207,6 @@ def render_signal_timer_js(start_epoch_ms: int, label_color: str, is_light: bool
     components.html(html, height=34)
 
 
-def render_wl_infographic(tp_n: int, tp1_n: int, open_n: int, sl_n: int, total_r: float, is_light: bool):
-    """Infographic summary of wins/losses across all previous signals (historical + auto-collected)."""
-    total = max(1, tp_n + tp1_n + open_n + sl_n)
-    tp_pct = tp_n / total * 100.0
-    tp1_pct = tp1_n / total * 100.0
-    open_pct = open_n / total * 100.0
-    sl_pct = sl_n / total * 100.0
-
-    closed = tp_n + sl_n
-    win_rate = (tp_n / closed * 100.0) if closed else 0.0
-    card_bg = "rgba(255,255,255,0.96)" if is_light else "rgba(9,15,28,0.92)"
-    border_c = "rgba(15,23,42,0.12)" if is_light else "rgba(148,163,184,0.20)"
-    fg = "#0f172a" if is_light else "#f1f5f9"
-    dim = "#64748b" if is_light else "#94a3b8"
-
-    st.markdown(
-        f"""
-        <div style="background:{card_bg}; border:1px solid {border_c}; border-radius:14px; padding:13px 14px; margin:5px 0 10px 0;">
-            <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:8px;">
-                <div>
-                    <div style="font-family:'Orbitron',sans-serif; font-size:0.66rem; font-weight:800; color:{dim}; letter-spacing:0.08em;">
-                        PREVIOUS SIGNALS WIN / LOSS INFOGRAPHIC
-                    </div>
-                    <div style="font-family:'JetBrains Mono',monospace; font-size:1.05rem; font-weight:800; color:{fg};">
-                        {win_rate:.1f}% Win Rate <span style="font-size:0.72rem; color:{'#059669' if total_r >= 0 else '#e11d48'};">({total_r:+.2f}R net)</span>
-                    </div>
-                </div>
-                <div style="text-align:right; font-family:'JetBrains Mono',monospace; font-size:0.66rem; color:{dim};">
-                    Total Signals: <strong style="color:{fg};">{tp_n + tp1_n + open_n + sl_n}</strong>
-                </div>
-            </div>
-
-            <svg viewBox="0 0 600 22" width="100%" height="22" style="border-radius:999px; overflow:hidden; background:rgba(148,163,184,0.18);">
-                <rect x="0" y="0" width="{tp_pct * 6:.1f}" height="22" fill="#059669" />
-                <rect x="{tp_pct * 6:.1f}" y="0" width="{tp1_pct * 6:.1f}" height="22" fill="#10b981" />
-                <rect x="{(tp_pct + tp1_pct) * 6:.1f}" y="0" width="{open_pct * 6:.1f}" height="22" fill="#38bdf8" />
-                <rect x="{(tp_pct + tp1_pct + open_pct) * 6:.1f}" y="0" width="{sl_pct * 6:.1f}" height="22" fill="#e11d48" />
-            </svg>
-
-            <div style="display:grid; grid-template-columns:repeat(4,1fr); gap:6px; margin-top:9px; font-family:'JetBrains Mono',monospace; font-size:0.64rem; text-align:center;">
-                <div style="background:rgba(5,150,105,0.12); border:1px solid rgba(5,150,105,0.35); border-radius:8px; padding:5px;">
-                    <div style="color:#059669; font-weight:800;">TP HIT</div>
-                    <div style="color:{fg}; font-size:0.86rem; font-weight:700;">{tp_n} <span style="font-size:0.6rem; color:{dim};">({tp_pct:.0f}%)</span></div>
-                </div>
-                <div style="background:rgba(16,185,129,0.12); border:1px solid rgba(16,185,129,0.35); border-radius:8px; padding:5px;">
-                    <div style="color:#10b981; font-weight:800;">TP1 HIT</div>
-                    <div style="color:{fg}; font-size:0.86rem; font-weight:700;">{tp1_n} <span style="font-size:0.6rem; color:{dim};">({tp1_pct:.0f}%)</span></div>
-                </div>
-                <div style="background:rgba(56,189,248,0.12); border:1px solid rgba(56,189,248,0.35); border-radius:8px; padding:5px;">
-                    <div style="color:#0284c7; font-weight:800;">OPEN</div>
-                    <div style="color:{fg}; font-size:0.86rem; font-weight:700;">{open_n} <span style="font-size:0.6rem; color:{dim};">({open_pct:.0f}%)</span></div>
-                </div>
-                <div style="background:rgba(225,29,72,0.12); border:1px solid rgba(225,29,72,0.35); border-radius:8px; padding:5px;">
-                    <div style="color:#e11d48; font-weight:800;">SL HIT</div>
-                    <div style="color:{fg}; font-size:0.86rem; font-weight:700;">{sl_n} <span style="font-size:0.6rem; color:{dim};">({sl_pct:.0f}%)</span></div>
-                </div>
-            </div>
-        </div>
-        """,
-        unsafe_allow_html=True,
-    )
-
-
 # --- Sidebar Controls ---
 st.sidebar.header("Appearance & Signals")
 theme_mode = st.sidebar.selectbox("UI Theme", ["Auto", "Dark", "Light"], index=0)
@@ -334,7 +271,7 @@ st.markdown(
             background: var(--bg-app); color: var(--text-main); font-family: 'Inter', sans-serif;
         }}
         {mode_theme_block}
-        .block-container {{ max-width: 740px; padding-top: 0.6rem; padding-left: 0.7rem; padding-right: 0.7rem; padding-bottom: 1.8rem; }}
+        .block-container {{ max-width: 740px; padding-top: 0.6rem; padding-left: 0.7rem; padding-right: 0.7rem; padding-bottom: 4.5rem; }}
         .page-header-wrap {{ display: flex; justify-content: space-between; align-items: center; border-bottom: 1px solid var(--border-subtle); padding-bottom: 7px; margin-bottom: 6px; }}
         .brand-row {{ display: flex; align-items: center; gap: 10px; }}
         .brand-logo {{ width: 32px; height: 32px; border-radius: 9px; box-shadow: 0 0 14px var(--border-accent); }}
@@ -366,10 +303,33 @@ st.markdown(
         .badge-open {{ color: {accent_blue}; background: rgba(2, 132, 199, 0.14); border: 1px solid rgba(2, 132, 199, 0.4); }}
         .badge-tp {{ color: #059669; background: rgba(16, 185, 129, 0.14); border: 1px solid rgba(16, 185, 129, 0.4); }}
         .badge-sl {{ color: #e11d48; background: rgba(244, 63, 94, 0.14); border: 1px solid rgba(244, 63, 94, 0.4); }}
-        div[data-testid="stTabs"] [role="tablist"] {{ display: flex; gap: 6px; width: 100%; border-bottom: 1px solid var(--border-subtle); }}
-        div[data-testid="stTabs"] [role="tab"] {{ flex: 1 1 0; justify-content: center; font-family: 'JetBrains Mono', monospace; font-size: 0.72rem; font-weight: 700; padding: 8px 6px; border-radius: 10px 10px 0 0; }}
         .stButton > button {{ width: 100%; min-height: 36px; font-family: 'JetBrains Mono', monospace; font-size: 0.72rem; font-weight: 700; color: var(--text-main); background: var(--btn-bg); border: 1px solid var(--border-subtle); border-radius: 10px; }}
         .stButton > button:hover {{ border-color: {accent_blue}; color: {accent_blue}; }}
+        /* Floating sticky Refresh button */
+        .st-key-floating_refresh_btn {{
+            position: fixed;
+            bottom: 18px;
+            right: 18px;
+            z-index: 9999;
+            width: auto !important;
+        }}
+        .st-key-floating_refresh_btn button {{
+            width: auto !important;
+            padding: 8px 16px !important;
+            border-radius: 999px !important;
+            background: #0284c7 !important;
+            color: #ffffff !important;
+            border: 1px solid rgba(255,255,255,0.28) !important;
+            box-shadow: 0 8px 22px rgba(2, 132, 199, 0.45) !important;
+            font-family: 'JetBrains Mono', monospace !important;
+            font-size: 0.74rem !important;
+            font-weight: 800 !important;
+        }}
+        .st-key-floating_refresh_btn button:hover {{
+            background: #0369a1 !important;
+            color: #ffffff !important;
+            border-color: #fbbf24 !important;
+        }}
         div[data-testid="stButtonGroup"] button[aria-checked="true"],
         div[data-testid="stButtonGroup"] button[aria-pressed="true"],
         div[data-testid="stSegmentedControl"] button[aria-checked="true"],
@@ -752,14 +712,14 @@ asset_key = st.segmented_control(
     width="stretch", label_visibility="collapsed",
 ) or "GOLD"
 
-# --- 3) Timeframe & Entry Risk Level directly below Market ---
+# --- 3) Timeframe (default: 1m) & Entry Risk Level directly below Market ---
 c_tf, c_rk = st.columns([1.25, 1])
 with c_tf:
     section_headline("Timeframe")
     timeframe = st.segmented_control(
-        "Timeframe", TIMEFRAMES, default="1h", key="tf_selector",
+        "Timeframe", TIMEFRAMES, default="1m", key="tf_selector",
         width="stretch", label_visibility="collapsed",
-    ) or "1h"
+    ) or "1m"
 with c_rk:
     section_headline("Risk")
     risk_profile = st.segmented_control(
@@ -850,7 +810,6 @@ def compute_current_signal_state():
 
 
 def record_reload_snapshot(sig_state: dict):
-    """Collects signal & market snapshot on every auto-reload / render cycle."""
     ts_now = sig_state["now_myt"].strftime("%d %b %H:%M:%S")
     log = st.session_state["signal_history_log"]
     last_entry = log[-1] if log else None
@@ -923,10 +882,17 @@ def top_live_signal_block():
 
 top_live_signal_block()
 
-# --- Tabs (Trend Forecast removed) ---
-tab1, tab2, tab3 = st.tabs(["📊 CHART", "📈 PERF", "🕒 ORDERS"])
+# --- Dropdown Menu (replaces tabs) ---
+section_headline("View")
+active_view = st.selectbox(
+    "View",
+    ["📊 CHART", "📈 PERF", "🕒 ORDERS"],
+    index=0,
+    key="view_selector",
+    label_visibility="collapsed",
+)
 
-with tab1:
+if active_view == "📊 CHART":
     section_headline("TradingView Live Chart", f"{asset_cfg['tv_symbol']} · {timeframe.upper()}")
     render_tradingview(asset_cfg["tv_symbol"], tv_interval, tv_theme)
 
@@ -981,15 +947,13 @@ with tab1:
         unsafe_allow_html=True,
     )
 
-with tab2:
-    section_headline("Performance Analytics", "All Previous Signals · Win/Loss Infographic")
+elif active_view == "📈 PERF":
+    section_headline("Performance Analytics", "Previous Signal Win / Loss Summary")
     tp_hits = int((all_orders_df["Status"] == "TP HIT").sum())
     tp1_hits = int((all_orders_df["Status"] == "TP1 HIT").sum())
     open_hits = int((all_orders_df["Status"] == "OPEN").sum())
     sl_hits = int((all_orders_df["Status"] == "SL HIT").sum())
     total_r_all = float(all_orders_df["R_PnL"].sum()) if len(all_orders_df) else 0.0
-
-    render_wl_infographic(tp_hits, tp1_hits, open_hits, sl_hits, total_r_all, is_light_ui)
 
     closed_all = all_orders_df[all_orders_df["Status"].isin(["TP HIT", "SL HIT"])]
     overall_win_pct = (tp_hits / len(closed_all) * 100.0) if len(closed_all) else 0.0
@@ -999,11 +963,18 @@ with tab2:
     profit_factor = (gross_profit / gross_loss) if gross_loss > 0 else float("inf")
     avg_r = float(all_orders_df["R_PnL"].mean()) if len(all_orders_df) else 0.0
 
-    k1, k2, k3, k4 = st.columns(4)
-    k1.metric("Win %", f"{overall_win_pct:.1f}%", f"{tp_hits} TP")
-    k2.metric("Loss %", f"{overall_loss_pct:.1f}%", f"{sl_hits} SL")
-    k3.metric("Avg R", f"{avg_r:+.2f}R")
-    k4.metric("Profit Factor", f"{profit_factor:.2f}" if math.isfinite(profit_factor) else "∞")
+    # Simple Win / Loss Data Table (replaces infographic)
+    wl_summary_df = pd.DataFrame([
+        {"Metric": "Total Signals", "Value": str(len(all_orders_df))},
+        {"Metric": "TP Hit (Win)", "Value": f"{tp_hits} ({overall_win_pct:.1f}%)"},
+        {"Metric": "TP1 Hit (Partial)", "Value": str(tp1_hits)},
+        {"Metric": "Open", "Value": str(open_hits)},
+        {"Metric": "SL Hit (Loss)", "Value": f"{sl_hits} ({overall_loss_pct:.1f}%)"},
+        {"Metric": "Net R", "Value": f"{total_r_all:+.2f}R"},
+        {"Metric": "Avg R", "Value": f"{avg_r:+.2f}R"},
+        {"Metric": "Profit Factor", "Value": f"{profit_factor:.2f}" if math.isfinite(profit_factor) else "∞"},
+    ])
+    st.dataframe(wl_summary_df, use_container_width=True, hide_index=True)
 
     section_headline("Cumulative R Curve", "Active TF & Risk equity trajectory")
     eq_df = orders_df.iloc[::-1].copy()
@@ -1026,7 +997,7 @@ with tab2:
         hist_view = pd.DataFrame(st.session_state["signal_history_log"]).drop(columns=["snap_key"]).iloc[::-1].head(15)
         st.dataframe(hist_view, use_container_width=True, hide_index=True)
 
-with tab3:
+else:
     section_headline("Order History", f"{timeframe} · {risk_profile} · TP1/TP2 timestamps")
     for _, o in orders_df.head(18).iterrows():
         b_cls = "badge-open" if o["Status"] in ("OPEN", "TP1 HIT") else ("badge-tp" if "TP HIT" in o["Status"] else "badge-sl")
@@ -1051,3 +1022,12 @@ with tab3:
             """,
             unsafe_allow_html=True,
         )
+
+# --- Floating Sticky Refresh Button ---
+if st.button("↻ REFRESH", key="floating_refresh_btn"):
+    fetch_candles.clear()
+    fetch_fx.clear()
+    relearn_confluence_model.clear()
+    learn_best_strategy_for_mode.clear()
+    build_all_tf_risk_orders.clear()
+    st.rerun()
