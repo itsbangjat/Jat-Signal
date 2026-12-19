@@ -168,7 +168,7 @@ st.markdown(
         .sec-title {{ font-family: 'Orbitron', sans-serif; font-size: 0.62rem; font-weight: 700; letter-spacing: 0.1em; color: var(--text-muted); text-transform: uppercase; }}
         .sec-sub {{ font-family: 'JetBrains Mono', monospace; font-size: 0.58rem; color: var(--text-dim); }}
         .session-bar {{ display: flex; justify-content: space-between; align-items: center; gap: 8px; background: var(--box-bg); border: 1px solid var(--border-accent); border-radius: 10px; padding: 7px 11px; margin: 3px 0 7px 0; font-family: 'JetBrains Mono', monospace; font-size: 0.67rem; color: var(--text-muted); }}
-        .pro-card {{ background: var(--card-bg); border-radius: 14px; padding: 13px 14px; margin: 4px 0 7px 0; border: 1px solid var(--border-subtle); text-align: center; box-shadow: 0 8px 24px rgba(0, 0, 0, 0.14); }}
+        .pro-card {{ background: var(--card-bg); border-radius: 14px; padding: 14px; margin: 4px 0 7px 0; border: 1px solid var(--border-subtle); text-align: center; box-shadow: 0 8px 24px rgba(0, 0, 0, 0.14); }}
         .level-grid {{ display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin: 4px 0 7px 0; }}
         .level-box {{ background: var(--box-bg); border: 1px solid var(--border-subtle); border-radius: 11px; padding: 8px; text-align: center; }}
         .level-label {{ font-size: 0.62rem; color: var(--text-dim); letter-spacing: 0.08em; font-weight: 700; }}
@@ -335,6 +335,7 @@ def compute_indicators(df: pd.DataFrame) -> pd.DataFrame:
     bb_mid = d["Close"].rolling(20).mean().bfill()
     bb_std = d["Close"].rolling(20).std().bfill().replace(0, np.nan)
     d["BB_PctB"] = ((d["Close"] - (bb_mid - 2 * bb_std)) / (4 * bb_std)).clip(0.0, 1.0).fillna(0.5)
+    d["BB_Width"] = ((4 * bb_std) / bb_mid.replace(0, np.nan)).fillna(0.0)
 
     tr = pd.concat([d["High"] - d["Low"], (d["High"] - d["Close"].shift()).abs(), (d["Low"] - d["Close"].shift()).abs()], axis=1).max(axis=1)
     d["ATR"] = tr.rolling(14).mean().bfill()
@@ -347,6 +348,22 @@ def compute_indicators(df: pd.DataFrame) -> pd.DataFrame:
     bear_eng = ((d["Close"] < d["Open"]) & (d["Close"].shift(1) > d["Open"].shift(1)) & (d["Close"] <= d["Open"].shift(1)) & (d["Open"] >= d["Close"].shift(1))).astype(float)
     d["Pattern_Score"] = (bull_pin + bull_eng - bear_pin - bear_eng).fillna(0.0)
     return d
+
+
+def recommend_strategy(df: pd.DataFrame) -> tuple[str, str]:
+    last = df.iloc[-1]
+    ema_aligned = (last["EMA_9"] > last["EMA_21"] > last["EMA_50"]) or (last["EMA_9"] < last["EMA_21"] < last["EMA_50"])
+    rsi = float(last["RSI"])
+    bb_w = float(last["BB_Width"])
+    bb_med = float(df["BB_Width"].tail(40).median() or 0.0)
+
+    if bb_med > 0 and bb_w < bb_med * 0.65:
+        return "BB Squeeze Breakout", "Volatility compressed; wait for candle close outside range."
+    if ema_aligned and 35 <= rsi <= 72:
+        return "EMA Stack + Pullback", "Trend aligned; enter on EMA9/21 retest with ATR stop."
+    if rsi < 30 or rsi > 75:
+        return "RSI Mean Reversion", "Momentum stretched; confirm with pin/engulfing candle."
+    return "Structure + MACD Confluence", "Mixed regime; favor high-confluence S/R reactions."
 
 
 @st.cache_data(ttl=120, show_spinner=False)
@@ -392,25 +409,7 @@ def relearn_confluence_model(key: str, tf: str, n_bars: int, train_len: int, clo
     except Exception:
         pass
 
-    active_strats = []
-    if ema_stack[-1] > 0:
-        active_strats.append("EMA Stack↑")
-    elif ema_stack[-1] < 0:
-        active_strats.append("EMA Stack↓")
-    if 50 < win["RSI"].iloc[-1] < 72:
-        active_strats.append("RSI Mom↑")
-    elif 28 < win["RSI"].iloc[-1] < 50:
-        active_strats.append("RSI Mom↓")
-    if win["BB_PctB"].iloc[-1] < 0.2:
-        active_strats.append("BB Lower")
-    elif win["BB_PctB"].iloc[-1] > 0.8:
-        active_strats.append("BB Upper")
-    if win["Pattern_Score"].iloc[-1] > 0:
-        active_strats.append("Bull Pattern")
-    elif win["Pattern_Score"].iloc[-1] < 0:
-        active_strats.append("Bear Pattern")
-
-    return ml_up, cv_acc, active_strats or ["Neutral Confluence"]
+    return ml_up, cv_acc
 
 
 def evaluate_setup_lock(lock_key: str, raw_signal: str, cur_price: float, sl_d: float, tp_d: float):
@@ -436,7 +435,7 @@ def evaluate_setup_lock(lock_key: str, raw_signal: str, cur_price: float, sl_d: 
     if lock.get("status") == "CLOSED_SL_OVERRUN":
         return (
             "WAIT (NEW ENTRY)", None, None, None,
-            f"Previous {lock['side']} setup closed after SL overrun of {lock['overrun_pct']:.1f}% (> {SL_OVERRUN_CLOSE_PCT:.0f}%). Waiting for a new entry setup.",
+            f"Closed after SL overrun {lock['overrun_pct']:.1f}% (>10%). Waiting for new entry.",
         )
 
     side = lock["side"]
@@ -450,16 +449,17 @@ def evaluate_setup_lock(lock_key: str, raw_signal: str, cur_price: float, sl_d: 
         st.session_state.setup_locks[lock_key] = lock
         return (
             "WAIT (NEW ENTRY)", None, None, None,
-            f"{side} setup hit SL overrun of {overrun_pct:.1f}% (> {SL_OVERRUN_CLOSE_PCT:.0f}%) — setup closed, waiting for new entry.",
+            f"SL overrun {overrun_pct:.1f}% (>10%) — setup closed, waiting for new entry.",
         )
 
     return side, lock["sl"], lock["tp1"], lock["tp2"], ""
 
 
-def build_orders_with_tracking(df: pd.DataFrame, asset_key: str, tf: str, risk_key: str):
+def build_orders_for_tf_risk(df: pd.DataFrame, asset_key: str, tf: str, risk_key: str):
     cfg = ASSETS[asset_key]
     pip = cfg["pip_size"]
     r_cfg = RISK_PRESETS[risk_key]
+    tf_sec = TF_CFG[tf][3]
     now_myt = datetime.now(MYT)
     last_close = float(df["Close"].iloc[-1])
 
@@ -480,53 +480,56 @@ def build_orders_with_tracking(df: pd.DataFrame, asset_key: str, tf: str, risk_k
             sl, tp1, tp2 = entry + sl_d, entry - tp1_d, entry - tp2_d
             overrun_sl = sl + sl_d * (SL_OVERRUN_CLOSE_PCT / 100.0)
 
-        entry_ts = now_myt - timedelta(seconds=bar_secs * (len(df) - 1 - idx))
+        entry_ts = now_myt - timedelta(seconds=tf_sec * (len(df) - 1 - idx))
         tp1_hit_ts = None
         tp2_hit_ts = None
+        hit_ts = entry_ts.strftime("%d %b %H:%M")
         status = "OPEN"
         exit_p = last_close
         r_pnl = None
 
         for j in range(idx + 1, len(df)):
             hi, lo = float(df["High"].iloc[j]), float(df["Low"].iloc[j])
-            bar_ts = now_myt - timedelta(seconds=bar_secs * (len(df) - 1 - j))
+            bar_ts = now_myt - timedelta(seconds=tf_sec * (len(df) - 1 - j))
             ts_str = bar_ts.strftime("%d %b %H:%M")
 
             if side == "BUY":
                 if lo <= overrun_sl:
-                    status, r_pnl, exit_p = "CLOSED (SL >10%)", -1.1, sl
+                    status, r_pnl, exit_p, hit_ts = "SL HIT (>10%)", -1.1, sl, ts_str
                     break
                 if lo <= sl:
-                    status, r_pnl, exit_p = "CLOSED (SL)", -1.0, sl
+                    status, r_pnl, exit_p, hit_ts = "SL HIT", -1.0, sl, ts_str
                     break
                 if tp1_hit_ts is None and hi >= tp1:
                     tp1_hit_ts = ts_str
                 if hi >= tp2:
                     tp2_hit_ts = ts_str
-                    status, r_pnl, exit_p = "CLOSED (TP2)", r_cfg["rr"], tp2
+                    status, r_pnl, exit_p, hit_ts = "TP HIT", r_cfg["rr"], tp2, ts_str
                     break
             else:
                 if hi >= overrun_sl:
-                    status, r_pnl, exit_p = "CLOSED (SL >10%)", -1.1, sl
+                    status, r_pnl, exit_p, hit_ts = "SL HIT (>10%)", -1.1, sl, ts_str
                     break
                 if hi >= sl:
-                    status, r_pnl, exit_p = "CLOSED (SL)", -1.0, sl
+                    status, r_pnl, exit_p, hit_ts = "SL HIT", -1.0, sl, ts_str
                     break
                 if tp1_hit_ts is None and lo <= tp1:
                     tp1_hit_ts = ts_str
                 if lo <= tp2:
                     tp2_hit_ts = ts_str
-                    status, r_pnl, exit_p = "CLOSED (TP2)", r_cfg["rr"], tp2
+                    status, r_pnl, exit_p, hit_ts = "TP HIT", r_cfg["rr"], tp2, ts_str
                     break
 
         if status == "OPEN" and tp1_hit_ts is not None:
-            status = "PARTIAL (TP1 HIT)"
+            status = "TP1 HIT"
+            hit_ts = tp1_hit_ts
 
         move = (exit_p - entry) if side == "BUY" else (entry - exit_p)
         if r_pnl is None:
             r_pnl = (0.5 * r_cfg["rr"] + 0.5 * (move / sl_d)) if tp1_hit_ts else (move / sl_d)
 
         orders.append({
+            "Timestamp": hit_ts,
             "Date": entry_ts.strftime("%Y-%m-%d"),
             "Time (MYT)": entry_ts.strftime("%I:%M %p"),
             "Asset": cfg["label"], "TF": tf, "Risk": risk_key, "Side": side,
@@ -535,6 +538,16 @@ def build_orders_with_tracking(df: pd.DataFrame, asset_key: str, tf: str, risk_k
             "Status": status, "R_PnL": round(float(r_pnl), 2), "Pips": round(move / pip, 1),
         })
     return orders[::-1]
+
+
+@st.cache_data(ttl=90, show_spinner=False)
+def build_all_tf_risk_orders(asset_key: str, close_sig: tuple):
+    rows = []
+    for tf_k in TIMEFRAMES:
+        d_tf = compute_indicators(fetch_candles(asset_key, tf_k))
+        for r_k in RISK_PRESETS:
+            rows.extend(build_orders_for_tf_risk(d_tf, asset_key, tf_k, r_k))
+    return pd.DataFrame(rows)
 
 
 def render_live_ticker(entry_usd, usd_myr, is_cent, accent, label, tf_str, light_mode: bool):
@@ -628,11 +641,11 @@ is_cent = account_mode == "USD Cent (USC ¢)"
 raw_df = fetch_candles(asset_key, timeframe)
 df = compute_indicators(raw_df)
 close_tail = tuple(np.round(df["Close"].tail(12).values, 2))
-ml_up_prob, cv_acc, active_strats = relearn_confluence_model(asset_key, timeframe, len(df), relearn_window, close_tail)
+ml_up_prob, cv_acc = relearn_confluence_model(asset_key, timeframe, len(df), relearn_window, close_tail)
+strategy_name, strategy_note = recommend_strategy(df)
 
-orders_list = build_orders_with_tracking(df, asset_key, timeframe, risk_profile)
-orders_df = pd.DataFrame(orders_list)
-news_mood = "BULLISH" if news_bias >= 0.05 else ("BEARISH" if news_bias <= -0.05 else "NEUTRAL")
+all_orders_df = build_all_tf_risk_orders(asset_key, (close_tail[-1], len(df), news_bias))
+orders_df = all_orders_df[(all_orders_df["TF"] == timeframe) & (all_orders_df["Risk"] == risk_profile)].copy()
 
 lock_key = f"{asset_key}_{timeframe}_{risk_profile}"
 latest_row = df.iloc[-1]
@@ -665,20 +678,18 @@ def live_terminal_panel():
     section_headline("Live Price & FX", f"{asset_cfg['ticker']} · Bar Countdown")
     render_live_ticker(cur_price, usd_myr, is_cent, asset_cfg["accent"], asset_cfg["label"], timeframe, is_light_ui)
 
-    section_headline("AI Signal Output", f"CV {cv_acc:.1f}% · Re-Learn {relearn_window}b")
+    # Simplified AI Signal Output
+    section_headline("AI Signal Output", f"{asset_cfg['label']} · {timeframe.upper()} · {risk_profile.upper()}")
     st.markdown(
         f"""
         <div class="pro-card" style="border-color:{border_c};">
-            <div style="font-size:0.65rem; color:{accent_amber}; letter-spacing:0.1em; font-weight:700;">
-                {asset_cfg['icon']} {asset_cfg['label'].upper()} · {timeframe.upper()} · {risk_profile.upper()}
-            </div>
-            <div style="font-family:'Orbitron',sans-serif; font-size:1.75rem; font-weight:900; color:{txt_c}; line-height:1.15; margin:2px 0;">
+            <div style="font-family:'Orbitron',sans-serif; font-size:1.95rem; font-weight:900; color:{txt_c}; line-height:1.1;">
                 {signal}
             </div>
-            <div style="font-size:0.74rem;">
-                CONF <b>{confidence:.1f}%</b> · ML <b>{ml_up_prob*100:.1f}%</b> · NEWS <b>{news_mood}</b>
+            <div style="font-size:0.8rem; font-weight:700; margin-top:4px;">
+                Confidence {confidence:.1f}% · Strategy: <span style="color:{accent_amber};">{strategy_name}</span>
             </div>
-            <div class="sig-timestamp">Confluence: {' · '.join(active_strats)} · {now_myt.strftime('%d %b %Y %I:%M:%S %p')} MYT</div>
+            <div class="sig-timestamp">{now_myt.strftime('%d %b %Y %I:%M:%S %p')} MYT</div>
         </div>
         """,
         unsafe_allow_html=True,
@@ -702,15 +713,12 @@ def live_terminal_panel():
     else:
         st.caption(f"Price **${cur_price:,.2f}** · ATR **${cur_atr:,.2f}** · Waiting for ≥{conf_threshold}% confluence.")
 
-    section_headline("Quick Actions", "Reset lock & refresh")
-    qa1, qa2 = st.columns(2)
-    if qa1.button("↻ REFRESH"):
+    section_headline("Quick Actions", "Manual refresh")
+    if st.button("↻ REFRESH"):
         fetch_candles.clear()
         fetch_fx.clear()
         relearn_confluence_model.clear()
-        st.rerun()
-    if qa2.button("🔓 CLEAR SL LOCK"):
-        st.session_state.setup_locks.pop(lock_key, None)
+        build_all_tf_risk_orders.clear()
         st.rerun()
 
 
@@ -724,9 +732,15 @@ with tab2:
     render_tradingview(asset_cfg["tv_symbol"], tv_interval, tv_theme)
 
     win = df.tail(40)
-    section_headline("Trend & Confluence Analytics", f"{asset_cfg['label']} · {timeframe}")
+    ema_bias = "Bullish" if latest_row["EMA_9"] > latest_row["EMA_21"] > latest_row["EMA_50"] else (
+        "Bearish" if latest_row["EMA_9"] < latest_row["EMA_21"] < latest_row["EMA_50"] else "Range / Mixed"
+    )
+    rsi_val = float(latest_row["RSI"])
+    rsi_state = "Overbought" if rsi_val >= 70 else ("Oversold" if rsi_val <= 30 else "Neutral")
+
+    section_headline("Latest Trend Analysis", f"{ema_bias} · RSI {rsi_state}")
     m1, m2, m3, m4 = st.columns(4)
-    m1.metric("RSI (14)", f"{latest_row['RSI']:.1f}")
+    m1.metric("RSI (14)", f"{rsi_val:.1f}")
     m2.metric("ATR", f"${latest_row['ATR']:,.2f}")
     m3.metric("Support", f"${win['Low'].min():,.2f}")
     m4.metric("Resistance", f"${win['High'].max():,.2f}")
@@ -740,78 +754,89 @@ with tab2:
         """,
         unsafe_allow_html=True,
     )
+    st.info(f"**Recommended Strategy — {strategy_name}:** {strategy_note} (Re-learn CV: {cv_acc:.1f}%)")
 
 with tab3:
-    section_headline("Performance Analytics", "Wins, Losses, TP/SL & Timestamps")
-    closed_df = orders_df[orders_df["Status"].str.startswith("CLOSED")]
-    tp_count = int(orders_df["Status"].str.contains("TP").sum())
-    sl_count = int(orders_df["Status"].str.contains("SL").sum())
-    win_pct = (tp_count / len(closed_df) * 100.0) if len(closed_df) else 0.0
-    net_r = float(orders_df["R_PnL"].sum()) if not orders_df.empty else 0.0
-    net_pips = float(orders_df["Pips"].sum()) if not orders_df.empty else 0.0
+    section_headline("Performance Chart", "All Timeframes & Risk · TP/SL + %")
+    total_n = len(all_orders_df)
+    tp_hits = all_orders_df[all_orders_df["Status"] == "TP HIT"]
+    sl_hits = all_orders_df[all_orders_df["Status"].str.startswith("SL HIT")]
+    tp1_hits = all_orders_df[all_orders_df["Status"] == "TP1 HIT"]
+    closed_n = len(tp_hits) + len(sl_hits)
+
+    tp_pct = (len(tp_hits) / total_n * 100.0) if total_n else 0.0
+    sl_pct = (len(sl_hits) / total_n * 100.0) if total_n else 0.0
+    win_pct = (len(tp_hits) / closed_n * 100.0) if closed_n else 0.0
+    loss_pct = (len(sl_hits) / closed_n * 100.0) if closed_n else 0.0
 
     k1, k2, k3, k4 = st.columns(4)
-    k1.metric("Win %", f"{win_pct:.1f}%", f"{tp_count} TP")
-    k2.metric("Losses", f"{sl_count} SL")
-    k3.metric("Net R", f"{net_r:+.2f}R")
-    k4.metric("Net Pips", f"{net_pips:+.1f}")
+    k1.metric("TP Hit", f"{len(tp_hits)}", f"{tp_pct:.1f}% of all")
+    k2.metric("SL Hit", f"{len(sl_hits)}", f"{sl_pct:.1f}% of all")
+    k3.metric("Win %", f"{win_pct:.1f}%", f"{len(tp1_hits)} TP1")
+    k4.metric("Loss %", f"{loss_pct:.1f}%", f"{closed_n} closed")
 
-    eq = orders_df.iloc[::-1].reset_index(drop=True).copy()
-    eq["Trade_No"] = eq.index + 1
-    eq["Cum_R"] = eq["R_PnL"].cumsum()
-    eq["Outcome"] = np.where(eq["R_PnL"] >= 0, "WIN", "LOSS")
+    tf_order = {t: i for i, t in enumerate(TIMEFRAMES)}
+    risk_offset = {"Low": -0.22, "Mid": 0.0, "High": 0.22}
+
+    plot_df = all_orders_df.copy()
+    plot_df["X_Pos"] = plot_df["TF"].map(tf_order) + plot_df["Risk"].map(risk_offset)
 
     fig = go.Figure()
-    fig.add_hline(y=0, line_dash="dot", line_color=grid_color)
-    fig.add_trace(go.Scatter(
-        x=eq["Trade_No"], y=eq["Cum_R"], mode="lines",
-        line=dict(color="#64748b", width=2), name="Cumulative R", hoverinfo="skip",
-    ))
-
-    markers = [
-        ("CLOSED (TP2)", "TP2 Hit", "#059669", "diamond"),
-        ("PARTIAL (TP1 HIT)", "TP1 Hit", "#10b981", "triangle-up"),
-        ("CLOSED (SL)", "SL Hit", "#e11d48", "x"),
-        ("CLOSED (SL >10%)", "SL >10% Closed", "#9f1239", "cross"),
-        ("OPEN", "Open", "#38bdf8", "circle"),
-    ]
-    for st_key, lbl, col, sym in markers:
-        sub = eq[eq["Status"] == st_key]
+    for grp_name, mask, color, symbol in [
+        ("TP Hit", plot_df["Status"] == "TP HIT", "#059669", "diamond"),
+        ("TP1 Hit", plot_df["Status"] == "TP1 HIT", "#10b981", "triangle-up"),
+        ("SL Hit", plot_df["Status"].str.startswith("SL HIT"), "#e11d48", "x"),
+        ("OPEN", plot_df["Status"] == "OPEN", "#38bdf8", "circle"),
+    ]:
+        sub = plot_df[mask]
         if sub.empty:
             continue
         fig.add_trace(go.Scatter(
-            x=sub["Trade_No"], y=sub["Cum_R"], mode="markers",
-            marker=dict(color=col, size=9, symbol=sym), name=lbl,
+            x=sub["X_Pos"], y=sub["R_PnL"], mode="markers",
+            name=grp_name, marker=dict(color=color, size=8, symbol=symbol),
             customdata=np.stack([
-                sub["Side"], sub["Outcome"], sub["R_PnL"], sub["Pips"],
-                sub["Entry"], sub["SL"], sub["TP1_Hit"], sub["TP2_Hit"], sub["Status"],
+                sub["Timestamp"], sub["TF"], sub["Risk"], sub["Side"],
+                sub["Status"], sub["Pips"], sub["Entry"], sub["SL"], sub["TP2"],
             ], axis=-1),
             hovertemplate=(
-                "<b>#%{x} · %{customdata[0]} (%{customdata[1]})</b><br>"
-                "Status: %{customdata[8]}<br>"
-                "P/L: %{customdata[2]:+.2f}R (%{customdata[3]:+.1f} pips)<br>"
-                "Entry $%{customdata[4]:,.2f} · SL $%{customdata[5]:,.2f}<br>"
-                "TP1 Hit: %{customdata[6]} · TP2 Hit: %{customdata[7]}<extra></extra>"
+                "<b>%{customdata[1]} · %{customdata[2]} · %{customdata[3]}</b><br>"
+                "Status: %{customdata[4]} @ %{customdata[0]} MYT<br>"
+                "P/L: %{y:+.2f}R (%{customdata[5]:+.1f} pips)<br>"
+                "E $%{customdata[6]:,.2f} · SL $%{customdata[7]:,.2f} · TP2 $%{customdata[8]:,.2f}<extra></extra>"
             ),
         ))
 
+    fig.add_hline(y=0, line_dash="dot", line_color=grid_color)
     fig.update_layout(
         template=plotly_template, paper_bgcolor="rgba(0,0,0,0)", plot_bgcolor=plot_bg,
-        height=265, margin=dict(l=8, r=8, t=28, b=8),
-        xaxis_title="Setup #", yaxis_title="Cumulative R",
+        height=290, margin=dict(l=8, r=8, t=28, b=8),
+        xaxis=dict(tickmode="array", tickvals=list(range(len(TIMEFRAMES))), ticktext=TIMEFRAMES, title="Timeframe (Low / Mid / High)"),
+        yaxis_title="R Multiple",
         legend=dict(orientation="h", y=1.15, x=1, xanchor="right", font=dict(size=10)),
     )
     st.plotly_chart(fig, theme=None, use_container_width=True)
 
-    st.dataframe(
-        orders_df[["Date", "Time (MYT)", "Side", "Entry", "SL", "TP1_Hit", "TP2_Hit", "Status", "Pips", "R_PnL"]],
-        use_container_width=True, hide_index=True,
-    )
+    summary_rows = []
+    for tf_k in TIMEFRAMES:
+        for r_k in RISK_PRESETS:
+            sub = all_orders_df[(all_orders_df["TF"] == tf_k) & (all_orders_df["Risk"] == r_k)]
+            n = len(sub)
+            n_tp = int((sub["Status"] == "TP HIT").sum())
+            n_sl = int(sub["Status"].str.startswith("SL HIT").sum())
+            n_cl = n_tp + n_sl
+            summary_rows.append({
+                "TF": tf_k, "Risk": r_k,
+                "TP": n_tp, "TP %": f"{(n_tp / n * 100):.0f}%" if n else "0%",
+                "SL": n_sl, "SL %": f"{(n_sl / n * 100):.0f}%" if n else "0%",
+                "Win %": f"{(n_tp / n_cl * 100):.0f}%" if n_cl else "—",
+                "Latest TS": sub["Timestamp"].iloc[0] if n else "—",
+            })
+    st.dataframe(pd.DataFrame(summary_rows), use_container_width=True, hide_index=True)
 
 with tab4:
-    section_headline("Order History", "TP1/TP2 timestamps & >10% SL guard")
+    section_headline("Order History", f"{timeframe} · {risk_profile} · TP1/TP2 timestamps")
     for _, o in orders_df.head(18).iterrows():
-        b_cls = "badge-open" if "OPEN" in o["Status"] or "TP1" in o["Status"] else ("badge-tp" if "TP2" in o["Status"] else "badge-sl")
+        b_cls = "badge-open" if o["Status"] in ("OPEN", "TP1 HIT") else ("badge-tp" if "TP HIT" in o["Status"] else "badge-sl")
         s_col = "#059669" if o["Side"] == "BUY" else "#e11d48"
         p_col = "#059669" if o["R_PnL"] >= 0 else "#e11d48"
         st.markdown(
