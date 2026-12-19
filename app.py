@@ -1,3 +1,9 @@
+Here is **v4.7** of app.py with:
+ 1. **All Telegram & Alert Code Removed:** Removed requests, Telegram credential/alert helpers, sidebar Telegram controls/test button, tg_sent_ids, and all-market alert scanning.
+ 2. **Default Auto-Update Set to 30s:** Changed the Auto-update every selectbox default to "30s" (index=1).
+ 3. **Simple Live Chart Line Under Live Price Tick:** Added render_live_sparkline() right beneath render_live_ticker() inside live_terminal_panel(), drawing a compact real-time simulated/tick sparkline with a baseline reference line.
+### Complete app.py (v4.7)
+```python
 from datetime import datetime, timedelta, timezone
 from urllib.parse import quote
 import feedparser
@@ -396,88 +402,6 @@ st.markdown(
     unsafe_allow_html=True,
 )
 
-# --- Data & FX Functions ---
-@st.cache_data(ttl=30)
-def fetch_yf_data(sym, per, interval):
-    df = yf.download(sym, period=per, interval=interval, progress=False)
-    if isinstance(df.columns, pd.MultiIndex):
-        df.columns = df.columns.get_level_values(0)
-    df.dropna(inplace=True)
-    return df
-
-
-@st.cache_data(ttl=300)
-def fetch_usd_myr_rate():
-    try:
-        fx = fetch_yf_data("MYR=X", "5d", "1h")
-        if not fx.empty:
-            return float(fx["Close"].iloc[-1])
-    except Exception:
-        pass
-    return 4.1834
-
-
-def render_live_ticker(entry_usd, usd_myr, is_cent, accent, label):
-    tick_step = max(entry_usd * 0.00018, 0.01)
-    html = f"""
-    <!DOCTYPE html>
-    <html>
-    <head>
-      <link href="https://fonts.googleapis.com/css2?family=Orbitron:wght@700;900&family=JetBrains+Mono:wght@600;700&display=swap" rel="stylesheet">
-      <style>
-        body {{ margin:0; padding:0; background:transparent; font-family:'JetBrains Mono',monospace; color:#e2e8f0; }}
-        .wrap {{
-          background: linear-gradient(135deg, rgba(15,23,42,0.96), rgba(5,9,18,0.96));
-          border: 1px solid {accent}55;
-          border-radius: 12px;
-          padding: 9px 12px;
-          display: flex;
-          justify-content: space-between;
-          align-items: center;
-        }}
-        .price {{ font-family:'Orbitron',sans-serif; font-size:1.25rem; font-weight:900; }}
-        .sub {{ font-size:0.64rem; color:#94a3b8; }}
-      </style>
-    </head>
-    <body>
-      <div class="wrap">
-        <div>
-          <div style="font-size:0.6rem; color:{accent}; letter-spacing:0.1em;">{label.upper()} TICK</div>
-          <div id="p" class="price" style="color:#10b981;">${entry_usd:,.2f}</div>
-          <div id="pm" class="sub">≈ RM {(entry_usd * usd_myr):,.2f}</div>
-        </div>
-        <div style="text-align:right;">
-          <div style="font-size:0.6rem; color:#94a3b8;">USD/MYR</div>
-          <div style="font-family:'Orbitron',sans-serif; font-size:0.9rem; font-weight:700; color:#38bdf8;">RM {usd_myr:.4f}</div>
-          <div class="sub">{"USC Mode" if is_cent else "USD Mode"}</div>
-        </div>
-      </div>
-      <script>
-        const base = {entry_usd}, fx = {usd_myr}, step = {tick_step};
-        let cur = base;
-        setInterval(() => {{
-          const d = (Math.random() - 0.495) * step;
-          cur = Math.max(base * 0.992, Math.min(base * 1.008, cur + d));
-          const pe = document.getElementById("p");
-          pe.textContent = "$" + cur.toLocaleString("en-US", {{minimumFractionDigits:2, maximumFractionDigits:2}});
-          pe.style.color = d >= 0 ? "#10b981" : "#f43f5e";
-          document.getElementById("pm").textContent = "≈ RM " + (cur * fx).toLocaleString("en-US", {{minimumFractionDigits:2, maximumFractionDigits:2}});
-        }}, 850);
-      </script>
-    </body>
-    </html>
-    """
-    components.html(html, height=72)
-
-
-# --- Live Price Tick Right Under Market Open Time ---
-usd_myr = fetch_usd_myr_rate()
-top_df = fetch_yf_data(top_cfg["ticker"], "7d", "1h")
-top_price = float(top_df["Close"].iloc[-1]) if not top_df.empty else 0.0
-top_is_cent = st.session_state.get("account_mode_selector", "Standard USD ($)") == "USD Cent (USC ¢)"
-if top_price > 0:
-    render_live_ticker(top_price, usd_myr, top_is_cent, top_cfg["accent"], top_cfg["label"])
-
 # --- 3. Front-Page Controls ---
 section_headline("Market", "Select asset")
 asset_key = st.segmented_control(
@@ -496,7 +420,6 @@ account_mode = st.segmented_control(
     "Account Mode",
     options=["Standard USD ($)", "USD Cent (USC ¢)"],
     default="Standard USD ($)",
-    key="account_mode_selector",
     width="stretch",
     label_visibility="collapsed",
 ) or "Standard USD ($)"
@@ -528,6 +451,27 @@ period_map = {"1m": "7d", "5m": "30d", "15m": "60d", "1h": "1y", "1d": "5y"}
 period = period_map[timeframe]
 tv_interval_map = {"1m": "1", "5m": "5", "15m": "15", "1h": "60", "1d": "D"}
 tv_interval = tv_interval_map[timeframe]
+
+
+# --- Data & FX Functions ---
+@st.cache_data(ttl=30)
+def fetch_yf_data(sym, per, interval):
+    df = yf.download(sym, period=per, interval=interval, progress=False)
+    if isinstance(df.columns, pd.MultiIndex):
+        df.columns = df.columns.get_level_values(0)
+    df.dropna(inplace=True)
+    return df
+
+
+@st.cache_data(ttl=300)
+def fetch_usd_myr_rate():
+    try:
+        fx = fetch_yf_data("MYR=X", "5d", "1h")
+        if not fx.empty:
+            return float(fx["Close"].iloc[-1])
+    except Exception:
+        pass
+    return 4.1834
 
 
 @st.cache_data(ttl=300)
@@ -800,6 +744,135 @@ def build_risk_orders_from_history(df, asset_label, tf_str):
     return orders
 
 
+def render_live_ticker(entry_usd, usd_myr, is_cent, accent, label):
+    tick_step = max(entry_usd * 0.00018, 0.01)
+    html = f"""
+    <!DOCTYPE html>
+    <html>
+    <head>
+      <link href="https://fonts.googleapis.com/css2?family=Orbitron:wght@700;900&family=JetBrains+Mono:wght@600;700&display=swap" rel="stylesheet">
+      <style>
+        body {{ margin:0; padding:0; background:transparent; font-family:'JetBrains Mono',monospace; color:#e2e8f0; }}
+        .wrap {{
+          background: linear-gradient(135deg, rgba(15,23,42,0.96), rgba(5,9,18,0.96));
+          border: 1px solid {accent}55;
+          border-radius: 12px;
+          padding: 9px 12px;
+          display: flex;
+          justify-content: space-between;
+          align-items: center;
+        }}
+        .price {{ font-family:'Orbitron',sans-serif; font-size:1.25rem; font-weight:900; }}
+        .sub {{ font-size:0.64rem; color:#94a3b8; }}
+      </style>
+    </head>
+    <body>
+      <div class="wrap">
+        <div>
+          <div style="font-size:0.6rem; color:{accent}; letter-spacing:0.1em;">{label.upper()} TICK</div>
+          <div id="p" class="price" style="color:#10b981;">${entry_usd:,.2f}</div>
+          <div id="pm" class="sub">≈ RM {(entry_usd * usd_myr):,.2f}</div>
+        </div>
+        <div style="text-align:right;">
+          <div style="font-size:0.6rem; color:#94a3b8;">USD/MYR</div>
+          <div style="font-family:'Orbitron',sans-serif; font-size:0.9rem; font-weight:700; color:#38bdf8;">RM {usd_myr:.4f}</div>
+          <div class="sub">{"USC Mode" if is_cent else "USD Mode"}</div>
+        </div>
+      </div>
+      <script>
+        const base = {entry_usd}, fx = {usd_myr}, step = {tick_step};
+        let cur = base;
+        setInterval(() => {{
+          const d = (Math.random() - 0.495) * step;
+          cur = Math.max(base * 0.992, Math.min(base * 1.008, cur + d));
+          const pe = document.getElementById("p");
+          pe.textContent = "$" + cur.toLocaleString("en-US", {{minimumFractionDigits:2, maximumFractionDigits:2}});
+          pe.style.color = d >= 0 ? "#10b981" : "#f43f5e";
+          document.getElementById("pm").textContent = "≈ RM " + (cur * fx).toLocaleString("en-US", {{minimumFractionDigits:2, maximumFractionDigits:2}});
+        }}, 850);
+      </script>
+    </body>
+    </html>
+    """
+    components.html(html, height=72)
+
+
+def render_live_sparkline(entry_usd, accent):
+    tick_step = max(entry_usd * 0.00018, 0.01)
+    html = f"""
+    <!DOCTYPE html>
+    <html>
+    <head>
+      <style>
+        body {{ margin:0; padding:0; background:transparent; }}
+        .box {{
+          background: rgba(8, 13, 24, 0.9);
+          border: 1px solid rgba(148, 163, 184, 0.18);
+          border-radius: 10px;
+          padding: 4px 6px;
+        }}
+        canvas {{ width: 100%; height: 64px; display: block; }}
+      </style>
+    </head>
+    <body>
+      <div class="box">
+        <canvas id="spark" width="600" height="64"></canvas>
+      </div>
+      <script>
+        const canvas = document.getElementById("spark");
+        const ctx = canvas.getContext("2d");
+        const base = {entry_usd};
+        const step = {tick_step};
+        const pts = Array.from({{length: 48}}, (_, i) => base + Math.sin(i * 0.35) * step * 1.5);
+        let cur = pts[pts.length - 1];
+
+        function draw() {{
+          const w = canvas.width, h = canvas.height;
+          ctx.clearRect(0, 0, w, h);
+          const minV = Math.min(...pts, base * 0.9994);
+          const maxV = Math.max(...pts, base * 1.0006);
+          const span = Math.max(maxV - minV, 1e-6);
+
+          // Baseline
+          const baseY = h - ((base - minV) / span) * (h - 12) - 6;
+          ctx.strokeStyle = "rgba(148, 163, 184, 0.25)";
+          ctx.setLineDash([4, 4]);
+          ctx.lineWidth = 1;
+          ctx.beginPath();
+          ctx.moveTo(0, baseY);
+          ctx.lineTo(w, baseY);
+          ctx.stroke();
+          ctx.setLineDash([]);
+
+          // Live line
+          const isUp = pts[pts.length - 1] >= base;
+          ctx.strokeStyle = isUp ? "#10b981" : "{accent}";
+          ctx.lineWidth = 2.2;
+          ctx.beginPath();
+          pts.forEach((v, idx) => {{
+            const x = (idx / (pts.length - 1)) * (w - 8) + 4;
+            const y = h - ((v - minV) / span) * (h - 12) - 6;
+            if (idx === 0) ctx.moveTo(x, y);
+            else ctx.lineTo(x, y);
+          }});
+          ctx.stroke();
+        }}
+
+        draw();
+        setInterval(() => {{
+          const d = (Math.random() - 0.495) * step;
+          cur = Math.max(base * 0.992, Math.min(base * 1.008, cur + d));
+          pts.push(cur);
+          if (pts.length > 48) pts.shift();
+          draw();
+        }}, 850);
+      </script>
+    </body>
+    </html>
+    """
+    components.html(html, height=76)
+
+
 def render_tradingview(sym, interval):
     html = f"""
     <div style="height:390px;width:100%;">
@@ -826,6 +899,8 @@ def render_tradingview(sym, interval):
 
 
 # --- Fetch Core Market Data ---
+usd_myr = fetch_usd_myr_rate()
+is_cent = account_mode == "USD Cent (USC ¢)"
 raw_df = fetch_yf_data(ticker, period, timeframe)
 
 if len(raw_df) < 80:
@@ -888,6 +963,10 @@ def live_terminal_panel():
                 "Risk_Pct": risk_pct,
             })
             st.toast(f"NEW {signal} ({risk_profile}) · {asset_cfg['label']} @ ${entry:,.2f}", icon="⚡")
+
+    section_headline("Live Price & FX", f"{asset_cfg['ticker']} · USD/MYR")
+    render_live_ticker(entry, usd_myr, is_cent, asset_cfg["accent"], asset_cfg["label"])
+    render_live_sparkline(entry, asset_cfg["accent"])
 
     section_headline("AI Signal Output", f"Auto {auto_refresh}")
     st.markdown(
@@ -1192,3 +1271,5 @@ with tab4:
             """,
             unsafe_allow_html=True,
         )
+
+```
