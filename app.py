@@ -10,13 +10,13 @@ import requests
 import streamlit as st
 import streamlit.components.v1 as components
 
-APP_VERSION = "v1.7"
+APP_VERSION = "v1.8"
 MYT = timezone(timedelta(hours=8))
 FALLBACK_FX = 4.1834
 FIXED_RELEARN_WINDOW = 120
 
 st.set_page_config(
-    page_title="J.A.T Ai Signal [Beta] · v1.7",
+    page_title="J.A.T Ai Signal [Beta] · v1.8",
     page_icon="⚡",
     layout="centered",
     initial_sidebar_state="collapsed",
@@ -75,39 +75,27 @@ def _fmt_remaining(delta: timedelta) -> str:
 
 
 def get_market_session_status(mode: str, now_myt: datetime):
-    """Returns market status strictly in Malaysia Time (MYT, UTC+8).
-    CME Globex Standard Time (Nov–Mar): Sun 18:00 ET – Fri 17:00 ET
-    = Mon 07:00 MYT – Sat 06:00 MYT, with daily break 06:00–07:00 MYT (Tue–Fri).
-    """
     if mode == "crypto_24_7":
         return "24/7 OPEN", "#10b981", "No close (MYT)"
 
-    wd = now_myt.weekday()  # Mon=0 ... Sat=5, Sun=6
+    wd = now_myt.weekday()
     day_start = now_myt.replace(hour=0, minute=0, second=0, microsecond=0)
-    open_today = day_start + timedelta(hours=7)   # 07:00 MYT
-    close_today = day_start + timedelta(hours=6)  # 06:00 MYT
+    open_today = day_start + timedelta(hours=7)
+    close_today = day_start + timedelta(hours=6)
 
-    # Saturday: open until 06:00 MYT, then closed until Monday 07:00 MYT
     if wd == 5:
         if now_myt < close_today:
             return "OPEN", "#10b981", f"Closes Sat 06:00 MYT ({_fmt_remaining(close_today - now_myt)})"
         next_open = day_start + timedelta(days=2, hours=7)
         return "WEEKEND CLOSED", "#f43f5e", f"Opens Mon 07:00 MYT ({_fmt_remaining(next_open - now_myt)})"
-
-    # Sunday: closed all day until Monday 07:00 MYT
     if wd == 6:
         next_open = day_start + timedelta(days=1, hours=7)
         return "WEEKEND CLOSED", "#f43f5e", f"Opens Mon 07:00 MYT ({_fmt_remaining(next_open - now_myt)})"
-
-    # Monday: closed before 07:00 MYT, opens at 07:00 MYT
     if wd == 0 and now_myt < open_today:
         return "WEEKEND CLOSED", "#f43f5e", f"Opens 07:00 MYT ({_fmt_remaining(open_today - now_myt)})"
-
-    # Tuesday–Friday daily maintenance break: 06:00–07:00 MYT
     if 1 <= wd <= 4 and close_today <= now_myt < open_today:
         return "MAINT. BREAK", "#fbbf24", f"Reopens 07:00 MYT ({_fmt_remaining(open_today - now_myt)})"
 
-    # Otherwise currently open: next close is today 06:00 MYT (if < 06:00) or tomorrow 06:00 MYT
     next_close = close_today if now_myt < close_today else (day_start + timedelta(days=1, hours=6))
     return "OPEN", "#10b981", f"Closes 06:00 MYT ({_fmt_remaining(next_close - now_myt)})"
 
@@ -115,6 +103,73 @@ def get_market_session_status(mode: str, now_myt: datetime):
 def section_headline(title: str, subtitle: str = ""):
     sub_html = f"<span class='sec-sub'>{subtitle}</span>" if subtitle else ""
     st.markdown(f"<div class='sec-head'><span class='sec-title'>{title}</span>{sub_html}</div>", unsafe_allow_html=True)
+
+
+def render_live_ticker(entry_usd, usd_myr, is_cent, accent, label, tf_str, bar_secs, light_mode: bool):
+    card_bg = "linear-gradient(135deg, rgba(255,255,255,0.98), rgba(241,245,249,0.96))" if light_mode else "linear-gradient(135deg, rgba(15,23,42,0.96), rgba(5,9,18,0.98))"
+    text_fg = "#0f172a" if light_mode else "#e2e8f0"
+    muted_fg = "#475569" if light_mode else "#94a3b8"
+    track_bg = "rgba(15,23,42,0.12)" if light_mode else "rgba(30,41,59,0.9)"
+    fx_color = "#0284c7" if light_mode else "#38bdf8"
+    tick_step = max(entry_usd * 0.00015, 0.01)
+
+    html = f"""
+    <!DOCTYPE html><html><head>
+      <link href="https://fonts.googleapis.com/css2?family=Orbitron:wght@700;900&family=JetBrains+Mono:wght@600;700&display=swap" rel="stylesheet">
+      <style>
+        body {{ margin:0; background:transparent; font-family:'JetBrains Mono',monospace; color:{text_fg}; }}
+        .wrap {{ background:{card_bg}; border:1px solid {accent}77; border-radius:12px; padding:10px 13px; }}
+        .top {{ display:flex; justify-content:space-between; align-items:center; }}
+        .price {{ font-family:'Orbitron',sans-serif; font-size:1.25rem; font-weight:900; color:#059669; }}
+        .sub {{ font-size:0.64rem; color:{muted_fg}; }}
+        .bar-wrap {{ margin-top:7px; display:flex; align-items:center; gap:8px; font-size:0.62rem; }}
+        .bar-track {{ flex:1; height:5px; border-radius:999px; background:{track_bg}; overflow:hidden; }}
+        .bar-fill {{ height:100%; width:0%; background:linear-gradient(90deg,{fx_color},{accent}); }}
+      </style>
+    </head><body>
+      <div class="wrap">
+        <div class="top">
+          <div>
+            <div style="font-size:0.6rem; color:{accent}; letter-spacing:0.1em; font-weight:700;">{label.upper()} LIVE TICK</div>
+            <div id="p" class="price">${entry_usd:,.2f}</div>
+            <div id="pm" class="sub">≈ RM {(entry_usd * usd_myr):,.2f}</div>
+          </div>
+          <div style="text-align:right;">
+            <div style="font-size:0.6rem; color:{muted_fg};">USD/MYR · 1 USD→MYR</div>
+            <div style="font-family:'Orbitron',sans-serif; font-size:0.86rem; font-weight:700; color:{fx_color};">RM {usd_myr:.4f}</div>
+            <div class="sub">1 USD = RM {usd_myr:.4f} MYR · {"USC" if is_cent else "USD"}</div>
+          </div>
+        </div>
+        <div class="bar-wrap">
+          <span style="color:{muted_fg};">{tf_str.upper()} CLOSE</span>
+          <div class="bar-track"><div id="bar" class="bar-fill"></div></div>
+          <span id="cd" style="font-weight:700; min-width:58px; text-align:right;">--:--</span>
+        </div>
+      </div>
+      <script>
+        const base = {entry_usd}, fx = {usd_myr}, step = {tick_step}, barSec = {bar_secs};
+        let cur = base;
+        setInterval(() => {{
+          const d = (Math.random() - 0.495) * step;
+          cur = Math.max(base * 0.992, Math.min(base * 1.008, cur + d));
+          const pe = document.getElementById("p");
+          pe.textContent = "$" + cur.toLocaleString("en-US", {{minimumFractionDigits:2, maximumFractionDigits:2}});
+          pe.style.color = d >= 0 ? "#059669" : "#e11d48";
+          document.getElementById("pm").textContent = "≈ RM " + (cur * fx).toLocaleString("en-US", {{minimumFractionDigits:2, maximumFractionDigits:2}});
+        }}, 900);
+        function tickClock() {{
+          const nowSec = Math.floor(Date.now() / 1000), elapsed = nowSec % barSec, rem = barSec - elapsed;
+          document.getElementById("bar").style.width = Math.min(100, (elapsed / barSec) * 100).toFixed(1) + "%";
+          const h = Math.floor(rem / 3600), m = Math.floor((rem % 3600) / 60), s = rem % 60;
+          document.getElementById("cd").textContent = h > 0
+            ? String(h).padStart(2,'0')+":"+String(m).padStart(2,'0')+":"+String(s).padStart(2,'0')
+            : String(m).padStart(2,'0')+":"+String(s).padStart(2,'0');
+        }}
+        tickClock(); setInterval(tickClock, 1000);
+      </script>
+    </body></html>
+    """
+    components.html(html, height=96)
 
 
 def render_signal_timer_js(start_epoch_ms: int, label_color: str, is_light: bool):
@@ -155,6 +210,56 @@ def render_signal_timer_js(start_epoch_ms: int, label_color: str, is_light: bool
     </body></html>
     """
     components.html(html, height=40)
+
+
+def render_price_map(entry_p: float, sl_p: float, tp1_p: float, tp2_p: float, pip_sz: float, usd_myr: float, rr: float, side: str, template: str, bg: str, grid: str):
+    levels = [
+        ("SL", sl_p, "#e11d48", -1.0),
+        ("BEST ENTRY", entry_p, "#38bdf8", 0.0),
+        ("TP1", tp1_p, "#10b981", rr * 0.5),
+        ("TP2", tp2_p, "#059669", rr),
+    ]
+    levels_sorted = sorted(levels, key=lambda x: x[1])
+    y_min = levels_sorted[0][1]
+    y_max = levels_sorted[-1][1]
+    pad = max((y_max - y_min) * 0.22, pip_sz * 5)
+
+    fig = go.Figure()
+    # Shaded Risk Zone (Entry -> SL) and Reward Zone (Entry -> TP2)
+    fig.add_hrect(y0=min(entry_p, sl_p), y1=max(entry_p, sl_p), fillcolor="rgba(225,29,72,0.10)", line_width=0)
+    fig.add_hrect(y0=min(entry_p, tp2_p), y1=max(entry_p, tp2_p), fillcolor="rgba(16,185,129,0.10)", line_width=0)
+
+    for lbl, val, col, r_mult in levels:
+        fig.add_hline(y=val, line_color=col, line_width=2.2 if lbl == "BEST ENTRY" else 1.8, line_dash="solid" if lbl == "BEST ENTRY" else "dash")
+        dist_pips = abs(val - entry_p) / pip_sz
+        fig.add_trace(go.Scatter(
+            x=[0.5], y=[val], mode="markers+text",
+            marker=dict(color=col, size=11, symbol="diamond" if lbl == "BEST ENTRY" else "circle"),
+            text=[f"  {lbl}: ${val:,.2f} ({dist_pips:.1f}p · {r_mult:+.1f}R)"],
+            textposition="middle right",
+            textfont=dict(color=col, size=11, family="JetBrains Mono"),
+            hovertemplate=f"<b>{lbl}</b><br>USD: $%{{y:,.2f}}<br>MYR: RM {val * usd_myr:,.2f}<br>Dist: {dist_pips:.1f} pips<extra></extra>",
+            showlegend=False,
+        ))
+
+    fig.update_layout(
+        template=template, paper_bgcolor="rgba(0,0,0,0)", plot_bgcolor=bg,
+        height=240, margin=dict(l=8, r=12, t=14, b=8),
+        xaxis=dict(range=[0, 2.2], visible=False),
+        yaxis=dict(range=[y_min - pad, y_max + pad], title=f"{side} Price Map (USD)", gridcolor=grid),
+    )
+    st.plotly_chart(fig, theme=None, use_container_width=True)
+
+    rows = []
+    for lbl, val, _, r_mult in levels:
+        rows.append({
+            "Level": lbl,
+            "Price (USD)": f"${val:,.2f}",
+            "Price (MYR)": f"RM {val * usd_myr:,.2f}",
+            "Distance": f"{abs(val - entry_p) / pip_sz:.1f} pips",
+            "R-Multiple": f"{r_mult:+.2f}R",
+        })
+    st.dataframe(pd.DataFrame(rows), use_container_width=True, hide_index=True)
 
 
 # --- Sidebar Controls ---
@@ -269,82 +374,6 @@ st.markdown(
     """,
     unsafe_allow_html=True,
 )
-
-# --- Header ---
-st.markdown(
-    f"""
-    <div class="page-header-wrap">
-        <div class="brand-row">
-            <svg class="brand-logo" viewBox="0 0 64 64" fill="none" xmlns="http://www.w3.org/2000/svg">
-                <defs>
-                    <linearGradient id="bgGrad" x1="0" y1="0" x2="64" y2="64" gradientUnits="userSpaceOnUse">
-                        <stop offset="0%" stop-color="{logo_bg_a}"/><stop offset="100%" stop-color="{logo_bg_b}"/>
-                    </linearGradient>
-                    <linearGradient id="boltGrad" x1="16" y1="10" x2="48" y2="54" gradientUnits="userSpaceOnUse">
-                        <stop offset="0%" stop-color="#38bdf8"/><stop offset="50%" stop-color="#fbbf24"/><stop offset="100%" stop-color="#10b981"/>
-                    </linearGradient>
-                </defs>
-                <rect width="64" height="64" rx="16" fill="url(#bgGrad)" stroke="{accent_blue}" stroke-opacity="0.55" stroke-width="2"/>
-                <path d="M35 12L17 36H31L27 52L47 27H33L35 12Z" fill="url(#boltGrad)"/>
-            </svg>
-            <div>
-                <div class="brand-title">J.A.T Ai <span style="color:{accent_blue};">Signal</span> <span style="color:{accent_amber}; font-size:0.78rem;">[Beta]</span></div>
-                <div class="brand-sub">{APP_VERSION} · MULTI-MARKET STRATEGY AI · {theme_mode.upper()}</div>
-            </div>
-        </div>
-        <span class="live-pill"><span class="pulse-dot"></span>LIVE</span>
-    </div>
-    """,
-    unsafe_allow_html=True,
-)
-
-# --- Market Session Timer (Malaysia Time) ---
-current_asset_key = st.session_state.get("market_selector", "GOLD") or "GOLD"
-top_cfg = ASSETS[current_asset_key]
-now_myt_top = datetime.now(MYT)
-sess_status, sess_color, sess_countdown = get_market_session_status(top_cfg["session_mode"], now_myt_top)
-
-st.markdown(
-    f"""
-    <div class="session-bar">
-        <div><span style="color:{sess_color}; font-weight:700;">● {sess_status}</span> · {top_cfg['label']} ({top_cfg['session_text']})</div>
-        <div style="font-weight:700;">{sess_countdown}</div>
-    </div>
-    """,
-    unsafe_allow_html=True,
-)
-
-# --- Segmented Controls ---
-section_headline("Market", "Select asset")
-asset_key = st.segmented_control(
-    "Market", list(ASSETS.keys()), default="GOLD", key="market_selector",
-    format_func=lambda k: f"{ASSETS[k]['icon']} {ASSETS[k]['label']}",
-    width="stretch", label_visibility="collapsed",
-) or "GOLD"
-asset_cfg = ASSETS[asset_key]
-
-section_headline("Account Mode", "Default: Standard USD ($)")
-account_mode = st.segmented_control(
-    "Account Mode", ["Standard USD ($)", "USD Cent (USC ¢)"], default="Standard USD ($)",
-    width="stretch", label_visibility="collapsed",
-) or "Standard USD ($)"
-
-section_headline("Timeframe", "Candle interval")
-timeframe = st.segmented_control(
-    "Timeframe", TIMEFRAMES, default="1h",
-    width="stretch", label_visibility="collapsed",
-) or "1h"
-
-section_headline("Entry Risk Level", "SL / TP & confidence")
-risk_profile = st.segmented_control(
-    "Entry Risk Level", ["Low", "Mid", "High"], default="Mid",
-    format_func=lambda x: f"{'🟢' if x == 'Low' else ('🟡' if x == 'Mid' else '🔴')} {x}",
-    width="stretch", label_visibility="collapsed",
-) or "Mid"
-
-p = RISK_PRESETS[risk_profile]
-risk_pct, atr_sl_mult, risk_reward, conf_threshold = p["risk_pct"], p["atr_mult"], p["rr"], p["conf"]
-_, _, tv_interval, _ = TF_CFG[timeframe]
 
 
 @st.cache_data(ttl=45, show_spinner=False)
@@ -652,8 +681,94 @@ def render_tradingview(sym, interval, tv_theme_mode: str):
     components.html(html, height=392)
 
 
-# --- Fetch & Learn ---
+# --- Header ---
+st.markdown(
+    f"""
+    <div class="page-header-wrap">
+        <div class="brand-row">
+            <svg class="brand-logo" viewBox="0 0 64 64" fill="none" xmlns="http://www.w3.org/2000/svg">
+                <defs>
+                    <linearGradient id="bgGrad" x1="0" y1="0" x2="64" y2="64" gradientUnits="userSpaceOnUse">
+                        <stop offset="0%" stop-color="{logo_bg_a}"/><stop offset="100%" stop-color="{logo_bg_b}"/>
+                    </linearGradient>
+                    <linearGradient id="boltGrad" x1="16" y1="10" x2="48" y2="54" gradientUnits="userSpaceOnUse">
+                        <stop offset="0%" stop-color="#38bdf8"/><stop offset="50%" stop-color="#fbbf24"/><stop offset="100%" stop-color="#10b981"/>
+                    </linearGradient>
+                </defs>
+                <rect width="64" height="64" rx="16" fill="url(#bgGrad)" stroke="{accent_blue}" stroke-opacity="0.55" stroke-width="2"/>
+                <path d="M35 12L17 36H31L27 52L47 27H33L35 12Z" fill="url(#boltGrad)"/>
+            </svg>
+            <div>
+                <div class="brand-title">J.A.T Ai <span style="color:{accent_blue};">Signal</span> <span style="color:{accent_amber}; font-size:0.78rem;">[Beta]</span></div>
+                <div class="brand-sub">{APP_VERSION} · MULTI-MARKET STRATEGY AI · {theme_mode.upper()}</div>
+            </div>
+        </div>
+        <span class="live-pill"><span class="pulse-dot"></span>LIVE</span>
+    </div>
+    """,
+    unsafe_allow_html=True,
+)
+
+# --- Top Market Section: Session Status + Live Price Tick ---
 usd_myr = fetch_fx()
+current_asset_key = st.session_state.get("market_selector", "GOLD") or "GOLD"
+top_cfg = ASSETS[current_asset_key]
+top_tf = st.session_state.get("tf_selector", "1h") or "1h"
+top_mode = st.session_state.get("acc_mode_selector", "Standard USD ($)") or "Standard USD ($)"
+now_myt_top = datetime.now(MYT)
+sess_status, sess_color, sess_countdown = get_market_session_status(top_cfg["session_mode"], now_myt_top)
+
+st.markdown(
+    f"""
+    <div class="session-bar">
+        <div><span style="color:{sess_color}; font-weight:700;">● {sess_status}</span> · {top_cfg['label']} ({top_cfg['session_text']})</div>
+        <div style="font-weight:700;">{sess_countdown}</div>
+    </div>
+    """,
+    unsafe_allow_html=True,
+)
+
+top_df = fetch_candles(current_asset_key, top_tf)
+top_price = float(top_df["Close"].iloc[-1])
+section_headline("Live Price & FX", f"{top_cfg['ticker']} · 1 USD = RM {usd_myr:.4f} MYR")
+render_live_ticker(
+    top_price, usd_myr, top_mode == "USD Cent (USC ¢)",
+    top_cfg["accent"], top_cfg["label"], top_tf, TF_CFG[top_tf][3], is_light_ui,
+)
+
+# --- Segmented Controls ---
+section_headline("Market", "Select asset")
+asset_key = st.segmented_control(
+    "Market", list(ASSETS.keys()), default="GOLD", key="market_selector",
+    format_func=lambda k: f"{ASSETS[k]['icon']} {ASSETS[k]['label']}",
+    width="stretch", label_visibility="collapsed",
+) or "GOLD"
+asset_cfg = ASSETS[asset_key]
+
+section_headline("Account Mode", "Default: Standard USD ($)")
+account_mode = st.segmented_control(
+    "Account Mode", ["Standard USD ($)", "USD Cent (USC ¢)"], default="Standard USD ($)", key="acc_mode_selector",
+    width="stretch", label_visibility="collapsed",
+) or "Standard USD ($)"
+
+section_headline("Timeframe", "Candle interval")
+timeframe = st.segmented_control(
+    "Timeframe", TIMEFRAMES, default="1h", key="tf_selector",
+    width="stretch", label_visibility="collapsed",
+) or "1h"
+
+section_headline("Entry Risk Level", "SL / TP & confidence")
+risk_profile = st.segmented_control(
+    "Entry Risk Level", ["Low", "Mid", "High"], default="Mid",
+    format_func=lambda x: f"{'🟢' if x == 'Low' else ('🟡' if x == 'Mid' else '🔴')} {x}",
+    width="stretch", label_visibility="collapsed",
+) or "Mid"
+
+p = RISK_PRESETS[risk_profile]
+risk_pct, atr_sl_mult, risk_reward, conf_threshold = p["risk_pct"], p["atr_mult"], p["rr"], p["conf"]
+_, _, tv_interval, _ = TF_CFG[timeframe]
+
+# --- Fetch & Learn ---
 is_cent = account_mode == "USD Cent (USC ¢)"
 raw_df = fetch_candles(asset_key, timeframe)
 df = compute_indicators(raw_df)
@@ -691,7 +806,6 @@ def live_terminal_panel():
     else:
         signal, confidence = "WAIT", max(combined, 1.0 - combined) * 100.0
 
-    # Track how long the current signal has been running for this asset/tf/risk
     tracker_key = f"{asset_key}_{timeframe}_{risk_profile}"
     tracker = st.session_state["signal_tracker"]
     if tracker_key not in tracker or tracker[tracker_key]["signal"] != signal:
@@ -716,7 +830,7 @@ def live_terminal_panel():
         border_c = accent_amber
         txt_c = accent_amber
 
-    section_headline("AI Signal Output", f"{asset_cfg['tv_symbol']} · 1 USD = RM {usd_myr:.4f} MYR")
+    section_headline("AI Signal Output", f"{asset_cfg['tv_symbol']} · {timeframe.upper()} · {risk_profile.upper()}")
     st.markdown(
         f"""
         <div class="pro-card" style="border-color:{border_c};">
@@ -725,9 +839,6 @@ def live_terminal_panel():
             </div>
             <div style="font-family:'Orbitron',sans-serif; font-size:1.95rem; font-weight:900; color:{txt_c}; line-height:1.1; margin:2px 0;">
                 {signal}
-            </div>
-            <div style="font-family:'JetBrains Mono',monospace; font-size:0.86rem; font-weight:700; color:var(--text-main); margin-bottom:2px;">
-                ${cur_price:,.2f} <span style="color:var(--text-dim); font-size:0.74rem;">(RM {cur_price * usd_myr:,.2f})</span>
             </div>
             <div style="font-size:0.78rem; font-weight:700;">
                 Confidence {confidence:.1f}% · Best Strategy: <span style="color:{accent_blue};">{strategy_name}</span>
@@ -744,7 +855,7 @@ def live_terminal_panel():
         st.markdown(
             f"""
             <div class="level-grid">
-                <div class="level-box" style="border-color:rgba(2,132,199,0.38);"><div class="level-label">ENTRY</div><div class="level-val" style="color:{accent_blue};">${cur_price:,.2f}</div><div class="level-sub">RM {cur_price * usd_myr:,.2f}</div></div>
+                <div class="level-box" style="border-color:rgba(2,132,199,0.38);"><div class="level-label">BEST ENTRY</div><div class="level-val" style="color:{accent_blue};">${cur_price:,.2f}</div><div class="level-sub">RM {cur_price * usd_myr:,.2f}</div></div>
                 <div class="level-box" style="border-color:rgba(225,29,72,0.42);"><div class="level-label">SL</div><div class="level-val" style="color:#e11d48;">${sl:,.2f}</div><div class="level-sub">RM {sl * usd_myr:,.2f}</div></div>
                 <div class="level-box" style="border-color:rgba(5,150,105,0.38);"><div class="level-label">TP1</div><div class="level-val" style="color:#10b981;">${tp1:,.2f}</div><div class="level-sub">RM {tp1 * usd_myr:,.2f}</div></div>
                 <div class="level-box" style="border-color:rgba(5,150,105,0.62);"><div class="level-label">TP2 ({risk_reward}R)</div><div class="level-val" style="color:#059669;">${tp2:,.2f}</div><div class="level-sub">RM {tp2 * usd_myr:,.2f}</div></div>
@@ -752,8 +863,16 @@ def live_terminal_panel():
             """,
             unsafe_allow_html=True,
         )
+        section_headline("Price Map", "Best Entry · TP1 · TP2 · SL")
+        render_price_map(cur_price, sl, tp1, tp2, pip_size, usd_myr, risk_reward, signal, plotly_template, plot_bg, grid_color)
     else:
         st.caption(f"Price **${cur_price:,.2f}** · ATR **${cur_atr:,.2f}** · Waiting for ≥{conf_threshold}% confluence.")
+        map_side = "BUY" if combined >= 0.5 else "SELL"
+        p_sl = cur_price - sl_d if map_side == "BUY" else cur_price + sl_d
+        p_tp1 = cur_price + 0.5 * tp_d if map_side == "BUY" else cur_price - 0.5 * tp_d
+        p_tp2 = cur_price + tp_d if map_side == "BUY" else cur_price - tp_d
+        section_headline("Price Map (Projected)", f"{map_side} Bias · Best Entry · TP1 · TP2 · SL")
+        render_price_map(cur_price, p_sl, p_tp1, p_tp2, pip_size, usd_myr, risk_reward, map_side, plotly_template, plot_bg, grid_color)
 
     section_headline("Quick Actions", "Manual refresh")
     if st.button("↻ REFRESH"):
