@@ -1,5 +1,6 @@
 from datetime import datetime, timedelta, timezone
 from urllib.parse import quote
+import json
 import feedparser
 import numpy as np
 import pandas as pd
@@ -12,7 +13,7 @@ import streamlit.components.v1 as components
 from vaderSentiment.vaderSentiment import SentimentIntensityAnalyzer
 import yfinance as yf
 
-APP_VERSION = "v1.3"
+APP_VERSION = "v1.3.1"
 MYT = timezone(timedelta(hours=8))
 
 st.set_page_config(
@@ -92,8 +93,29 @@ def _fmt_vol(val: float) -> str:
     return f"{val:,.0f}"
 
 
+def trigger_client_alert(title: str, body: str, pattern: list, enable_vibe: bool, enable_push: bool):
+    """Triggers browser vibration and/or desktop/mobile push notification via JS."""
+    if not enable_vibe and not enable_push:
+        return
+    t_json = json.dumps(title)
+    b_json = json.dumps(body)
+    p_json = json.dumps(pattern)
+    vibe_js = f"try {{ if (navigator.vibrate) navigator.vibrate({p_json}); }} catch(e) {{}}" if enable_vibe else ""
+    push_js = (
+        f"""
+        try {{
+            if ("Notification" in window && Notification.permission === "granted") {{
+                new Notification({t_json}, {{ body: {b_json}, tag: {t_json} }});
+            }}
+        }} catch(e) {{}}
+        """
+        if enable_push
+        else ""
+    )
+    components.html(f"<script>{vibe_js}{push_js}</script>", height=0, width=0)
+
+
 def get_market_session_status(mode: str, now_myt: datetime):
-    """Returns (status_label, color_hex, countdown_text) in MYT (UTC+8, US Standard Time)."""
     if mode == "crypto_24_7":
         return "24/7 OPEN", "#10b981", "No close"
 
@@ -130,12 +152,40 @@ def section_headline(title: str, subtitle: str = ""):
     )
 
 
-# --- Sidebar Theme + News + Auto-Update ---
+# --- Sidebar Theme + Alerts + News + Auto-Update ---
 st.sidebar.header("1. Appearance, News & Auto-Update")
 theme_mode = st.sidebar.selectbox("UI Theme", ["Auto", "Dark", "Light"], index=0)
 news_weight = st.sidebar.slider("News Weight (%)", 0, 40, 20, 5)
 auto_refresh = st.sidebar.selectbox("Auto-update every", ["Off", "30s", "1m", "5m"], index=1)
 run_every_val = None if auto_refresh == "Off" else auto_refresh
+
+st.sidebar.divider()
+st.sidebar.header("2. Alerts & Haptics")
+enable_vibration = st.sidebar.toggle("Vibration Feedback (Entry & TP)", value=True)
+enable_push = st.sidebar.toggle("Push Alerts (New Entry & TP)", value=False)
+if enable_push:
+    components.html(
+        """
+        <div style="font-family:sans-serif; padding:2px 0;">
+          <button id="permBtn" style="width:100%; padding:6px 10px; border-radius:8px; border:1px solid #0284c7; background:#0284c7; color:#fff; font-size:12px; font-weight:700; cursor:pointer;">
+            Enable Browser Push Alerts
+          </button>
+          <div id="permStatus" style="font-size:11px; color:#64748b; margin-top:4px;"></div>
+        </div>
+        <script>
+          const btn = document.getElementById("permBtn");
+          const st = document.getElementById("permStatus");
+          function upd() {
+            if (!("Notification" in window)) { st.textContent = "Not supported in this browser."; btn.disabled = true; return; }
+            st.textContent = "Permission: " + Notification.permission;
+            if (Notification.permission === "granted") { btn.textContent = "Push Alerts Enabled ✓"; btn.style.background = "#059669"; btn.style.borderColor = "#059669"; }
+          }
+          btn.onclick = () => { Notification.requestPermission().then(() => { upd(); if (Notification.permission === "granted") new Notification("J.A.T Ai Signal", { body: "Entry & TP push alerts are active." }); }); };
+          upd();
+        </script>
+        """,
+        height=64,
+    )
 
 is_light_ui = theme_mode == "Light"
 tv_theme = "light" if is_light_ui else "dark"
@@ -229,194 +279,31 @@ st.markdown(
             padding-bottom: 7px;
             margin-bottom: 6px;
         }}
-        .brand-row {{
-            display: flex;
-            align-items: center;
-            gap: 9px;
-        }}
-        .brand-logo {{
-            width: 34px;
-            height: 34px;
-            flex-shrink: 0;
-            border-radius: 9px;
-            box-shadow: 0 0 14px var(--border-accent);
-        }}
-        .brand-title {{
-            font-family: 'Orbitron', sans-serif;
-            font-size: 0.98rem;
-            font-weight: 900;
-            letter-spacing: 0.05em;
-            color: var(--text-main);
-            line-height: 1.15;
-        }}
-        .brand-sub {{
-            font-family: 'JetBrains Mono', monospace;
-            font-size: 0.6rem;
-            color: var(--text-dim);
-            letter-spacing: 0.06em;
-        }}
-        .live-pill {{
-            display: inline-flex;
-            align-items: center;
-            gap: 5px;
-            font-family: 'JetBrains Mono', monospace;
-            font-size: 0.64rem;
-            font-weight: 700;
-            color: #059669;
-            background: rgba(16, 185, 129, 0.14);
-            border: 1px solid rgba(16, 185, 129, 0.45);
-            padding: 2px 8px;
-            border-radius: 999px;
-        }}
-        .pulse-dot {{
-            width: 6px;
-            height: 6px;
-            border-radius: 50%;
-            background: #10b981;
-            box-shadow: 0 0 8px #10b981;
-            animation: pulse 1.2s infinite;
-        }}
-        @keyframes pulse {{
-            0% {{ transform: scale(0.85); opacity: 0.6; }}
-            50% {{ transform: scale(1.25); opacity: 1; }}
-            100% {{ transform: scale(0.85); opacity: 0.6; }}
-        }}
-        .sec-head {{
-            display: flex;
-            justify-content: space-between;
-            align-items: center;
-            margin: 6px 0 3px 0;
-            padding-left: 6px;
-            border-left: 2px solid #0284c7;
-        }}
-        .sec-title {{
-            font-family: 'Orbitron', sans-serif;
-            font-size: 0.62rem;
-            font-weight: 700;
-            letter-spacing: 0.1em;
-            color: var(--text-muted);
-            text-transform: uppercase;
-        }}
-        .sec-sub {{
-            font-family: 'JetBrains Mono', monospace;
-            font-size: 0.58rem;
-            color: var(--text-dim);
-        }}
-        div[data-testid="stSegmentedControl"] {{
-            margin-bottom: 0.2rem;
-        }}
-        div[data-testid="stTabs"] [role="tablist"],
-        div[data-testid="stTabList"] {{
-            display: flex;
-            justify-content: center;
-            align-items: center;
-            gap: 6px;
-            width: 100%;
-            border-bottom: 1px solid var(--border-subtle);
-        }}
-        div[data-testid="stTabs"] [role="tab"],
-        div[data-testid="stTabList"] [role="tab"] {{
-            flex: 1 1 0;
-            justify-content: center;
-            text-align: center;
-            font-family: 'JetBrains Mono', monospace;
-            font-size: 0.72rem;
-            font-weight: 700;
-            padding: 8px 6px;
-            border-radius: 10px 10px 0 0;
-        }}
-        .stButton > button {{
-            width: 100%;
-            min-height: 35px;
-            padding: 0.25rem 0.6rem;
-            font-family: 'JetBrains Mono', monospace;
-            font-size: 0.72rem;
-            font-weight: 700;
-            letter-spacing: 0.04em;
-            color: var(--text-main);
-            background: var(--btn-bg);
-            border: 1px solid var(--border-subtle);
-            border-radius: 9px;
-        }}
-        .stButton > button:hover {{
-            border-color: #0284c7;
-            color: #0284c7;
-        }}
-        .session-bar {{
-            display: flex;
-            justify-content: space-between;
-            align-items: center;
-            gap: 8px;
-            background: var(--box-bg);
-            border: 1px solid var(--border-accent);
-            border-radius: 10px;
-            padding: 6px 10px;
-            margin: 2px 0 6px 0;
-            font-family: 'JetBrains Mono', monospace;
-            font-size: 0.66rem;
-            color: var(--text-muted);
-        }}
-        .pro-card {{
-            background: var(--card-bg);
-            border-radius: 14px;
-            padding: 11px 12px;
-            margin: 3px 0 6px 0;
-            border: 1px solid var(--border-subtle);
-            text-align: center;
-        }}
-        .level-grid {{
-            display: grid;
-            grid-template-columns: 1fr 1fr;
-            gap: 7px;
-            margin: 3px 0 6px 0;
-        }}
-        .level-box {{
-            background: var(--box-bg);
-            border: 1px solid var(--border-subtle);
-            border-radius: 10px;
-            padding: 7px 6px;
-            text-align: center;
-        }}
-        .level-label {{
-            font-size: 0.62rem;
-            color: var(--text-dim);
-            letter-spacing: 0.08em;
-            font-weight: 700;
-        }}
-        .level-val {{
-            font-family: 'JetBrains Mono', monospace;
-            font-size: 0.96rem;
-            font-weight: 700;
-            margin-top: 1px;
-        }}
-        .level-sub {{
-            font-family: 'JetBrains Mono', monospace;
-            font-size: 0.62rem;
-            color: var(--text-dim);
-        }}
-        .sig-timestamp {{
-            font-family: 'JetBrains Mono', monospace;
-            font-size: 0.64rem;
-            color: var(--text-dim);
-            margin-top: 4px;
-        }}
-        .order-card {{
-            background: var(--box-bg);
-            border: 1px solid var(--border-subtle);
-            border-radius: 10px;
-            padding: 8px 11px;
-            margin-bottom: 6px;
-            display: flex;
-            justify-content: space-between;
-            align-items: center;
-        }}
-        .badge-open, .badge-tp, .badge-sl {{
-            font-family: 'JetBrains Mono', monospace;
-            font-size: 0.62rem;
-            font-weight: 700;
-            padding: 2px 7px;
-            border-radius: 999px;
-        }}
+        .brand-row {{ display: flex; align-items: center; gap: 9px; }}
+        .brand-logo {{ width: 34px; height: 34px; flex-shrink: 0; border-radius: 9px; box-shadow: 0 0 14px var(--border-accent); }}
+        .brand-title {{ font-family: 'Orbitron', sans-serif; font-size: 0.98rem; font-weight: 900; letter-spacing: 0.05em; color: var(--text-main); line-height: 1.15; }}
+        .brand-sub {{ font-family: 'JetBrains Mono', monospace; font-size: 0.6rem; color: var(--text-dim); letter-spacing: 0.06em; }}
+        .live-pill {{ display: inline-flex; align-items: center; gap: 5px; font-family: 'JetBrains Mono', monospace; font-size: 0.64rem; font-weight: 700; color: #059669; background: rgba(16, 185, 129, 0.14); border: 1px solid rgba(16, 185, 129, 0.45); padding: 2px 8px; border-radius: 999px; }}
+        .pulse-dot {{ width: 6px; height: 6px; border-radius: 50%; background: #10b981; box-shadow: 0 0 8px #10b981; animation: pulse 1.2s infinite; }}
+        @keyframes pulse {{ 0% {{ transform: scale(0.85); opacity: 0.6; }} 50% {{ transform: scale(1.25); opacity: 1; }} 100% {{ transform: scale(0.85); opacity: 0.6; }} }}
+        .sec-head {{ display: flex; justify-content: space-between; align-items: center; margin: 6px 0 3px 0; padding-left: 6px; border-left: 2px solid #0284c7; }}
+        .sec-title {{ font-family: 'Orbitron', sans-serif; font-size: 0.62rem; font-weight: 700; letter-spacing: 0.1em; color: var(--text-muted); text-transform: uppercase; }}
+        .sec-sub {{ font-family: 'JetBrains Mono', monospace; font-size: 0.58rem; color: var(--text-dim); }}
+        div[data-testid="stSegmentedControl"] {{ margin-bottom: 0.2rem; }}
+        div[data-testid="stTabs"] [role="tablist"], div[data-testid="stTabList"] {{ display: flex; justify-content: center; align-items: center; gap: 6px; width: 100%; border-bottom: 1px solid var(--border-subtle); }}
+        div[data-testid="stTabs"] [role="tab"], div[data-testid="stTabList"] [role="tab"] {{ flex: 1 1 0; justify-content: center; text-align: center; font-family: 'JetBrains Mono', monospace; font-size: 0.72rem; font-weight: 700; padding: 8px 6px; border-radius: 10px 10px 0 0; }}
+        .stButton > button {{ width: 100%; min-height: 35px; padding: 0.25rem 0.6rem; font-family: 'JetBrains Mono', monospace; font-size: 0.72rem; font-weight: 700; letter-spacing: 0.04em; color: var(--text-main); background: var(--btn-bg); border: 1px solid var(--border-subtle); border-radius: 9px; }}
+        .stButton > button:hover {{ border-color: #0284c7; color: #0284c7; }}
+        .session-bar {{ display: flex; justify-content: space-between; align-items: center; gap: 8px; background: var(--box-bg); border: 1px solid var(--border-accent); border-radius: 10px; padding: 6px 10px; margin: 2px 0 6px 0; font-family: 'JetBrains Mono', monospace; font-size: 0.66rem; color: var(--text-muted); }}
+        .pro-card {{ background: var(--card-bg); border-radius: 14px; padding: 11px 12px; margin: 3px 0 6px 0; border: 1px solid var(--border-subtle); text-align: center; }}
+        .level-grid {{ display: grid; grid-template-columns: 1fr 1fr; gap: 7px; margin: 3px 0 6px 0; }}
+        .level-box {{ background: var(--box-bg); border: 1px solid var(--border-subtle); border-radius: 10px; padding: 7px 6px; text-align: center; }}
+        .level-label {{ font-size: 0.62rem; color: var(--text-dim); letter-spacing: 0.08em; font-weight: 700; }}
+        .level-val {{ font-family: 'JetBrains Mono', monospace; font-size: 0.96rem; font-weight: 700; margin-top: 1px; }}
+        .level-sub {{ font-family: 'JetBrains Mono', monospace; font-size: 0.62rem; color: var(--text-dim); }}
+        .sig-timestamp {{ font-family: 'JetBrains Mono', monospace; font-size: 0.64rem; color: var(--text-dim); margin-top: 4px; }}
+        .order-card {{ background: var(--box-bg); border: 1px solid var(--border-subtle); border-radius: 10px; padding: 8px 11px; margin-bottom: 6px; display: flex; justify-content: space-between; align-items: center; }}
+        .badge-open, .badge-tp, .badge-sl {{ font-family: 'JetBrains Mono', monospace; font-size: 0.62rem; font-weight: 700; padding: 2px 7px; border-radius: 999px; }}
         .badge-open {{ color: #0284c7; background: rgba(2, 132, 199, 0.14); border: 1px solid rgba(2, 132, 199, 0.4); }}
         .badge-tp {{ color: #059669; background: rgba(16, 185, 129, 0.14); border: 1px solid rgba(16, 185, 129, 0.4); }}
         .badge-sl {{ color: #e11d48; background: rgba(244, 63, 94, 0.14); border: 1px solid rgba(244, 63, 94, 0.4); }}
@@ -425,7 +312,7 @@ st.markdown(
     unsafe_allow_html=True,
 )
 
-# --- 1. Explicit Page Header with Custom SVG Logo ---
+# --- 1. Explicit Page Header ---
 logo_bg_a = "#e2e8f0" if is_light_ui else "#0f172a"
 logo_bg_b = "#cbd5e1" if is_light_ui else "#020617"
 accent_blue = "#0284c7" if is_light_ui else "#38bdf8"
@@ -461,7 +348,7 @@ st.markdown(
     unsafe_allow_html=True,
 )
 
-# --- 2. Market Open / Close Timer at the VERY TOP ---
+# --- 2. Market Open / Close Timer ---
 current_asset_key = st.session_state.get("market_selector", "GOLD") or "GOLD"
 top_cfg = ASSETS[current_asset_key]
 now_myt_top = datetime.now(MYT)
@@ -506,7 +393,7 @@ section_headline("Timeframe", "Candle interval")
 timeframe = st.segmented_control(
     "Timeframe",
     options=TIMEFRAMES,
-    default="1m",
+    default="1h",
     width="stretch",
     label_visibility="collapsed",
 ) or "1h"
@@ -605,6 +492,8 @@ if "orders_log" not in st.session_state:
     st.session_state.orders_log = []
 if "last_signal_keys" not in st.session_state:
     st.session_state.last_signal_keys = {}
+if "notified_tp_ids" not in st.session_state:
+    st.session_state.notified_tp_ids = set()
 
 
 def add_indicators(df, dxy_df, tnx_df, news_score_val=0.0):
@@ -651,7 +540,6 @@ def add_indicators(df, dxy_df, tnx_df, news_score_val=0.0):
         df["DXY_Ret"] = 0.0
         df["TNX_Ret"] = 0.0
 
-    # Proxy news-regime features (current sentiment snapshot; no future target leakage)
     clipped_news = float(np.clip(news_score_val, -1.0, 1.0))
     df["News_Score"] = clipped_news
     df["News_Abs"] = abs(clipped_news)
@@ -685,7 +573,6 @@ def _make_ensemble():
 
 
 def predict_signal(df, min_conf, news_score_val, news_wt_pct):
-    """Trains chart + news-regime ensemble with time-decay weights & walk-forward CV."""
     X_all = df[FEATURES]
     y_all = df["Target"]
     w_base = df["Sample_Weight"].values
@@ -730,7 +617,6 @@ def predict_signal(df, min_conf, news_score_val, news_wt_pct):
 
 
 def compute_smart_sl_distance(df, idx, direction, atr_mult, pip_size=0.1):
-    """Blends ATR stop distance with nearby 20-bar swing invalidation, clamped to safe ATR bounds."""
     row = df.iloc[idx]
     entry = float(row["Close"])
     atr = float(row["ATR"])
@@ -749,13 +635,10 @@ def compute_smart_sl_distance(df, idx, direction, atr_mult, pip_size=0.1):
         struct_dist = max(0.0, (swing_high - entry) + buffer_dist)
 
     blended = 0.65 * atr_dist + 0.35 * struct_dist
-    min_dist = 0.80 * atr
-    max_dist = 2.50 * atr
-    return float(np.clip(blended, min_dist, max_dist))
+    return float(np.clip(blended, 0.80 * atr, 2.50 * atr))
 
 
 def analyze_current_trend(df):
-    """Computes live trend analytics, volume comparison & a rule-based strategy."""
     latest = df.iloc[-1]
     prev = df.iloc[-2]
     close = float(latest["Close"])
@@ -808,30 +691,24 @@ def analyze_current_trend(df):
 
     if regime == "STRONG UPTREND":
         if rsi >= 70:
-            strat_name = "Wait for Pullback (Overbought)"
-            strat_risk = "Low"
+            strat_name, strat_risk = "Wait for Pullback (Overbought)", "Low"
             strat_note = f"Trend is bullish, but RSI ({rsi:.1f}) is stretched. Avoid chasing highs; look for BUY entries near EMA21 (${ema21:,.2f}) or support (${swing_low:,.2f})."
         else:
-            strat_name = "Buy the Dip (Trend Continuation)"
-            strat_risk = "Mid"
+            strat_name, strat_risk = "Buy the Dip (Trend Continuation)", "Mid"
             strat_note = f"Price is stacked above EMA9/21/50 with {mom_text.lower()} momentum. Favor BUY setups on pullbacks toward EMA9 (${ema9:,.2f})–EMA21 (${ema21:,.2f})."
     elif regime == "STRONG DOWNTREND":
         if rsi <= 30:
-            strat_name = "Caution: Oversold Downtrend"
-            strat_risk = "Low"
+            strat_name, strat_risk = "Caution: Oversold Downtrend", "Low"
             strat_note = f"Downtrend is intact, but RSI ({rsi:.1f}) is oversold—watch for sharp relief bounces. Avoid chasing shorts into support (${swing_low:,.2f})."
         else:
-            strat_name = "Sell the Rally (Trend Continuation)"
-            strat_risk = "Mid"
+            strat_name, strat_risk = "Sell the Rally (Trend Continuation)", "Mid"
             strat_note = f"Price is below EMA9/21/50 with {mom_text.lower()} momentum. Favor SELL entries on retests of EMA9 (${ema9:,.2f})–EMA21 (${ema21:,.2f})."
     elif regime in ("BULLISH RECOVERY", "BEARISH PULLBACK"):
-        strat_name = "Breakout / Confirmation Entry"
-        strat_risk = "Low"
+        strat_name, strat_risk = "Breakout / Confirmation Entry", "Low"
         target_lvl = swing_high if bias == "BULLISH" else swing_low
         strat_note = f"Mixed EMA alignment ({regime.title()}). Wait for a candle close beyond ${target_lvl:,.2f} or align with your AI SIGNAL tab before sizing up."
     else:
-        strat_name = "Range Fade / Stand Aside"
-        strat_risk = "Low"
+        strat_name, strat_risk = "Range Fade / Stand Aside", "Low"
         strat_note = f"Market is consolidating between ${swing_low:,.2f} and ${swing_high:,.2f}. Keep risk at Low or WAIT for a clean breakout above/below the range."
 
     if atr_pct >= 1.5:
@@ -1081,6 +958,18 @@ def live_terminal_panel():
     atr = float(latest["ATR"])
     pip_size = asset_cfg["pip_size"]
 
+    # Check open orders for live TP hit and trigger vibration/push
+    for o in st.session_state.orders_log:
+        if o["Status"] == "OPEN" and o["Asset"] == asset_cfg["label"]:
+            hit_tp = (o["Side"] == "BUY" and entry >= float(o["TP"])) or (o["Side"] == "SELL" and entry <= float(o["TP"]))
+            if hit_tp and o["id"] not in st.session_state.notified_tp_ids:
+                o["Status"] = "CLOSED (TP)"
+                o["R_PnL"] = round(RISK_PRESETS.get(o["Risk"], {}).get("rr", 2.0), 2)
+                st.session_state.notified_tp_ids.add(o["id"])
+                tp_msg = f"{o['Side']} {o['Asset']} ({o['Risk']}) hit TP @ ${o['TP']:,.2f}"
+                st.toast(f"🎯 TP HIT · {tp_msg}", icon="🎯")
+                trigger_client_alert("TP HIT 🎯", tp_msg, [180, 80, 180, 80, 260], enable_vibration, enable_push)
+
     if signal == "BUY":
         sl_dist = compute_smart_sl_distance(df, last_idx, "BUY", atr_sl_mult, pip_size=pip_size)
         tp_dist = sl_dist * risk_reward
@@ -1107,7 +996,9 @@ def live_terminal_panel():
                 "Entry": round(entry, 2), "SL": round(sl, 2), "TP": round(tp2, 2),
                 "Status": "OPEN", "R_PnL": 0.0, "Pips": 0.0, "Risk_Pct": risk_pct,
             })
+            entry_msg = f"{signal} {asset_cfg['label']} ({risk_profile}) @ ${entry:,.2f} | SL ${sl:,.2f} | TP ${tp2:,.2f}"
             st.toast(f"NEW {signal} ({risk_profile}) · {asset_cfg['label']} @ ${entry:,.2f}", icon="⚡")
+            trigger_client_alert(f"NEW {signal} ENTRY ⚡", entry_msg, [140, 60, 140], enable_vibration, enable_push)
 
     section_headline("Live Price & FX", f"{asset_cfg['ticker']} · Bar Countdown")
     render_live_ticker(entry, usd_myr, is_cent, asset_cfg["accent"], asset_cfg["label"], timeframe, is_light_ui)
