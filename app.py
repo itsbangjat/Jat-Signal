@@ -10,7 +10,7 @@ import streamlit.components.v1 as components
 from vaderSentiment.vaderSentiment import SentimentIntensityAnalyzer
 import yfinance as yf
 
-APP_VERSION = "v1"
+APP_VERSION = "v1.1"
 MYT = timezone(timedelta(hours=8))
 
 st.set_page_config(
@@ -79,6 +79,15 @@ def _fmt_remaining(delta: timedelta) -> str:
     if days > 0:
         return f"{days}d {hours}h {mins}m"
     return f"{hours}h {mins}m"
+
+
+def _fmt_vol(val: float) -> str:
+    val = float(val or 0.0)
+    if abs(val) >= 1_000_000:
+        return f"{val / 1_000_000:.2f}M"
+    if abs(val) >= 1_000:
+        return f"{val / 1_000:.1f}K"
+    return f"{val:,.0f}"
 
 
 def get_market_session_status(mode: str, now_myt: datetime):
@@ -586,7 +595,7 @@ def predict_signal(df, min_conf, news_score_val, news_wt_pct):
 
 
 def analyze_current_trend(df):
-    """Computes live trend analytics & a rule-based strategy for the active dataframe."""
+    """Computes live trend analytics, volume comparison & a rule-based strategy."""
     latest = df.iloc[-1]
     prev = df.iloc[-2]
     close = float(latest["Close"])
@@ -598,6 +607,29 @@ def analyze_current_trend(df):
     prev_macd_h = float(prev["MACD_Hist"])
     atr = float(latest["ATR"])
     atr_pct = (atr / close) * 100.0 if close > 0 else 0.0
+
+    # Volume analytics (current vs previous candle + 20-bar SMA)
+    if "Volume" in df.columns:
+        vol_series = pd.to_numeric(df["Volume"], errors="coerce").fillna(0.0)
+    else:
+        vol_series = pd.Series(0.0, index=df.index)
+    vol_curr = float(vol_series.iloc[-1])
+    vol_prev = float(vol_series.iloc[-2])
+    vol_sma20 = float(vol_series.tail(20).mean()) if len(vol_series) >= 1 else 0.0
+    if vol_prev > 0:
+        vol_chg_pct = ((vol_curr - vol_prev) / vol_prev) * 100.0
+    else:
+        vol_chg_pct = 0.0
+    if vol_sma20 <= 0 and vol_curr <= 0:
+        vol_status = "No Feed"
+    elif vol_curr >= vol_sma20 * 1.5:
+        vol_status = "Spike"
+    elif vol_curr >= vol_sma20 * 1.1:
+        vol_status = "Elevated"
+    elif vol_curr <= vol_sma20 * 0.6:
+        vol_status = "Dry"
+    else:
+        vol_status = "Normal"
 
     window = df.tail(40)
     swing_high = float(window["High"].max())
@@ -674,6 +706,12 @@ def analyze_current_trend(df):
         "strat_name": strat_name,
         "strat_risk": strat_risk,
         "strat_note": strat_note,
+        "vol_curr": vol_curr,
+        "vol_prev": vol_prev,
+        "vol_chg_pct": vol_chg_pct,
+        "vol_sma20": vol_sma20,
+        "vol_status": vol_status,
+        "vol_series": vol_series,
     }
 
 
@@ -1005,6 +1043,38 @@ with tab2:
     render_tradingview(tv_symbol, tv_interval)
 
     ta = analyze_current_trend(df)
+
+    section_headline("Volume Analysis", f"{asset_cfg['label']} · Current vs Previous")
+    v1, v2, v3, v4 = st.columns(4)
+    v1.metric("Current Vol", _fmt_vol(ta["vol_curr"]), ta["vol_status"])
+    v2.metric("Previous Vol", _fmt_vol(ta["vol_prev"]), f"SMA20 {_fmt_vol(ta['vol_sma20'])}")
+    v3.metric("Δ vs Prev", f"{ta['vol_chg_pct']:+.1f}%", "Higher" if ta["vol_chg_pct"] >= 0 else "Lower")
+    v4.metric("Vol Ratio", f"{(ta['vol_curr'] / ta['vol_sma20']):.2f}x" if ta["vol_sma20"] > 0 else "—", "vs 20-bar avg")
+
+    vol_tail = ta["vol_series"].tail(20)
+    close_tail = df["Close"].tail(20)
+    prev_close_tail = close_tail.shift(1).fillna(close_tail)
+    v_colors = ["#10b981" if c >= p else "#f43f5e" for c, p in zip(close_tail, prev_close_tail)]
+    vol_fig = go.Figure(
+        data=[
+            go.Bar(
+                x=list(range(1, len(vol_tail) + 1)),
+                y=vol_tail.values,
+                marker_color=v_colors,
+                hovertemplate="<b>Bar -%{customdata}</b><br>Volume: <b>%{y:,.0f}</b><extra></extra>",
+                customdata=list(range(len(vol_tail), 0, -1)),
+            )
+        ]
+    )
+    if ta["vol_sma20"] > 0:
+        vol_fig.add_hline(y=ta["vol_sma20"], line_dash="dot", line_color="#38bdf8", annotation_text="SMA20", annotation_position="top left")
+    vol_fig.update_layout(
+        template="plotly_dark", paper_bgcolor="rgba(0,0,0,0)", plot_bgcolor="rgba(10,16,30,0.72)",
+        height=155, margin=dict(l=6, r=6, t=12, b=6),
+        xaxis_title="Last 20 Bars", yaxis_title="Vol",
+    )
+    st.plotly_chart(vol_fig, use_container_width=True)
+
     section_headline("Trend Analytics", f"{asset_cfg['label']} · {timeframe} · Live Snapshot")
 
     m1, m2, m3, m4 = st.columns(4)
