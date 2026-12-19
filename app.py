@@ -9,13 +9,14 @@ import requests
 import streamlit as st
 import streamlit.components.v1 as components
 
-APP_VERSION = "v2.6-alpha"
+APP_VERSION = "v2.7-alpha"
 MYT = timezone(timedelta(hours=8))
 FALLBACK_FX = 4.1834
 FIXED_RELEARN_WINDOW = 140
+HOURLY_LEARN_TTL = 3600
 
 st.set_page_config(
-    page_title="J.A.T Ai Signal · v2.6-alpha",
+    page_title="J.A.T Ai Signal · v2.7-alpha",
     page_icon="⚡",
     layout="centered",
     initial_sidebar_state="collapsed",
@@ -125,7 +126,7 @@ def render_live_ticker(entry_usd, usd_myr, is_cent, accent, label, tf_str, bar_s
       <link href="https://fonts.googleapis.com/css2?family=Orbitron:wght@700;900&family=JetBrains+Mono:wght@600;700&display=swap" rel="stylesheet">
       <style>
         body {{ margin:0; background:transparent; font-family:'JetBrains Mono',monospace; color:{fg}; font-variant-numeric:tabular-nums; }}
-        .hud {{ background:{bg}; border-left:3px solid {accent}; border-top:1px solid rgba(252,238,10,0.24); border-right:1px solid rgba(252,238,10,0.14); border-bottom:1px solid rgba(252,238,10,0.14); clip-path:polygon(0 0, calc(100% - 12px) 0, 100% 12px, 100% 100%, 12px 100%, 0 calc(100% - 12px)); padding:8px 12px; }}
+        .hud {{ background:{bg}; border-left:3px solid {accent}; border-top:1px solid rgba(252,238,10,0.28); border-right:1px solid rgba(252,238,10,0.16); border-bottom:1px solid rgba(252,238,10,0.16); clip-path:polygon(0 0, calc(100% - 12px) 0, 100% 12px, 100% 100%, 12px 100%, 0 calc(100% - 12px)); padding:8px 12px; }}
         .top {{ display:flex; justify-content:space-between; align-items:baseline; gap:10px; }}
         .price {{ font-family:'Orbitron',sans-serif; font-size:1.15rem; font-weight:900; color:#00e5a0; }}
         .tag {{ font-size:0.58rem; color:{accent}; letter-spacing:0.12em; font-weight:700; }}
@@ -228,7 +229,7 @@ light_css = """
             --cp-bg: linear-gradient(180deg, #f3f6fb 0%, #e7edf6 100%);
             --cp-panel: rgba(255, 255, 255, 0.94);
             --cp-ink: #0b1120; --cp-muted: #475569;
-            --cp-line: rgba(180, 83, 9, 0.24);
+            --cp-line: rgba(180, 83, 9, 0.28);
             --cp-yellow: #b45309; --cp-pink: #e11d48; --cp-green: #059669;
         }
 """
@@ -238,7 +239,7 @@ auto_light_css = """
                 --cp-bg: linear-gradient(180deg, #f3f6fb 0%, #e7edf6 100%);
                 --cp-panel: rgba(255, 255, 255, 0.94);
                 --cp-ink: #0b1120; --cp-muted: #475569;
-                --cp-line: rgba(180, 83, 9, 0.24);
+                --cp-line: rgba(180, 83, 9, 0.28);
                 --cp-yellow: #b45309; --cp-pink: #e11d48; --cp-green: #059669;
             }
         }
@@ -259,7 +260,7 @@ st.markdown(
                      linear-gradient(180deg, #070a12 0%, #04060b 100%);
             --cp-panel: rgba(12, 17, 29, 0.92);
             --cp-ink: #e6edf7; --cp-muted: #8b9bb4;
-            --cp-line: rgba(252, 238, 10, 0.22);
+            --cp-line: rgba(252, 238, 10, 0.24);
             --cp-yellow: #fcee0a; --cp-pink: #ff2a6d; --cp-green: #00e5a0;
             background: var(--cp-bg); color: var(--cp-ink);
             font-family: 'Inter', sans-serif; font-variant-numeric: tabular-nums;
@@ -272,10 +273,11 @@ st.markdown(
             border-bottom:1px solid var(--cp-line); padding:9px 13px;
             clip-path: polygon(0 0, calc(100% - 16px) 0, 100% 16px, 100% 100%, 0 100%);
         }}
-        .cp-gap-down {{ height: 14px; border-bottom: 1px dashed var(--cp-line); margin-bottom: 8px; opacity: 0.65; }}
+        .cp-gap-down {{ height: 14px; border-bottom: 1px dashed var(--cp-line); margin-bottom: 6px; opacity: 0.65; }}
+        .cp-gap-down-2 {{ height: 18px; margin-bottom: 6px; }}
         .cp-brand {{ font-family:'Orbitron',sans-serif; font-size:0.95rem; font-weight:900; letter-spacing:0.06em; }}
         .cp-ver {{ font-family:'JetBrains Mono',monospace; font-size:0.58rem; color:var(--cp-yellow); letter-spacing:0.08em; }}
-        .cp-live {{ font-family:'JetBrains Mono',monospace; font-size:0.6rem; font-weight:700; color:var(--cp-green); border:1px solid var(--cp-green); padding:2px 7px; letter-spacing:0.08em; }}
+        .cp-live {{ font-family:'JetBrains Mono',monospace; font-size:0.6rem; font-weight:700; color:var(--cp-yellow); border:1px solid var(--cp-yellow); padding:2px 7px; letter-spacing:0.08em; }}
         .cp-sess {{ display:flex; justify-content:space-between; align-items:center; background:var(--cp-panel); border:1px solid var(--cp-line); padding:5px 10px; margin-bottom:6px; font-family:'JetBrains Mono',monospace; font-size:0.63rem; color:var(--cp-muted); }}
         .cp-sec {{ display:flex; align-items:baseline; gap:7px; margin:10px 0 4px 0; border-bottom:1px solid var(--cp-line); padding-bottom:2px; }}
         .cp-code {{ font-family:'JetBrains Mono',monospace; font-size:0.6rem; font-weight:700; color:var(--cp-yellow); }}
@@ -291,14 +293,15 @@ st.markdown(
         .cp-ai-strip {{ display:flex; justify-content:space-between; flex-wrap:wrap; gap:6px; font-family:'JetBrains Mono',monospace; font-size:0.6rem; color:var(--cp-muted); padding:2px 2px 4px 2px; }}
         .cp-golden {{
             display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:8px;
-            background:rgba(252,238,10,0.06); border:1px solid var(--cp-yellow);
-            padding:7px 11px; margin:4px 0 6px 0; font-family:'JetBrains Mono',monospace; font-size:0.64rem;
+            background:rgba(252,238,10,0.08); border:1px solid var(--cp-yellow);
+            padding:7px 11px; margin:4px 0 5px 0; font-family:'JetBrains Mono',monospace; font-size:0.64rem;
         }}
-        .cp-levels {{ display:grid; grid-template-columns:repeat(4,1fr); gap:5px; margin:4px 0 8px 0; }}
-        @media (max-width:520px) {{ .cp-levels {{ grid-template-columns:repeat(2,1fr); }} }}
+        .cp-levels {{ display:grid; grid-template-columns:repeat(5,1fr); gap:5px; margin:4px 0 8px 0; }}
+        @media (max-width:600px) {{ .cp-levels {{ grid-template-columns:repeat(2,1fr); }} }}
         .cp-lvl {{ background:var(--cp-panel); border:1px solid var(--cp-line); padding:6px 5px; text-align:center; }}
+        .cp-lvl-sel {{ border:1px solid var(--cp-yellow); background:rgba(252,238,10,0.08); }}
         .cp-lvl-k {{ font-family:'JetBrains Mono',monospace; font-size:0.55rem; color:var(--cp-muted); letter-spacing:0.08em; }}
-        .cp-lvl-v {{ font-family:'JetBrains Mono',monospace; font-size:0.86rem; font-weight:700; margin-top:1px; }}
+        .cp-lvl-v {{ font-family:'JetBrains Mono',monospace; font-size:0.84rem; font-weight:700; margin-top:1px; }}
         .cp-lvl-s {{ font-family:'JetBrains Mono',monospace; font-size:0.55rem; color:var(--cp-muted); }}
         .cp-perf {{ display:grid; grid-template-columns:repeat(6,1fr); gap:5px; margin:3px 0 8px 0; }}
         @media (max-width:560px) {{ .cp-perf {{ grid-template-columns:repeat(3,1fr); }} }}
@@ -414,6 +417,8 @@ def compute_indicators(df: pd.DataFrame) -> pd.DataFrame:
 
     d["Donch_High"] = d["High"].rolling(20).max().bfill()
     d["Donch_Low"] = d["Low"].rolling(20).min().bfill()
+    d["Swing_High"] = d["High"].rolling(10).max().bfill()
+    d["Swing_Low"] = d["Low"].rolling(10).min().bfill()
 
     tr = pd.concat([d["High"] - d["Low"], (d["High"] - d["Close"].shift()).abs(), (d["Low"] - d["Close"].shift()).abs()], axis=1).max(axis=1)
     d["ATR"] = tr.rolling(14).mean().bfill()
@@ -501,40 +506,41 @@ def _strategy_bias_series(df: pd.DataFrame, strat: str) -> np.ndarray:
     return np.where((c > e9) & (macd > 0) & (bb_pct <= 0.75), 1, np.where((c < e9) & (macd < 0) & (bb_pct >= 0.25), -1, 0))
 
 
-@st.cache_data(ttl=60, show_spinner=False)
-def learn_all_indicators_and_strategies(active_key: str, tf: str, risk_key: str, acc_mode: str, news_bias_val: float, close_sig: tuple):
+@st.cache_data(ttl=HOURLY_LEARN_TTL, show_spinner=False)
+def learn_all_indicators_and_strategies(active_key: str, tf: str, risk_key: str, acc_mode: str, news_bias_val: float, hourly_epoch: int):
     is_cent_mode = "USC" in acc_mode
     r_cfg = RISK_PRESETS[risk_key]
     atr_mult = r_cfg["atr_mult"]
     horizon = r_cfg["horizon"]
     candidate_strats = [s for s in STRATEGY_NAMES if s.startswith("Scalp")] + STRATEGY_NAMES if risk_key == "Scalper" else STRATEGY_NAMES
 
-    # Multi-timeframe & multi-asset strategy learning
+    # Hourly full-matrix learning across ALL markets, timeframes, and risk levels
+    best_by_combo = {}
     mtf_biases = []
-    strat_scores = {s: [] for s in candidate_strats}
-    strat_hit_rates = {s: [] for s in candidate_strats}
-
-    for tf_scan in TIMEFRAMES:
-        d_scan = compute_indicators(fetch_candles(active_key, tf_scan))
-        mtf_biases.append(float(np.sign(float(d_scan["EMA_Spread"].iloc[-1]) + 0.002 * (float(d_scan["RSI"].iloc[-1]) - 50.0) / 50.0)))
-
     for k in ASSETS:
-        d_k = compute_indicators(fetch_candles(k, tf))
-        fwd_r = (d_k["Close"].shift(-horizon) - d_k["Close"]) / (d_k["ATR"].replace(0, np.nan) * atr_mult)
-        for s in candidate_strats:
-            sig = _strategy_bias_series(d_k, s)[:-horizon]
-            r_k = sig * fwd_r.iloc[:-horizon].to_numpy(dtype=float)
-            r_k = r_k[np.isfinite(r_k)]
-            if len(r_k) > 0:
-                strat_scores[s].append(float(np.mean(r_k) - (0.12 * np.std(r_k) if is_cent_mode else 0.0)))
-                strat_hit_rates[s].append(float(np.mean(r_k >= 0.35)) * 100.0)
+        for tf_scan in TIMEFRAMES:
+            d_scan = compute_indicators(fetch_candles(k, tf_scan))
+            if k == active_key:
+                mtf_biases.append(float(np.sign(float(d_scan["EMA_Spread"].iloc[-1]) + 0.002 * (float(d_scan["RSI"].iloc[-1]) - 50.0) / 50.0)))
+            for rk, r_preset in RISK_PRESETS.items():
+                h_r = r_preset["horizon"]
+                m_r = r_preset["atr_mult"]
+                fwd_r = (d_scan["Close"].shift(-h_r) - d_scan["Close"]) / (d_scan["ATR"].replace(0, np.nan) * m_r)
+                pool = [s for s in STRATEGY_NAMES if s.startswith("Scalp")] + STRATEGY_NAMES if rk == "Scalper" else STRATEGY_NAMES
+                scored = []
+                for s in pool:
+                    sig = _strategy_bias_series(d_scan, s)[:-h_r]
+                    r_k = sig * fwd_r.iloc[:-h_r].to_numpy(dtype=float)
+                    r_k = r_k[np.isfinite(r_k)]
+                    if len(r_k) > 0:
+                        score = float(np.mean(r_k) - (0.12 * np.std(r_k) if is_cent_mode else 0.0))
+                        hit = float(np.mean(r_k >= 0.35)) * 100.0
+                        scored.append((s, score, hit))
+                if scored:
+                    scored.sort(key=lambda x: x[1], reverse=True)
+                    best_by_combo[(k, tf_scan, rk)] = scored[0]
 
-    ranked = sorted(
-        [(s, float(np.mean(strat_scores[s] or [0.0])), float(np.mean(strat_hit_rates[s] or [50.0]))) for s in candidate_strats],
-        key=lambda x: x[1],
-        reverse=True,
-    )
-    best_strat, _, best_hit = ranked[0]
+    best_strat, _, best_hit = best_by_combo.get((active_key, tf, risk_key), (candidate_strats[0], 0.0, 50.0))
 
     df = compute_indicators(fetch_candles(active_key, tf))
     win = df.tail(FIXED_RELEARN_WINDOW).copy()
@@ -675,7 +681,7 @@ def build_all_tf_risk_orders(asset_key: str, close_sig: tuple):
 
 def render_tradingview(sym, interval, tv_theme_mode: str):
     html = f"""
-    <div style="height:340px;width:100%;border:1px solid rgba(252,238,10,0.24);overflow:hidden;">
+    <div style="height:340px;width:100%;border:1px solid rgba(252,238,10,0.28);overflow:hidden;">
       <div id="tv_pro" style="height:340px;width:100%;"></div>
       <script src="https://s3.tradingview.com/tv.js"></script>
       <script>
@@ -691,7 +697,7 @@ def render_tradingview(sym, interval, tv_theme_mode: str):
     components.html(html, height=350)
 
 
-# --- Header + Gap Down ---
+# --- Header + Double Gap Down ---
 st.markdown(
     f"""
     <div class="cp-hdr">
@@ -702,6 +708,7 @@ st.markdown(
         <div class="cp-live">● SYNCED</div>
     </div>
     <div class="cp-gap-down"></div>
+    <div class="cp-gap-down-2"></div>
     """,
     unsafe_allow_html=True,
 )
@@ -754,14 +761,18 @@ _, atr_sl_mult, risk_reward, conf_threshold, _, pullback_mult = (
 )
 _, _, tv_interval, bar_secs = TF_CFG[timeframe]
 
-# --- Data & AI Engine ---
+# --- Data & Hourly AI Engine ---
+now_epoch = int(time.time())
+hourly_epoch = now_epoch // HOURLY_LEARN_TTL
+next_learn_mins = max(1, int(((hourly_epoch + 1) * HOURLY_LEARN_TTL - now_epoch) // 60))
+
 usd_myr = fetch_fx()
 raw_df = fetch_candles(asset_key, timeframe)
 df = compute_indicators(raw_df)
 close_tail = tuple(np.round(df["Close"].tail(12).values, 2))
 
 strategy_name, strat_bias, ml_up_prob, cv_acc, best_hit_rate, golden_score, top_indicators, mtf_align = (
-    learn_all_indicators_and_strategies(asset_key, timeframe, risk_profile, account_mode, news_bias, (close_tail[-1], len(df)))
+    learn_all_indicators_and_strategies(asset_key, timeframe, risk_profile, account_mode, news_bias, hourly_epoch)
 )
 trend_label, trend_color, trend_note = classify_trend(df)
 
@@ -780,6 +791,9 @@ mem["prior_bias"] = float(np.clip(0.75 * mem["prior_bias"] + 0.25 * hist_edge, -
 latest_row = df.iloc[-1]
 cur_price = float(latest_row["Close"])
 cur_atr = float(latest_row["ATR"])
+swing_hi = float(latest_row["Swing_High"])
+swing_lo = float(latest_row["Swing_Low"])
+adx_now = float(latest_row["ADX"])
 pip_size = asset_cfg["pip_size"]
 
 if "signal_tracker" not in st.session_state:
@@ -805,22 +819,41 @@ def compute_current_signal_state():
     if tracker_key not in tracker or tracker[tracker_key]["signal"] != signal:
         tracker[tracker_key] = {"signal": signal, "start_epoch_ms": int(time.time() * 1000)}
 
-    sl_d = max(pip_size * 5, cur_atr * atr_sl_mult)
-    tp_d = sl_d * risk_reward
+    # Smart SL adapts to ADX regime + structure swing bounds
+    adx_scale = 0.85 if adx_now >= 30 else (1.12 if adx_now < 20 else 1.0)
+    raw_sl_d = max(pip_size * 5, cur_atr * atr_sl_mult * adx_scale)
     pull_d = cur_atr * pullback_mult
+
     if signal == "BUY":
         golden_entry = cur_price - pull_d
-        sl, tp1, tp2, color = golden_entry - sl_d, golden_entry + 0.5 * tp_d, golden_entry + tp_d, c_green
+        golden_missed = cur_price > (golden_entry + pull_d * 0.65)
+        normal_entry = cur_price if golden_missed else (cur_price + pull_d * 0.25)
+        active_entry = normal_entry if golden_missed else golden_entry
+        struct_sl = min(swing_lo - pip_size * 2, active_entry - raw_sl_d * 0.7)
+        sl = max(active_entry - raw_sl_d * 1.45, struct_sl)
+        sl_d = max(pip_size * 5, active_entry - sl)
+        tp_d = sl_d * risk_reward
+        tp1, tp2, color = active_entry + 0.5 * tp_d, active_entry + tp_d, c_green
     elif signal == "SELL":
         golden_entry = cur_price + pull_d
-        sl, tp1, tp2, color = golden_entry + sl_d, golden_entry - 0.5 * tp_d, golden_entry - tp_d, c_pink
+        golden_missed = cur_price < (golden_entry - pull_d * 0.65)
+        normal_entry = cur_price if golden_missed else (cur_price - pull_d * 0.25)
+        active_entry = normal_entry if golden_missed else golden_entry
+        struct_sl = max(swing_hi + pip_size * 2, active_entry + raw_sl_d * 0.7)
+        sl = min(active_entry + raw_sl_d * 1.45, struct_sl)
+        sl_d = max(pip_size * 5, sl - active_entry)
+        tp_d = sl_d * risk_reward
+        tp1, tp2, color = active_entry - 0.5 * tp_d, active_entry - tp_d, c_pink
     else:
         golden_entry = cur_price - pull_d if mtf_align >= 0 else cur_price + pull_d
+        normal_entry = cur_price
+        golden_missed = False
         sl = tp1 = tp2 = None
         color = c_yellow
 
     return {
         "signal": signal, "confidence": confidence, "golden_entry": golden_entry,
+        "normal_entry": normal_entry, "golden_missed": golden_missed,
         "sl": sl, "tp1": tp1, "tp2": tp2, "color": color,
         "now_myt": now_myt, "start_epoch_ms": tracker[tracker_key]["start_epoch_ms"],
     }
@@ -832,38 +865,42 @@ def live_hud():
     hud_label("05", "Live Feed & Signal", f"{account_mode} · {timeframe.upper()}")
     render_live_ticker(cur_price, usd_myr, is_cent, asset_cfg["accent"], asset_cfg["label"], timeframe, bar_secs, is_light_ui)
 
+    entry_mode_lbl = "NORMAL FALLBACK (MISSED GOLDEN)" if sig["golden_missed"] else "GOLDEN ZONE ACTIVE"
     st.markdown(
         f"""
-        <div class="cp-sig" style="border-left-color:{sig['color']};">
+        <div class="cp-sig" style="border-left-color:var(--cp-yellow);">
             <div>
                 <div style="font-family:'JetBrains Mono',monospace; font-size:0.58rem; color:var(--cp-muted);">{asset_cfg['label'].upper()} · {risk_profile.upper()}</div>
                 <div style="font-family:'Orbitron',sans-serif; font-size:1.3rem; font-weight:900; color:{sig['color']}; line-height:1.1;">{sig['signal']}</div>
             </div>
             <div style="text-align:right; font-family:'JetBrains Mono',monospace;">
-                <div style="font-size:0.74rem; font-weight:700;">{sig['confidence']:.1f}% · GOLDEN {golden_score:.0f}/100</div>
-                <div style="font-size:0.6rem; color:var(--cp-yellow);">{strategy_name}</div>
+                <div style="font-size:0.74rem; font-weight:700; color:var(--cp-yellow);">{sig['confidence']:.1f}% · GOLDEN {golden_score:.0f}/100</div>
+                <div style="font-size:0.6rem; color:var(--cp-ink);">{strategy_name}</div>
                 <div style="font-size:0.55rem; color:var(--cp-muted);">{sig['now_myt'].strftime('%I:%M:%S %p')} MYT</div>
             </div>
         </div>
         <div class="cp-golden">
-            <span>★ GOLDEN ENTRY ({risk_profile.upper()}): <b style="color:var(--cp-yellow);">${sig['golden_entry']:,.2f}</b></span>
-            <span style="color:var(--cp-muted);">MTF {mtf_align:+.2f} · NEWS {news_bias:+.2f}</span>
+            <span>★ GOLDEN: <b style="color:var(--cp-yellow);">${sig['golden_entry']:,.2f}</b> · NORMAL: <b>${sig['normal_entry']:,.2f}</b></span>
+            <span style="color:var(--cp-yellow); font-weight:700;">{entry_mode_lbl}</span>
         </div>
         <div class="cp-ai-strip">
-            <span>AI: {', '.join(top_indicators)}</span>
+            <span>1H AI LEARN: next in {next_learn_mins}m · {', '.join(top_indicators)}</span>
             <span>CYCLE #{mem['cycles']} · CV {cv_acc:.1f}%</span>
         </div>
         """,
         unsafe_allow_html=True,
     )
-    render_signal_timer_js(sig["start_epoch_ms"], sig["color"], is_light_ui)
+    render_signal_timer_js(sig["start_epoch_ms"], c_yellow, is_light_ui)
 
     if sig["sl"] is not None:
+        g_cls = "" if sig["golden_missed"] else "cp-lvl-sel"
+        n_cls = "cp-lvl-sel" if sig["golden_missed"] else ""
         st.markdown(
             f"""
             <div class="cp-levels">
-                <div class="cp-lvl"><div class="cp-lvl-k">GOLDEN</div><div class="cp-lvl-v" style="color:var(--cp-yellow);">${sig['golden_entry']:,.2f}</div><div class="cp-lvl-s">RM {sig['golden_entry'] * usd_myr:,.2f}</div></div>
-                <div class="cp-lvl"><div class="cp-lvl-k">SL</div><div class="cp-lvl-v" style="color:var(--cp-pink);">${sig['sl']:,.2f}</div><div class="cp-lvl-s">RM {sig['sl'] * usd_myr:,.2f}</div></div>
+                <div class="cp-lvl {g_cls}"><div class="cp-lvl-k">GOLDEN</div><div class="cp-lvl-v" style="color:var(--cp-yellow);">${sig['golden_entry']:,.2f}</div><div class="cp-lvl-s">RM {sig['golden_entry'] * usd_myr:,.2f}</div></div>
+                <div class="cp-lvl {n_cls}"><div class="cp-lvl-k">NORMAL</div><div class="cp-lvl-v" style="color:var(--cp-yellow);">${sig['normal_entry']:,.2f}</div><div class="cp-lvl-s">RM {sig['normal_entry'] * usd_myr:,.2f}</div></div>
+                <div class="cp-lvl"><div class="cp-lvl-k">SMART SL</div><div class="cp-lvl-v" style="color:var(--cp-pink);">${sig['sl']:,.2f}</div><div class="cp-lvl-s">RM {sig['sl'] * usd_myr:,.2f}</div></div>
                 <div class="cp-lvl"><div class="cp-lvl-k">TP1</div><div class="cp-lvl-v" style="color:var(--cp-green);">${sig['tp1']:,.2f}</div><div class="cp-lvl-s">RM {sig['tp1'] * usd_myr:,.2f}</div></div>
                 <div class="cp-lvl"><div class="cp-lvl-k">TP2 ({risk_reward}R)</div><div class="cp-lvl-v" style="color:var(--cp-yellow);">${sig['tp2']:,.2f}</div><div class="cp-lvl-s">RM {sig['tp2'] * usd_myr:,.2f}</div></div>
             </div>
@@ -871,7 +908,7 @@ def live_hud():
             unsafe_allow_html=True,
         )
     else:
-        st.caption(f"Spot **${cur_price:,.2f}** · Golden **${sig['golden_entry']:,.2f}** · ATR **${cur_atr:,.2f}**")
+        st.caption(f"Spot **${cur_price:,.2f}** · Golden **${sig['golden_entry']:,.2f}** · Normal **${sig['normal_entry']:,.2f}**")
 
 
 live_hud()
@@ -915,7 +952,7 @@ stoch_val = float(latest_row["Stoch_K"])
 
 st.markdown(
     f"""
-    <div class="cp-trend" style="border-left-color:{trend_color};">
+    <div class="cp-trend" style="border-left-color:var(--cp-yellow);">
         <b style="color:{trend_color};">{trend_label}</b> · {trend_note}
     </div>
     <div class="cp-conds">
