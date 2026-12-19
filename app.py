@@ -4,13 +4,14 @@ import feedparser
 import numpy as np
 import pandas as pd
 import plotly.graph_objects as go
+import requests
 from sklearn.ensemble import RandomForestClassifier
 import streamlit as st
 import streamlit.components.v1 as components
 from vaderSentiment.vaderSentiment import SentimentIntensityAnalyzer
 import yfinance as yf
 
-APP_VERSION = "v1.1"
+APP_VERSION = "v1.2"
 MYT = timezone(timedelta(hours=8))
 
 st.set_page_config(
@@ -432,7 +433,7 @@ section_headline("Timeframe", "Candle interval")
 timeframe = st.segmented_control(
     "Timeframe",
     options=TIMEFRAMES,
-    default="1m",
+    default="1h",
     width="stretch",
     label_visibility="collapsed",
 ) or "1h"
@@ -608,7 +609,7 @@ def analyze_current_trend(df):
     atr = float(latest["ATR"])
     atr_pct = (atr / close) * 100.0 if close > 0 else 0.0
 
-    # Volume analytics (current vs previous candle + 20-bar SMA)
+    # Executed volume analytics (current vs previous candle + 20-bar SMA)
     if "Volume" in df.columns:
         vol_series = pd.to_numeric(df["Volume"], errors="coerce").fillna(0.0)
     else:
@@ -713,6 +714,70 @@ def analyze_current_trend(df):
         "vol_status": vol_status,
         "vol_series": vol_series,
     }
+
+
+@st.cache_data(ttl=10)
+def fetch_binance_l2_book(symbol: str = "BTCUSDT", limit: int = 1000):
+    """Fetches a live L2 order book snapshot (resting bids/asks) from Binance Spot API."""
+    try:
+        resp = requests.get(
+            "https://api.binance.com/api/v3/depth",
+            params={"symbol": symbol, "limit": limit},
+            timeout=6,
+        )
+        if resp.status_code != 200:
+            return None, f"HTTP {resp.status_code}"
+        data = resp.json()
+        bids = [(float(p), float(q)) for p, q in data.get("bids", [])]
+        asks = [(float(p), float(q)) for p, q in data.get("asks", [])]
+        return {"bids": bids, "asks": asks}, None
+    except Exception as exc:
+        return None, str(exc)
+
+
+@st.cache_data(ttl=120)
+def compute_mtf_sr_zones(sym: str, lookback_bars: int = 40):
+    """Computes Support/Resistance zones across multiple timeframes (15m, 1h, 1d)."""
+    specs = [
+        ("15m", "5d", "15m"),
+        ("1h", "1mo", "1h"),
+        ("1d", "6mo", "1d"),
+    ]
+    zones = []
+    for label, per, interval in specs:
+        try:
+            d = fetch_yf_data(sym, per, interval)
+            if d is None or len(d) < 10:
+                continue
+            w = d.tail(lookback_bars)
+            sup = float(w["Low"].min())
+            res = float(w["High"].max())
+            zones.append({"TF": label, "Type": "SUPPORT", "Level": sup})
+            zones.append({"TF": label, "Type": "RESISTANCE", "Level": res})
+        except Exception:
+            continue
+    return zones
+
+
+def map_resting_liquidity_to_zones(zones, book, band_pct: float = 0.25):
+    """Aggregates real L2 resting bids (BUY) & resting asks (SELL) within ±band_pct of each S/R zone."""
+    rows = []
+    for z in zones:
+        lvl = z["Level"]
+        lo, hi = lvl * (1 - band_pct / 100.0), lvl * (1 + band_pct / 100.0)
+        bid_qty = sum(q for p, q in book["bids"] if lo <= p <= hi)
+        ask_qty = sum(q for p, q in book["asks"] if lo <= p <= hi)
+        total = bid_qty + ask_qty
+        bid_share = (bid_qty / total * 100.0) if total > 0 else 0.0
+        rows.append({
+            "TF": z["TF"],
+            "Zone": z["Type"],
+            "Price ($)": round(lvl, 2),
+            "Resting Bids (BUY)": round(bid_qty, 4),
+            "Resting Asks (SELL)": round(ask_qty, 4),
+            "Bid Share %": round(bid_share, 1),
+        })
+    return pd.DataFrame(rows)
 
 
 def build_risk_orders_from_history(df, asset_label, tf_str):
@@ -1042,9 +1107,68 @@ with tab2:
     section_headline("Live Chart", f"{tv_symbol} · {timeframe} · {sess_status}")
     render_tradingview(tv_symbol, tv_interval)
 
+    section_headline("Live Resting Liquidity (M-TF S/R)", "BUY = Resting Bids · SELL = Resting Asks (Separate from Executed Flow)")
+    band_pct = st.slider("Liquidity Band Around Each S/R Zone (±%)", 0.10, 1.00, 0.25, 0.05, key="liq_band_pct")
+    mtf_zones = compute_mtf_sr_zones(asset_cfg["ticker"])
+
+    if asset_key == "BITCOIN":
+        book, book_err = fetch_binance_l2_book("BTCUSDT", limit=1000)
+        if book_err or not book:
+            st.warning(f"Live L2 order book unavailable right now: {book_err}")
+        elif not mtf_zones:
+            st.info("Could not compute multi-timeframe S/R zones right now.")
+        else:
+            liq_df = map_resting_liquidity_to_zones(mtf_zones, book, band_pct=band_pct)
+            tot_bids = float(liq_df["Resting Bids (BUY)"].sum())
+            tot_asks = float(liq_df["Resting Asks (SELL)"].sum())
+            denom = tot_bids + tot_asks
+            pressure = (tot_bids / denom) if denom > 0 else 0.5
+
+            l1, l2, l3 = st.columns(3)
+            l1.metric("Total Resting Bids (BUY)", f"{tot_bids:,.3f} BTC", "Limit Buy Depth")
+            l2.metric("Total Resting Asks (SELL)", f"{tot_asks:,.3f} BTC", "Limit Sell Depth")
+            l3.metric("Book Pressure (Bid Ratio)", f"{pressure:.2f}", "0 = Ask · 1 = Bid")
+
+            st.dataframe(liq_df, use_container_width=True, hide_index=True)
+
+            liq_labels = [f"{r['TF']} {r['Zone'][:3]} ${r['Price ($)']:,.0f}" for _, r in liq_df.iterrows()]
+            liq_fig = go.Figure()
+            liq_fig.add_trace(go.Bar(
+                name="Resting Bids (BUY)",
+                x=liq_labels,
+                y=liq_df["Resting Bids (BUY)"],
+                marker_color="#10b981",
+            ))
+            liq_fig.add_trace(go.Bar(
+                name="Resting Asks (SELL)",
+                x=liq_labels,
+                y=liq_df["Resting Asks (SELL)"],
+                marker_color="#f43f5e",
+            ))
+            liq_fig.update_layout(
+                barmode="group",
+                template="plotly_dark",
+                paper_bgcolor="rgba(0,0,0,0)",
+                plot_bgcolor="rgba(10,16,30,0.72)",
+                height=190,
+                margin=dict(l=6, r=6, t=14, b=6),
+                legend=dict(orientation="h", y=1.16, x=1, xanchor="right", font=dict(size=10)),
+                yaxis_title="BTC Depth",
+            )
+            st.plotly_chart(liq_fig, use_container_width=True)
+            st.caption("Source: Binance Spot L2 Depth (`BTCUSDT`, top 1,000 levels). Resting limit orders can be cancelled in milliseconds and are separate from executed volume below.")
+    else:
+        st.info(
+            f"**{asset_cfg['label']} (`{asset_cfg['ticker']}`) has no live Level 2 resting order book in `yfinance`.** "
+            "Resting bids/asks require a paid CME/broker Market Depth (DOM) feed. Below are the **multi-timeframe S/R price zones** only; "
+            "see **Executed Flow (Volume Analysis)** underneath for executed volume."
+        )
+        if mtf_zones:
+            st.dataframe(pd.DataFrame(mtf_zones), use_container_width=True, hide_index=True)
+
     ta = analyze_current_trend(df)
 
-    section_headline("Volume Analysis", f"{asset_cfg['label']} · Current vs Previous")
+    section_headline("Executed Flow (Volume Analysis)", f"{asset_cfg['label']} · Current vs Previous")
     v1, v2, v3, v4 = st.columns(4)
     v1.metric("Current Vol", _fmt_vol(ta["vol_curr"]), ta["vol_status"])
     v2.metric("Previous Vol", _fmt_vol(ta["vol_prev"]), f"SMA20 {_fmt_vol(ta['vol_sma20'])}")
