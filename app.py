@@ -278,7 +278,7 @@ st.markdown(
         .cp-ver {{ font-family:'JetBrains Mono',monospace; font-size:0.58rem; color:var(--cp-yellow); letter-spacing:0.08em; }}
         .cp-live {{ font-family:'JetBrains Mono',monospace; font-size:0.6rem; font-weight:700; color:var(--cp-yellow); border:1px solid var(--cp-yellow); padding:2px 7px; letter-spacing:0.08em; }}
         .cp-sess {{ display:flex; justify-content:space-between; align-items:center; background:var(--cp-panel); border:1px solid var(--cp-line); padding:5px 10px; margin-bottom:6px; font-family:'JetBrains Mono',monospace; font-size:0.63rem; color:var(--cp-muted); }}
-        .cp-sec {{ display:flex; align-items:baseline; gap:7px; margin:10px 0 4px 0; border-bottom:1px solid var(--cp-line); padding-bottom:2px; }}
+        .cp-sec {{ display:flex; align-items:baseline; gap:7px; margin:10px 0 4px 0; }}
         .cp-code {{ font-family:'JetBrains Mono',monospace; font-size:0.6rem; font-weight:700; color:var(--cp-yellow); }}
         .cp-title {{ font-family:'Orbitron',sans-serif; font-size:0.65rem; font-weight:800; letter-spacing:0.1em; text-transform:uppercase; }}
         .cp-meta {{ margin-left:auto; font-family:'JetBrains Mono',monospace; font-size:0.56rem; color:var(--cp-muted); }}
@@ -295,8 +295,8 @@ st.markdown(
             background:rgba(252,238,10,0.08); border:1px solid var(--cp-yellow);
             padding:7px 11px; margin:4px 0 5px 0; font-family:'JetBrains Mono',monospace; font-size:0.64rem;
         }}
-        .cp-levels {{ display:grid; grid-template-columns:repeat(5,1fr); gap:5px; margin:4px 0 8px 0; }}
-        @media (max-width:600px) {{ .cp-levels {{ grid-template-columns:repeat(2,1fr); }} }}
+        .cp-levels {{ display:grid; grid-template-columns:repeat(6,1fr); gap:5px; margin:4px 0 8px 0; }}
+        @media (max-width:640px) {{ .cp-levels {{ grid-template-columns:repeat(2,1fr); }} }}
         .cp-lvl {{ background:var(--cp-panel); border:1px solid var(--cp-line); padding:6px 5px; text-align:center; }}
         .cp-lvl-exec {{ border:1px solid var(--cp-yellow); background:rgba(252,238,10,0.09); }}
         .cp-lvl-tp {{ border-color:rgba(0,229,160,0.35); }}
@@ -841,6 +841,7 @@ def compute_current_signal_state():
     adx_scale = 0.85 if adx_now >= 30 else (1.12 if adx_now < 20 else 1.0)
     raw_sl_d = max(pip_size * 5, cur_atr * atr_sl_mult * adx_scale)
     pull_d = cur_atr * pullback_mult
+    normal_entry = cur_price
 
     if signal == "BUY":
         golden_entry = cur_price - pull_d
@@ -861,7 +862,8 @@ def compute_current_signal_state():
         sl = tp1 = tp2 = tp3 = None
 
     return {
-        "signal": signal, "confidence": confidence, "golden_entry": golden_entry,
+        "signal": signal, "confidence": confidence,
+        "golden_entry": golden_entry, "normal_entry": normal_entry,
         "sl": sl, "tp1": tp1, "tp2": tp2, "tp3": tp3,
         "now_myt": now_myt, "start_epoch_ms": tracker[tracker_key]["start_epoch_ms"],
     }
@@ -892,7 +894,7 @@ def signal_section():
             </div>
         </div>
         <div class="cp-golden">
-            <span>★ GOLDEN ENTRY: <b style="color:var(--cp-yellow);">${sig['golden_entry']:,.2f}</b></span>
+            <span>★ GOLDEN: <b style="color:var(--cp-yellow);">${sig['golden_entry']:,.2f}</b> · NORMAL: <b style="color:var(--cp-yellow);">${sig['normal_entry']:,.2f}</b></span>
             <span style="color:var(--cp-yellow); font-weight:700;">EXECUTION LOCKED</span>
         </div>
         <div class="cp-ai-strip">
@@ -909,6 +911,7 @@ def signal_section():
             f"""
             <div class="cp-levels">
                 <div class="cp-lvl cp-lvl-exec"><div class="cp-lvl-k">GOLDEN</div><div class="cp-lvl-v" style="color:var(--cp-yellow);">${sig['golden_entry']:,.2f}</div><div class="cp-lvl-s">RM {sig['golden_entry'] * usd_myr:,.2f}</div></div>
+                <div class="cp-lvl cp-lvl-exec"><div class="cp-lvl-k">NORMAL</div><div class="cp-lvl-v" style="color:var(--cp-yellow);">${sig['normal_entry']:,.2f}</div><div class="cp-lvl-s">RM {sig['normal_entry'] * usd_myr:,.2f}</div></div>
                 <div class="cp-lvl cp-lvl-sl"><div class="cp-lvl-k">SMART SL</div><div class="cp-lvl-v" style="color:var(--cp-sl);">${sig['sl']:,.2f}</div><div class="cp-lvl-s">RM {sig['sl'] * usd_myr:,.2f}</div></div>
                 <div class="cp-lvl cp-lvl-tp"><div class="cp-lvl-k">TP1</div><div class="cp-lvl-v" style="color:var(--cp-tp);">${sig['tp1']:,.2f}</div><div class="cp-lvl-s">RM {sig['tp1'] * usd_myr:,.2f}</div></div>
                 <div class="cp-lvl cp-lvl-tp"><div class="cp-lvl-k">TP2</div><div class="cp-lvl-v" style="color:var(--cp-tp);">${sig['tp2']:,.2f}</div><div class="cp-lvl-s">RM {sig['tp2'] * usd_myr:,.2f}</div></div>
@@ -918,7 +921,7 @@ def signal_section():
             unsafe_allow_html=True,
         )
     else:
-        st.caption(f"Spot **${cur_price:,.2f}** · Golden **${sig['golden_entry']:,.2f}**")
+        st.caption(f"Spot **${cur_price:,.2f}** · Golden **${sig['golden_entry']:,.2f}** · Normal **${sig['normal_entry']:,.2f}**")
 
 
 live_feed_section()
