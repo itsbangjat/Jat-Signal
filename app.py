@@ -1,5 +1,6 @@
 from datetime import datetime, timedelta, timezone
 import math
+import time
 from urllib.parse import quote
 
 import numpy as np
@@ -9,13 +10,13 @@ import requests
 import streamlit as st
 import streamlit.components.v1 as components
 
-APP_VERSION = "v1.6"
+APP_VERSION = "v1.7"
 MYT = timezone(timedelta(hours=8))
 FALLBACK_FX = 4.1834
 FIXED_RELEARN_WINDOW = 120
 
 st.set_page_config(
-    page_title="J.A.T Ai Signal [Beta] · v1.6",
+    page_title="J.A.T Ai Signal [Beta] · v1.7",
     page_icon="⚡",
     layout="centered",
     initial_sidebar_state="collapsed",
@@ -25,17 +26,20 @@ ASSETS = {
     "GOLD": {
         "label": "Gold", "ticker": "GC=F", "tv_symbol": "OANDA:XAUUSD",
         "accent": "#fbbf24", "icon": "🥇", "session_mode": "futures_cme",
-        "session_text": "CME Mon–Sat 07:00–06:00 MYT (STD)", "pip_size": 0.1, "base": 2680.0, "crypto": False,
+        "session_text": "MYT Mon 07:00 – Sat 06:00 (Break 06:00–07:00)",
+        "pip_size": 0.1, "base": 2680.0, "crypto": False,
     },
     "BITCOIN": {
         "label": "Bitcoin", "ticker": "BTC-USD", "tv_symbol": "BINANCE:BTCUSDT",
         "accent": "#f97316", "icon": "₿", "session_mode": "crypto_24_7",
-        "session_text": "24/7 Continuous (No close)", "pip_size": 1.0, "base": 94500.0, "crypto": True,
+        "session_text": "MYT 24/7 Continuous (No close)",
+        "pip_size": 1.0, "base": 94500.0, "crypto": True,
     },
     "OIL": {
         "label": "Oil", "ticker": "CL=F", "tv_symbol": "TVC:USOIL",
         "accent": "#38bdf8", "icon": "🛢️", "session_mode": "futures_cme",
-        "session_text": "CME Mon–Sat 07:00–06:00 MYT (STD)", "pip_size": 0.01, "base": 71.4, "crypto": False,
+        "session_text": "MYT Mon 07:00 – Sat 06:00 (Break 06:00–07:00)",
+        "pip_size": 0.01, "base": 71.4, "crypto": False,
     },
 }
 
@@ -71,31 +75,86 @@ def _fmt_remaining(delta: timedelta) -> str:
 
 
 def get_market_session_status(mode: str, now_myt: datetime):
+    """Returns market status strictly in Malaysia Time (MYT, UTC+8).
+    CME Globex Standard Time (Nov–Mar): Sun 18:00 ET – Fri 17:00 ET
+    = Mon 07:00 MYT – Sat 06:00 MYT, with daily break 06:00–07:00 MYT (Tue–Fri).
+    """
     if mode == "crypto_24_7":
-        return "24/7 OPEN", "#10b981", "No close"
-    wd = now_myt.weekday()
-    day_start = now_myt.replace(hour=0, minute=0, second=0, microsecond=0)
-    open_today = day_start + timedelta(hours=7)
-    close_today = day_start + timedelta(hours=6)
+        return "24/7 OPEN", "#10b981", "No close (MYT)"
 
+    wd = now_myt.weekday()  # Mon=0 ... Sat=5, Sun=6
+    day_start = now_myt.replace(hour=0, minute=0, second=0, microsecond=0)
+    open_today = day_start + timedelta(hours=7)   # 07:00 MYT
+    close_today = day_start + timedelta(hours=6)  # 06:00 MYT
+
+    # Saturday: open until 06:00 MYT, then closed until Monday 07:00 MYT
     if wd == 5:
         if now_myt < close_today:
-            return "OPEN", "#10b981", f"Closes in {_fmt_remaining(close_today - now_myt)}"
-        return "WEEKEND CLOSED", "#f43f5e", f"Opens in {_fmt_remaining(day_start + timedelta(days=1, hours=7) - now_myt)}"
+            return "OPEN", "#10b981", f"Closes Sat 06:00 MYT ({_fmt_remaining(close_today - now_myt)})"
+        next_open = day_start + timedelta(days=2, hours=7)
+        return "WEEKEND CLOSED", "#f43f5e", f"Opens Mon 07:00 MYT ({_fmt_remaining(next_open - now_myt)})"
+
+    # Sunday: closed all day until Monday 07:00 MYT
     if wd == 6:
-        if now_myt < open_today:
-            return "WEEKEND CLOSED", "#f43f5e", f"Opens in {_fmt_remaining(open_today - now_myt)}"
-        return "OPEN", "#10b981", f"Closes in {_fmt_remaining(day_start + timedelta(days=1, hours=6) - now_myt)}"
-    if close_today <= now_myt < open_today:
-        return "MAINT. BREAK", "#fbbf24", f"Opens in {_fmt_remaining(open_today - now_myt)}"
-    if now_myt < close_today:
-        return "OPEN", "#10b981", f"Closes in {_fmt_remaining(close_today - now_myt)}"
-    return "OPEN", "#10b981", f"Closes in {_fmt_remaining(day_start + timedelta(days=1, hours=6) - now_myt)}"
+        next_open = day_start + timedelta(days=1, hours=7)
+        return "WEEKEND CLOSED", "#f43f5e", f"Opens Mon 07:00 MYT ({_fmt_remaining(next_open - now_myt)})"
+
+    # Monday: closed before 07:00 MYT, opens at 07:00 MYT
+    if wd == 0 and now_myt < open_today:
+        return "WEEKEND CLOSED", "#f43f5e", f"Opens 07:00 MYT ({_fmt_remaining(open_today - now_myt)})"
+
+    # Tuesday–Friday daily maintenance break: 06:00–07:00 MYT
+    if 1 <= wd <= 4 and close_today <= now_myt < open_today:
+        return "MAINT. BREAK", "#fbbf24", f"Reopens 07:00 MYT ({_fmt_remaining(open_today - now_myt)})"
+
+    # Otherwise currently open: next close is today 06:00 MYT (if < 06:00) or tomorrow 06:00 MYT
+    next_close = close_today if now_myt < close_today else (day_start + timedelta(days=1, hours=6))
+    return "OPEN", "#10b981", f"Closes 06:00 MYT ({_fmt_remaining(next_close - now_myt)})"
 
 
 def section_headline(title: str, subtitle: str = ""):
     sub_html = f"<span class='sec-sub'>{subtitle}</span>" if subtitle else ""
     st.markdown(f"<div class='sec-head'><span class='sec-title'>{title}</span>{sub_html}</div>", unsafe_allow_html=True)
+
+
+def render_signal_timer_js(start_epoch_ms: int, label_color: str, is_light: bool):
+    fg = "#0f172a" if is_light else "#e2e8f0"
+    sub = "#475569" if is_light else "#94a3b8"
+    bg = "rgba(255,255,255,0.88)" if is_light else "rgba(15,23,42,0.75)"
+    html = f"""
+    <!DOCTYPE html><html><head>
+      <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@600;700&display=swap" rel="stylesheet">
+      <style>
+        body {{ margin:0; background:transparent; font-family:'JetBrains Mono',monospace; color:{fg}; }}
+        .pill {{
+            display:flex; justify-content:space-between; align-items:center;
+            background:{bg}; border:1px solid {label_color}66; border-radius:10px;
+            padding:6px 12px; font-size:0.70rem;
+        }}
+        .lbl {{ color:{sub}; font-weight:600; }}
+        .val {{ color:{label_color}; font-weight:700; letter-spacing:0.04em; }}
+      </style>
+    </head><body>
+      <div class="pill">
+        <span class="lbl">⏱ CURRENT SIGNAL RUNNING</span>
+        <span id="sig_t" class="val">00:00:00</span>
+      </div>
+      <script>
+        const startMs = {start_epoch_ms};
+        function updateTimer() {{
+          const elapsed = Math.max(0, Math.floor((Date.now() - startMs) / 1000));
+          const h = Math.floor(elapsed / 3600);
+          const m = Math.floor((elapsed % 3600) / 60);
+          const s = elapsed % 60;
+          const pad = (n) => String(n).padStart(2, '0');
+          document.getElementById('sig_t').textContent = `${{pad(h)}}:${{pad(m)}}:${{pad(s)}}`;
+        }}
+        updateTimer();
+        setInterval(updateTimer, 1000);
+      </script>
+    </body></html>
+    """
+    components.html(html, height=40)
 
 
 # --- Sidebar Controls ---
@@ -174,8 +233,8 @@ st.markdown(
         .sec-head {{ display: flex; justify-content: space-between; align-items: center; margin: 7px 0 3px 0; padding-left: 7px; border-left: 2px solid {accent_blue}; }}
         .sec-title {{ font-family: 'Orbitron', sans-serif; font-size: 0.62rem; font-weight: 700; letter-spacing: 0.1em; color: var(--text-muted); text-transform: uppercase; }}
         .sec-sub {{ font-family: 'JetBrains Mono', monospace; font-size: 0.58rem; color: var(--text-dim); }}
-        .session-bar {{ display: flex; justify-content: space-between; align-items: center; gap: 8px; background: var(--box-bg); border: 1px solid var(--border-accent); border-radius: 10px; padding: 7px 11px; margin: 3px 0 7px 0; font-family: 'JetBrains Mono', monospace; font-size: 0.67rem; color: var(--text-muted); }}
-        .pro-card {{ background: var(--card-bg); border-radius: 14px; padding: 14px; margin: 4px 0 7px 0; border: 1px solid var(--border-subtle); text-align: center; box-shadow: 0 8px 24px rgba(0, 0, 0, 0.14); }}
+        .session-bar {{ display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 6px; background: var(--box-bg); border: 1px solid var(--border-accent); border-radius: 10px; padding: 7px 11px; margin: 3px 0 7px 0; font-family: 'JetBrains Mono', monospace; font-size: 0.66rem; color: var(--text-muted); }}
+        .pro-card {{ background: var(--card-bg); border-radius: 14px; padding: 14px; margin: 4px 0 6px 0; border: 1px solid var(--border-subtle); text-align: center; box-shadow: 0 8px 24px rgba(0, 0, 0, 0.14); }}
         .level-grid {{ display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin: 4px 0 7px 0; }}
         .level-box {{ background: var(--box-bg); border: 1px solid var(--border-subtle); border-radius: 11px; padding: 8px; text-align: center; }}
         .level-label {{ font-size: 0.62rem; color: var(--text-dim); letter-spacing: 0.08em; font-weight: 700; }}
@@ -239,7 +298,7 @@ st.markdown(
     unsafe_allow_html=True,
 )
 
-# --- Market Session Timer ---
+# --- Market Session Timer (Malaysia Time) ---
 current_asset_key = st.session_state.get("market_selector", "GOLD") or "GOLD"
 top_cfg = ASSETS[current_asset_key]
 now_myt_top = datetime.now(MYT)
@@ -285,7 +344,7 @@ risk_profile = st.segmented_control(
 
 p = RISK_PRESETS[risk_profile]
 risk_pct, atr_sl_mult, risk_reward, conf_threshold = p["risk_pct"], p["atr_mult"], p["rr"], p["conf"]
-_, _, tv_interval, bar_secs = TF_CFG[timeframe]
+_, _, tv_interval, _ = TF_CFG[timeframe]
 
 
 @st.cache_data(ttl=45, show_spinner=False)
@@ -575,73 +634,6 @@ def build_all_tf_risk_orders(asset_key: str, close_sig: tuple):
     return pd.DataFrame(rows)
 
 
-def render_live_ticker(entry_usd, usd_myr, is_cent, accent, label, tf_str, light_mode: bool):
-    card_bg = "linear-gradient(135deg, rgba(255,255,255,0.98), rgba(241,245,249,0.96))" if light_mode else "linear-gradient(135deg, rgba(15,23,42,0.96), rgba(5,9,18,0.98))"
-    text_fg = "#0f172a" if light_mode else "#e2e8f0"
-    muted_fg = "#475569" if light_mode else "#94a3b8"
-    track_bg = "rgba(15,23,42,0.12)" if light_mode else "rgba(30,41,59,0.9)"
-    fx_color = "#0284c7" if light_mode else "#38bdf8"
-    tick_step = max(entry_usd * 0.00015, 0.01)
-
-    html = f"""
-    <!DOCTYPE html><html><head>
-      <link href="https://fonts.googleapis.com/css2?family=Orbitron:wght@700;900&family=JetBrains+Mono:wght@600;700&display=swap" rel="stylesheet">
-      <style>
-        body {{ margin:0; background:transparent; font-family:'JetBrains Mono',monospace; color:{text_fg}; }}
-        .wrap {{ background:{card_bg}; border:1px solid {accent}77; border-radius:12px; padding:10px 13px; }}
-        .top {{ display:flex; justify-content:space-between; align-items:center; }}
-        .price {{ font-family:'Orbitron',sans-serif; font-size:1.25rem; font-weight:900; color:#059669; }}
-        .sub {{ font-size:0.64rem; color:{muted_fg}; }}
-        .bar-wrap {{ margin-top:7px; display:flex; align-items:center; gap:8px; font-size:0.62rem; }}
-        .bar-track {{ flex:1; height:5px; border-radius:999px; background:{track_bg}; overflow:hidden; }}
-        .bar-fill {{ height:100%; width:0%; background:linear-gradient(90deg,{fx_color},{accent}); }}
-      </style>
-    </head><body>
-      <div class="wrap">
-        <div class="top">
-          <div>
-            <div style="font-size:0.6rem; color:{accent}; letter-spacing:0.1em; font-weight:700;">{label.upper()} TICK</div>
-            <div id="p" class="price">${entry_usd:,.2f}</div>
-            <div id="pm" class="sub">≈ RM {(entry_usd * usd_myr):,.2f}</div>
-          </div>
-          <div style="text-align:right;">
-            <div style="font-size:0.6rem; color:{muted_fg};">USD/MYR · 1 USD→MYR</div>
-            <div style="font-family:'Orbitron',sans-serif; font-size:0.86rem; font-weight:700; color:{fx_color};">RM {usd_myr:.4f}</div>
-            <div class="sub">1 USD = RM {usd_myr:.4f} MYR · {"USC" if is_cent else "USD"}</div>
-          </div>
-        </div>
-        <div class="bar-wrap">
-          <span style="color:{muted_fg};">{tf_str.upper()} CLOSE</span>
-          <div class="bar-track"><div id="bar" class="bar-fill"></div></div>
-          <span id="cd" style="font-weight:700; min-width:58px; text-align:right;">--:--</span>
-        </div>
-      </div>
-      <script>
-        const base = {entry_usd}, fx = {usd_myr}, step = {tick_step}, barSec = {bar_secs};
-        let cur = base;
-        setInterval(() => {{
-          const d = (Math.random() - 0.495) * step;
-          cur = Math.max(base * 0.992, Math.min(base * 1.008, cur + d));
-          const pe = document.getElementById("p");
-          pe.textContent = "$" + cur.toLocaleString("en-US", {{minimumFractionDigits:2, maximumFractionDigits:2}});
-          pe.style.color = d >= 0 ? "#059669" : "#e11d48";
-          document.getElementById("pm").textContent = "≈ RM " + (cur * fx).toLocaleString("en-US", {{minimumFractionDigits:2, maximumFractionDigits:2}});
-        }}, 900);
-        function tickClock() {{
-          const nowSec = Math.floor(Date.now() / 1000), elapsed = nowSec % barSec, rem = barSec - elapsed;
-          document.getElementById("bar").style.width = Math.min(100, (elapsed / barSec) * 100).toFixed(1) + "%";
-          const h = Math.floor(rem / 3600), m = Math.floor((rem % 3600) / 60), s = rem % 60;
-          document.getElementById("cd").textContent = h > 0
-            ? String(h).padStart(2,'0')+":"+String(m).padStart(2,'0')+":"+String(s).padStart(2,'0')
-            : String(m).padStart(2,'0')+":"+String(s).padStart(2,'0');
-        }}
-        tickClock(); setInterval(tickClock, 1000);
-      </script>
-    </body></html>
-    """
-    components.html(html, height=96)
-
-
 def render_tradingview(sym, interval, tv_theme_mode: str):
     html = f"""
     <div style="height:380px;width:100%;">
@@ -680,6 +672,9 @@ cur_price = float(latest_row["Close"])
 cur_atr = float(latest_row["ATR"])
 pip_size = asset_cfg["pip_size"]
 
+if "signal_tracker" not in st.session_state:
+    st.session_state["signal_tracker"] = {}
+
 
 @st.fragment(run_every=run_every_val)
 def live_terminal_panel():
@@ -696,6 +691,18 @@ def live_terminal_panel():
     else:
         signal, confidence = "WAIT", max(combined, 1.0 - combined) * 100.0
 
+    # Track how long the current signal has been running for this asset/tf/risk
+    tracker_key = f"{asset_key}_{timeframe}_{risk_profile}"
+    tracker = st.session_state["signal_tracker"]
+    if tracker_key not in tracker or tracker[tracker_key]["signal"] != signal:
+        tracker[tracker_key] = {
+            "signal": signal,
+            "start_epoch_ms": int(time.time() * 1000),
+            "start_myt": now_myt.strftime("%d %b %I:%M:%S %p MYT"),
+        }
+    start_epoch_ms = tracker[tracker_key]["start_epoch_ms"]
+    start_myt_str = tracker[tracker_key]["start_myt"]
+
     sl_d = max(pip_size * 5, cur_atr * atr_sl_mult)
     tp_d = sl_d * risk_reward
     if signal == "BUY":
@@ -709,27 +716,28 @@ def live_terminal_panel():
         border_c = accent_amber
         txt_c = accent_amber
 
-    section_headline("Live Price & FX", f"{asset_cfg['ticker']} · 1 USD = RM {usd_myr:.4f} MYR")
-    render_live_ticker(cur_price, usd_myr, is_cent, asset_cfg["accent"], asset_cfg["label"], timeframe, is_light_ui)
-
-    section_headline("AI Signal Output", f"{asset_cfg['tv_symbol']} · {timeframe.upper()} · {risk_profile.upper()}")
+    section_headline("AI Signal Output", f"{asset_cfg['tv_symbol']} · 1 USD = RM {usd_myr:.4f} MYR")
     st.markdown(
         f"""
         <div class="pro-card" style="border-color:{border_c};">
             <div style="font-size:0.66rem; color:{accent_amber}; letter-spacing:0.08em; font-weight:700;">
-                {asset_cfg['icon']} {asset_cfg['label'].upper()} ({asset_cfg['tv_symbol']}) · {timeframe.upper()} · {risk_profile.upper()}
+                {asset_cfg['icon']} {asset_cfg['label'].upper()} ({asset_cfg['tv_symbol']}) · {timeframe.upper()} · {risk_profile.upper()} · {"USC" if is_cent else "USD"}
             </div>
             <div style="font-family:'Orbitron',sans-serif; font-size:1.95rem; font-weight:900; color:{txt_c}; line-height:1.1; margin:2px 0;">
                 {signal}
             </div>
-            <div style="font-size:0.8rem; font-weight:700;">
+            <div style="font-family:'JetBrains Mono',monospace; font-size:0.86rem; font-weight:700; color:var(--text-main); margin-bottom:2px;">
+                ${cur_price:,.2f} <span style="color:var(--text-dim); font-size:0.74rem;">(RM {cur_price * usd_myr:,.2f})</span>
+            </div>
+            <div style="font-size:0.78rem; font-weight:700;">
                 Confidence {confidence:.1f}% · Best Strategy: <span style="color:{accent_blue};">{strategy_name}</span>
             </div>
-            <div class="sig-timestamp">{now_myt.strftime('%d %b %Y %I:%M:%S %p')} MYT</div>
+            <div class="sig-timestamp">Started {start_myt_str} · Updated {now_myt.strftime('%I:%M:%S %p')} MYT</div>
         </div>
         """,
         unsafe_allow_html=True,
     )
+    render_signal_timer_js(start_epoch_ms, txt_c, is_light_ui)
 
     section_headline("Execution Levels", f"R:R 1:{risk_reward} · ATR {atr_sl_mult}x")
     if sl is not None:
