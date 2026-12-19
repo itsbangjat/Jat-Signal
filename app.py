@@ -11,7 +11,7 @@ import streamlit.components.v1 as components
 from vaderSentiment.vaderSentiment import SentimentIntensityAnalyzer
 import yfinance as yf
 
-APP_VERSION = "v4.2"
+APP_VERSION = "v4.3"
 MYT = timezone(timedelta(hours=8))
 
 st.set_page_config(
@@ -153,7 +153,15 @@ def format_signal_alert(asset_label, tf_str, risk_name, signal, conf, entry, sl,
     )
 
 
-# --- Compact Futuristic CSS ---
+def section_headline(title: str, subtitle: str = ""):
+    sub_html = f"<span class='sec-sub'>{subtitle}</span>" if subtitle else ""
+    st.markdown(
+        f"<div class='sec-head'><span class='sec-title'>{title}</span>{sub_html}</div>",
+        unsafe_allow_html=True,
+    )
+
+
+# --- Compact Futuristic CSS + Centered Tab Bar ---
 st.markdown(
     """
     <meta name="apple-mobile-web-app-capable" content="yes">
@@ -181,17 +189,35 @@ st.markdown(
             display: flex;
             justify-content: space-between;
             align-items: center;
-            border-bottom: 1px solid rgba(148, 163, 184, 0.16);
-            padding-bottom: 6px;
+            border-bottom: 1px solid rgba(148, 163, 184, 0.18);
+            padding-bottom: 7px;
             margin-bottom: 8px;
+        }
+        .brand-row {
+            display: flex;
+            align-items: center;
+            gap: 9px;
+        }
+        .brand-logo {
+            width: 34px;
+            height: 34px;
+            flex-shrink: 0;
+            border-radius: 9px;
+            box-shadow: 0 0 14px rgba(56, 189, 248, 0.28);
         }
         .brand-title {
             font-family: 'Orbitron', sans-serif;
-            font-size: 1.02rem;
+            font-size: 0.98rem;
             font-weight: 900;
             letter-spacing: 0.05em;
             color: #f8fafc;
-            line-height: 1.2;
+            line-height: 1.15;
+        }
+        .brand-sub {
+            font-family: 'JetBrains Mono', monospace;
+            font-size: 0.6rem;
+            color: #64748b;
+            letter-spacing: 0.06em;
         }
         .live-pill {
             display: inline-flex;
@@ -219,8 +245,49 @@ st.markdown(
             50% { transform: scale(1.25); opacity: 1; }
             100% { transform: scale(0.85); opacity: 0.6; }
         }
+        .sec-head {
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            margin: 6px 0 3px 0;
+            padding-left: 6px;
+            border-left: 2px solid #38bdf8;
+        }
+        .sec-title {
+            font-family: 'Orbitron', sans-serif;
+            font-size: 0.62rem;
+            font-weight: 700;
+            letter-spacing: 0.1em;
+            color: #cbd5e1;
+            text-transform: uppercase;
+        }
+        .sec-sub {
+            font-family: 'JetBrains Mono', monospace;
+            font-size: 0.58rem;
+            color: #64748b;
+        }
         div[data-testid="stSegmentedControl"] {
-            margin-bottom: 0.35rem;
+            margin-bottom: 0.2rem;
+        }
+        div[data-testid="stTabs"] [role="tablist"],
+        div[data-testid="stTabList"] {
+            display: flex;
+            justify-content: center;
+            align-items: center;
+            gap: 6px;
+            width: 100%;
+            border-bottom: 1px solid rgba(148, 163, 184, 0.16);
+        }
+        div[data-testid="stTabs"] [role="tab"],
+        div[data-testid="stTabList"] [role="tab"] {
+            flex: 1 1 0;
+            justify-content: center;
+            text-align: center;
+            font-family: 'JetBrains Mono', monospace;
+            font-size: 0.72rem;
+            font-weight: 700;
+            padding: 8px 6px;
+            border-radius: 10px 10px 0 0;
         }
         .stButton > button {
             width: 100%;
@@ -248,7 +315,7 @@ st.markdown(
             border: 1px solid rgba(148, 163, 184, 0.16);
             border-radius: 10px;
             padding: 6px 10px;
-            margin: 2px 0 8px 0;
+            margin: 4px 0 6px 0;
             font-family: 'JetBrains Mono', monospace;
             font-size: 0.66rem;
         }
@@ -256,7 +323,7 @@ st.markdown(
             background: linear-gradient(160deg, rgba(15, 23, 42, 0.9), rgba(7, 11, 21, 0.94));
             border-radius: 14px;
             padding: 11px 12px;
-            margin: 6px 0 8px 0;
+            margin: 3px 0 6px 0;
             border: 1px solid rgba(148, 163, 184, 0.22);
             text-align: center;
         }
@@ -264,7 +331,7 @@ st.markdown(
             display: grid;
             grid-template-columns: 1fr 1fr;
             gap: 7px;
-            margin-bottom: 8px;
+            margin: 3px 0 6px 0;
         }
         .level-box {
             background: rgba(8, 13, 24, 0.94);
@@ -321,12 +388,30 @@ st.markdown(
     unsafe_allow_html=True,
 )
 
-# --- Explicit Page Header ---
+# --- Explicit Page Header with Custom SVG Logo ---
 st.markdown(
     f"""
     <div class="page-header-wrap">
-        <div class="brand-title">⚡ Apex Ai <span style="color:#38bdf8;">Signal Pro</span>
-            <span style="font-size:0.68rem; color:#94a3b8;">[BETA · {APP_VERSION}]</span>
+        <div class="brand-row">
+            <svg class="brand-logo" viewBox="0 0 64 64" fill="none" xmlns="http://www.w3.org/2000/svg">
+                <defs>
+                    <linearGradient id="bgGrad" x1="0" y1="0" x2="64" y2="64" gradientUnits="userSpaceOnUse">
+                        <stop offset="0%" stop-color="#0f172a"/>
+                        <stop offset="100%" stop-color="#020617"/>
+                    </linearGradient>
+                    <linearGradient id="boltGrad" x1="16" y1="10" x2="48" y2="54" gradientUnits="userSpaceOnUse">
+                        <stop offset="0%" stop-color="#38bdf8"/>
+                        <stop offset="50%" stop-color="#fbbf24"/>
+                        <stop offset="100%" stop-color="#10b981"/>
+                    </linearGradient>
+                </defs>
+                <rect width="64" height="64" rx="16" fill="url(#bgGrad)" stroke="#38bdf8" stroke-opacity="0.55" stroke-width="2"/>
+                <path d="M35 12L17 36H31L27 52L47 27H33L35 12Z" fill="url(#boltGrad)"/>
+            </svg>
+            <div>
+                <div class="brand-title">Apex Ai <span style="color:#38bdf8;">Signal Pro</span></div>
+                <div class="brand-sub">BETA · {APP_VERSION} · MULTI-MARKET AI TERMINAL</div>
+            </div>
         </div>
         <span class="live-pill"><span class="pulse-dot"></span>LIVE</span>
     </div>
@@ -334,7 +419,8 @@ st.markdown(
     unsafe_allow_html=True,
 )
 
-# --- Front-Page Segmented Controls ---
+# --- Front-Page Segmented Controls with Section Headlines ---
+section_headline("Market & Session", "Select asset")
 asset_key = st.segmented_control(
     "Market",
     options=list(ASSETS.keys()),
@@ -343,23 +429,6 @@ asset_key = st.segmented_control(
     width="stretch",
     label_visibility="collapsed",
 ) or "GOLD"
-
-timeframe = st.segmented_control(
-    "Timeframe",
-    options=TIMEFRAMES,
-    default="1h",
-    width="stretch",
-    label_visibility="collapsed",
-) or "1h"
-
-risk_profile = st.segmented_control(
-    "Entry Risk Level",
-    options=["Low", "Mid", "High"],
-    default="Mid",
-    format_func=lambda x: f"{'🟢' if x == 'Low' else ('🟡' if x == 'Mid' else '🔴')} {x}",
-    width="stretch",
-    label_visibility="collapsed",
-) or "Mid"
 
 now_myt_top = datetime.now(MYT)
 asset_cfg = ASSETS[asset_key]
@@ -378,6 +447,25 @@ st.markdown(
     unsafe_allow_html=True,
 )
 
+section_headline("Timeframe", "Candle interval")
+timeframe = st.segmented_control(
+    "Timeframe",
+    options=TIMEFRAMES,
+    default="1h",
+    width="stretch",
+    label_visibility="collapsed",
+) or "1h"
+
+section_headline("Entry Risk Level", "SL / TP & confidence")
+risk_profile = st.segmented_control(
+    "Entry Risk Level",
+    options=["Low", "Mid", "High"],
+    default="Mid",
+    format_func=lambda x: f"{'🟢' if x == 'Low' else ('🟡' if x == 'Mid' else '🔴')} {x}",
+    width="stretch",
+    label_visibility="collapsed",
+) or "Mid"
+
 p = RISK_PRESETS[risk_profile]
 risk_pct, atr_sl_mult, risk_reward, conf_threshold = p["risk_pct"], p["atr_mult"], p["rr"], p["conf"]
 ticker = asset_cfg["ticker"]
@@ -386,6 +474,7 @@ period_map = {"1m": "7d", "5m": "30d", "15m": "60d", "1h": "1y", "1d": "5y"}
 period = period_map[timeframe]
 tv_interval_map = {"1m": "1", "5m": "5", "15m": "15", "1h": "60", "1d": "D"}
 tv_interval = tv_interval_map[timeframe]
+
 
 # --- Data & FX Functions ---
 @st.cache_data(ttl=30)
@@ -533,6 +622,98 @@ def predict_signal(df, min_conf, news_score_val, news_wt_pct):
     elif combined <= (1 - thresh):
         return "SELL", (1 - combined) * 100, ml_prob_up * 100
     return "WAIT", max(combined, 1 - combined) * 100, ml_prob_up * 100
+
+
+def analyze_current_trend(df):
+    """Computes live trend analytics & a rule-based strategy for the active dataframe."""
+    latest = df.iloc[-1]
+    prev = df.iloc[-2]
+    close = float(latest["Close"])
+    ema9 = float(latest["EMA_9"])
+    ema21 = float(latest["EMA_21"])
+    ema50 = float(latest["EMA_50"])
+    rsi = float(latest["RSI"])
+    macd_h = float(latest["MACD_Hist"])
+    prev_macd_h = float(prev["MACD_Hist"])
+    atr = float(latest["ATR"])
+    atr_pct = (atr / close) * 100.0 if close > 0 else 0.0
+
+    window = df.tail(40)
+    swing_high = float(window["High"].max())
+    swing_low = float(window["Low"].min())
+    dist_res_pct = ((swing_high - close) / close) * 100.0
+    dist_sup_pct = ((close - swing_low) / close) * 100.0
+
+    if close > ema9 > ema21 > ema50:
+        regime, reg_color, bias = "STRONG UPTREND", "#10b981", "BULLISH"
+    elif close > ema21 and ema9 >= ema21:
+        regime, reg_color, bias = "BULLISH RECOVERY", "#34d399", "BULLISH"
+    elif close < ema9 < ema21 < ema50:
+        regime, reg_color, bias = "STRONG DOWNTREND", "#f43f5e", "BEARISH"
+    elif close < ema21 and ema9 <= ema21:
+        regime, reg_color, bias = "BEARISH PULLBACK", "#fb7185", "BEARISH"
+    else:
+        regime, reg_color, bias = "SIDEWAYS / CHOP", "#fbbf24", "NEUTRAL"
+
+    if macd_h > 0 and macd_h > prev_macd_h:
+        mom_text = "Accelerating Bullish"
+    elif macd_h > 0:
+        mom_text = "Cooling Bullish"
+    elif macd_h < 0 and macd_h < prev_macd_h:
+        mom_text = "Accelerating Bearish"
+    else:
+        mom_text = "Easing Bearish"
+
+    if regime == "STRONG UPTREND":
+        if rsi >= 70:
+            strat_name = "Wait for Pullback (Overbought)"
+            strat_risk = "Low"
+            strat_note = f"Trend is bullish, but RSI ({rsi:.1f}) is stretched. Avoid chasing highs; look for BUY entries near EMA21 (${ema21:,.2f}) or support (${swing_low:,.2f})."
+        else:
+            strat_name = "Buy the Dip (Trend Continuation)"
+            strat_risk = "Mid"
+            strat_note = f"Price is stacked above EMA9/21/50 with {mom_text.lower()} momentum. Favor BUY setups on pullbacks toward EMA9 (${ema9:,.2f})–EMA21 (${ema21:,.2f})."
+    elif regime == "STRONG DOWNTREND":
+        if rsi <= 30:
+            strat_name = "Caution: Oversold Downtrend"
+            strat_risk = "Low"
+            strat_note = f"Downtrend is intact, but RSI ({rsi:.1f}) is oversold—watch for sharp relief bounces. Avoid chasing shorts into support (${swing_low:,.2f})."
+        else:
+            strat_name = "Sell the Rally (Trend Continuation)"
+            strat_risk = "Mid"
+            strat_note = f"Price is below EMA9/21/50 with {mom_text.lower()} momentum. Favor SELL entries on retests of EMA9 (${ema9:,.2f})–EMA21 (${ema21:,.2f})."
+    elif regime in ("BULLISH RECOVERY", "BEARISH PULLBACK"):
+        strat_name = "Breakout / Confirmation Entry"
+        strat_risk = "Low"
+        target_lvl = swing_high if bias == "BULLISH" else swing_low
+        strat_note = f"Mixed EMA alignment ({regime.title()}). Wait for a candle close beyond ${target_lvl:,.2f} or align with your AI SIGNAL tab before sizing up."
+    else:
+        strat_name = "Range Fade / Stand Aside"
+        strat_risk = "Low"
+        strat_note = f"Market is consolidating between ${swing_low:,.2f} and ${swing_high:,.2f}. Keep risk at Low or WAIT for a clean breakout above/below the range."
+
+    if atr_pct >= 1.5:
+        strat_note += f" High volatility (ATR {atr_pct:.2f}%): use wider ATR stops."
+
+    return {
+        "regime": regime,
+        "reg_color": reg_color,
+        "bias": bias,
+        "mom_text": mom_text,
+        "rsi": rsi,
+        "atr": atr,
+        "atr_pct": atr_pct,
+        "ema9": ema9,
+        "ema21": ema21,
+        "ema50": ema50,
+        "swing_high": swing_high,
+        "swing_low": swing_low,
+        "dist_res_pct": dist_res_pct,
+        "dist_sup_pct": dist_sup_pct,
+        "strat_name": strat_name,
+        "strat_risk": strat_risk,
+        "strat_note": strat_note,
+    }
 
 
 def build_risk_orders_from_history(df, asset_label, tf_str):
@@ -748,8 +929,10 @@ def live_terminal_panel():
                 else:
                     st.warning(f"Telegram skipped: {err}")
 
+    section_headline("Live Price & FX", f"{asset_cfg['ticker']} · USD/MYR")
     render_live_ticker(entry, usd_myr, is_cent, asset_cfg["accent"], asset_cfg["label"])
 
+    section_headline("AI Signal Output", f"Auto {auto_refresh}")
     st.markdown(
         f"""
         <div class="pro-card" style="border-color:{border_c};">
@@ -763,13 +946,14 @@ def live_terminal_panel():
                 CONF <b>{confidence:.1f}%</b> · ML <b>{ml_up_prob:.1f}%</b> · NEWS <b>{news_mood}</b>
             </div>
             <div class="sig-timestamp">
-                {now_myt.strftime('%d %b %Y %I:%M:%S %p')} MYT · Auto {auto_refresh}
+                {now_myt.strftime('%d %b %Y %I:%M:%S %p')} MYT
             </div>
         </div>
         """,
         unsafe_allow_html=True,
     )
 
+    section_headline("Execution Levels", f"R:R 1:{risk_reward} · ATR {atr_sl_mult}x")
     if sl is not None:
         st.markdown(
             f"""
@@ -801,6 +985,7 @@ def live_terminal_panel():
     else:
         st.caption(f"Price **${entry:,.2f}** (RM {entry*usd_myr:,.2f}) · ATR **${atr:.2f}** · Need ≥{conf_threshold}% conf.")
 
+    section_headline("Quick Actions", "Manual refresh & alert")
     b1, b2 = st.columns(2)
     with b1:
         if st.button("↻ REFRESH"):
@@ -816,17 +1001,68 @@ def live_terminal_panel():
             st.toast(info, icon="✅" if ok else "⚠️")
 
 
-# --- Pro Tabs (News moved to Sidebar) ---
+# --- Pro Tabs (Centered; News moved to Sidebar) ---
 tab1, tab2, tab3, tab4 = st.tabs(["⚡ SIGNAL", "📊 CHART", "📈 PERF", "🕒 ORDERS"])
 
 with tab1:
     live_terminal_panel()
 
 with tab2:
-    st.caption(f"TradingView · **{tv_symbol}** · **{timeframe}** · {sess_status} ({sess_countdown})")
+    section_headline("Live Chart", f"{tv_symbol} · {timeframe} · {sess_status}")
     render_tradingview(tv_symbol, tv_interval)
 
+    ta = analyze_current_trend(df)
+    section_headline("Trend Analytics", f"{asset_cfg['label']} · {timeframe} · Live Snapshot")
+
+    m1, m2, m3, m4 = st.columns(4)
+    m1.metric("Trend", ta["bias"], ta["regime"].replace("STRONG ", ""))
+    m2.metric("RSI (14)", f"{ta['rsi']:.1f}", "Overbought" if ta["rsi"] >= 70 else ("Oversold" if ta["rsi"] <= 30 else "Neutral"))
+    m3.metric("ATR Volatility", f"${ta['atr']:,.2f}", f"{ta['atr_pct']:.2f}% / bar")
+    m4.metric("Momentum", "Bull" if "Bullish" in ta["mom_text"] else "Bear", ta["mom_text"].split()[0])
+
+    st.markdown(
+        f"""
+        <div class="level-grid">
+            <div class="level-box" style="border-color:rgba(16,185,129,0.35);">
+                <div class="level-label">SWING SUPPORT (40 BAR)</div>
+                <div class="level-val" style="color:#10b981;">${ta['swing_low']:,.2f}</div>
+                <div class="level-sub">-{ta['dist_sup_pct']:.2f}% from price</div>
+            </div>
+            <div class="level-box" style="border-color:rgba(244,63,94,0.35);">
+                <div class="level-label">SWING RESISTANCE (40 BAR)</div>
+                <div class="level-val" style="color:#f43f5e;">${ta['swing_high']:,.2f}</div>
+                <div class="level-sub">+{ta['dist_res_pct']:.2f}% from price</div>
+            </div>
+        </div>
+        <div class="session-bar">
+            <span style="color:#94a3b8;">EMA9 <b style="color:#e2e8f0;">${ta['ema9']:,.2f}</b></span>
+            <span style="color:#94a3b8;">EMA21 <b style="color:#38bdf8;">${ta['ema21']:,.2f}</b></span>
+            <span style="color:#94a3b8;">EMA50 <b style="color:#fbbf24;">${ta['ema50']:,.2f}</b></span>
+        </div>
+        """,
+        unsafe_allow_html=True,
+    )
+
+    section_headline("Recommended Strategy", f"Suggested Risk: {ta['strat_risk']}")
+    st.markdown(
+        f"""
+        <div class="pro-card" style="border-color:{ta['reg_color']}; text-align:left; padding:10px 12px;">
+            <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:4px;">
+                <span style="font-family:'Orbitron',sans-serif; font-size:0.86rem; font-weight:800; color:{ta['reg_color']};">
+                    {ta['strat_name']}
+                </span>
+                <span class="badge-open">{ta['strat_risk'].upper()} RISK</span>
+            </div>
+            <div style="font-size:0.78rem; color:#cbd5e1; line-height:1.45;">
+                {ta['strat_note']}
+            </div>
+        </div>
+        """,
+        unsafe_allow_html=True,
+    )
+
 with tab3:
+    section_headline("Performance Analytics", "Filter by risk tier")
     orders_df = pd.DataFrame(st.session_state.orders_log)
     risk_filter = st.segmented_control(
         "Performance Risk Filter",
@@ -933,6 +1169,7 @@ with tab3:
             st.dataframe(pd.DataFrame(rows), use_container_width=True, hide_index=True)
 
 with tab4:
+    section_headline("Order History", "Filter by state & risk")
     orders_df = pd.DataFrame(st.session_state.orders_log)
     f1, f2 = st.columns(2)
     status_tab = f1.selectbox("State", ["All", "OPEN", "CLOSED (TP)", "CLOSED (SL)"], label_visibility="collapsed")
