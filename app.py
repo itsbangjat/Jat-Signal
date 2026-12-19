@@ -10,13 +10,13 @@ import requests
 import streamlit as st
 import streamlit.components.v1 as components
 
-APP_VERSION = "v2.3"
+APP_VERSION = "v2.4"
 MYT = timezone(timedelta(hours=8))
 FALLBACK_FX = 4.1834
 FIXED_RELEARN_WINDOW = 120
 
 st.set_page_config(
-    page_title="J.A.T Ai Signal [Beta] · v2.3",
+    page_title="J.A.T Ai Signal [Beta] · v2.4",
     page_icon="⚡",
     layout="centered",
     initial_sidebar_state="collapsed",
@@ -298,6 +298,11 @@ st.markdown(
         .cond-k {{ font-size: 0.58rem; color: var(--text-dim); text-transform: uppercase; font-weight: 700; letter-spacing: 0.07em; }}
         .cond-v {{ font-family: 'JetBrains Mono', monospace; font-size: 0.86rem; font-weight: 800; color: var(--text-main); margin-top: 2px; }}
         .cond-s {{ font-size: 0.62rem; color: var(--text-muted); margin-top: 1px; }}
+        .perf-strip {{ display: grid; grid-template-columns: repeat(6, 1fr); gap: 5px; margin: 4px 0 7px 0; }}
+        @media (max-width: 560px) {{ .perf-strip {{ grid-template-columns: repeat(3, 1fr); }} }}
+        .perf-cell {{ background: var(--box-bg); border: 1px solid var(--border-subtle); border-radius: 9px; padding: 6px 5px; text-align: center; font-family: 'JetBrains Mono', monospace; }}
+        .perf-k {{ font-size: 0.54rem; color: var(--text-dim); font-weight: 700; text-transform: uppercase; }}
+        .perf-v {{ font-size: 0.82rem; font-weight: 800; color: var(--text-main); margin-top: 1px; }}
         .order-card {{ background: var(--box-bg); border: 1px solid var(--border-subtle); border-radius: 10px; padding: 8px 12px; margin-bottom: 6px; display: flex; justify-content: space-between; align-items: center; }}
         .badge-open, .badge-tp, .badge-sl {{ font-family: 'JetBrains Mono', monospace; font-size: 0.62rem; font-weight: 700; padding: 2px 7px; border-radius: 999px; }}
         .badge-open {{ color: {accent_blue}; background: rgba(2, 132, 199, 0.14); border: 1px solid rgba(2, 132, 199, 0.4); }}
@@ -305,11 +310,12 @@ st.markdown(
         .badge-sl {{ color: #e11d48; background: rgba(244, 63, 94, 0.14); border: 1px solid rgba(244, 63, 94, 0.4); }}
         .stButton > button {{ width: 100%; min-height: 36px; font-family: 'JetBrains Mono', monospace; font-size: 0.72rem; font-weight: 700; color: var(--text-main); background: var(--btn-bg); border: 1px solid var(--border-subtle); border-radius: 10px; }}
         .stButton > button:hover {{ border-color: {accent_blue}; color: {accent_blue}; }}
-        /* Floating sticky Refresh button */
+        /* Floating sticky Refresh button — LEFT */
         .st-key-floating_refresh_btn {{
             position: fixed;
             bottom: 18px;
-            right: 18px;
+            left: 18px;
+            right: auto;
             z-index: 9999;
             width: auto !important;
         }}
@@ -882,15 +888,15 @@ def top_live_signal_block():
 
 top_live_signal_block()
 
-# --- Dropdown Menu (replaces tabs) ---
-section_headline("View")
-active_view = st.selectbox(
-    "View",
-    ["📊 CHART", "📈 PERF", "🕒 ORDERS"],
-    index=0,
-    key="view_selector",
-    label_visibility="collapsed",
-)
+# --- Hidden-by-default View Dropdown ---
+current_view = st.session_state.get("view_selector", "📊 CHART")
+with st.expander(f"☰ View Menu · {current_view}", expanded=False):
+    active_view = st.selectbox(
+        "View",
+        ["📊 CHART", "📈 PERF", "🕒 ORDERS"],
+        key="view_selector",
+        label_visibility="collapsed",
+    )
 
 if active_view == "📊 CHART":
     section_headline("TradingView Live Chart", f"{asset_cfg['tv_symbol']} · {timeframe.upper()}")
@@ -948,7 +954,7 @@ if active_view == "📊 CHART":
     )
 
 elif active_view == "📈 PERF":
-    section_headline("Performance Analytics", "Previous Signal Win / Loss Summary")
+    section_headline("Compact Analytics", "All TFs & Risks · Previous Signals")
     tp_hits = int((all_orders_df["Status"] == "TP HIT").sum())
     tp1_hits = int((all_orders_df["Status"] == "TP1 HIT").sum())
     open_hits = int((all_orders_df["Status"] == "OPEN").sum())
@@ -956,45 +962,67 @@ elif active_view == "📈 PERF":
     total_r_all = float(all_orders_df["R_PnL"].sum()) if len(all_orders_df) else 0.0
 
     closed_all = all_orders_df[all_orders_df["Status"].isin(["TP HIT", "SL HIT"])]
-    overall_win_pct = (tp_hits / len(closed_all) * 100.0) if len(closed_all) else 0.0
-    overall_loss_pct = (sl_hits / len(closed_all) * 100.0) if len(closed_all) else 0.0
+    win_pct = (tp_hits / len(closed_all) * 100.0) if len(closed_all) else 0.0
     gross_profit = float(all_orders_df[all_orders_df["R_PnL"] > 0]["R_PnL"].sum())
     gross_loss = abs(float(all_orders_df[all_orders_df["R_PnL"] < 0]["R_PnL"].sum()))
-    profit_factor = (gross_profit / gross_loss) if gross_loss > 0 else float("inf")
-    avg_r = float(all_orders_df["R_PnL"].mean()) if len(all_orders_df) else 0.0
+    pf = (gross_profit / gross_loss) if gross_loss > 0 else float("inf")
+    pf_str = f"{pf:.2f}" if math.isfinite(pf) else "∞"
 
-    # Simple Win / Loss Data Table (replaces infographic)
-    wl_summary_df = pd.DataFrame([
-        {"Metric": "Total Signals", "Value": str(len(all_orders_df))},
-        {"Metric": "TP Hit (Win)", "Value": f"{tp_hits} ({overall_win_pct:.1f}%)"},
-        {"Metric": "TP1 Hit (Partial)", "Value": str(tp1_hits)},
-        {"Metric": "Open", "Value": str(open_hits)},
-        {"Metric": "SL Hit (Loss)", "Value": f"{sl_hits} ({overall_loss_pct:.1f}%)"},
-        {"Metric": "Net R", "Value": f"{total_r_all:+.2f}R"},
-        {"Metric": "Avg R", "Value": f"{avg_r:+.2f}R"},
-        {"Metric": "Profit Factor", "Value": f"{profit_factor:.2f}" if math.isfinite(profit_factor) else "∞"},
-    ])
-    st.dataframe(wl_summary_df, use_container_width=True, hide_index=True)
+    st.markdown(
+        f"""
+        <div class="perf-strip">
+            <div class="perf-cell"><div class="perf-k">Win %</div><div class="perf-v" style="color:#059669;">{win_pct:.1f}%</div></div>
+            <div class="perf-cell"><div class="perf-k">TP / TP1</div><div class="perf-v">{tp_hits}/{tp1_hits}</div></div>
+            <div class="perf-cell"><div class="perf-k">SL / Open</div><div class="perf-v" style="color:#e11d48;">{sl_hits}<span style="color:var(--text-dim);">/{open_hits}</span></div></div>
+            <div class="perf-cell"><div class="perf-k">Net R</div><div class="perf-v" style="color:{'#059669' if total_r_all >= 0 else '#e11d48'};">{total_r_all:+.1f}R</div></div>
+            <div class="perf-cell"><div class="perf-k">PF</div><div class="perf-v">{pf_str}</div></div>
+            <div class="perf-cell"><div class="perf-k">Logged</div><div class="perf-v">{len(st.session_state['signal_history_log'])}</div></div>
+        </div>
+        """,
+        unsafe_allow_html=True,
+    )
 
-    section_headline("Cumulative R Curve", "Active TF & Risk equity trajectory")
     eq_df = orders_df.iloc[::-1].copy()
     eq_df["Cum_R"] = eq_df["R_PnL"].cumsum()
     fig_eq = go.Figure()
     fig_eq.add_trace(go.Scatter(
         x=eq_df["Timestamp"], y=eq_df["Cum_R"], mode="lines+markers",
-        name="Cum R", line=dict(color=accent_blue, width=2.4), marker=dict(size=6, color=accent_amber),
+        name="Cum R", line=dict(color=accent_blue, width=2.2), marker=dict(size=5, color=accent_amber),
         fill="tozeroy", fillcolor="rgba(56, 189, 248, 0.14)",
     ))
     fig_eq.update_layout(
         template=plotly_template, paper_bgcolor="rgba(0,0,0,0)", plot_bgcolor=plot_bg,
-        height=220, margin=dict(l=8, r=8, t=14, b=8),
-        xaxis_title="Timestamp (MYT)", yaxis=dict(title="Cumulative R", gridcolor=grid_color),
+        height=175, margin=dict(l=6, r=6, t=10, b=6),
+        xaxis=dict(showticklabels=False), yaxis=dict(title="Cum R", gridcolor=grid_color),
     )
     st.plotly_chart(fig_eq, theme=None, use_container_width=True)
 
-    section_headline("Auto-Reload Signal Snapshots", f"{len(st.session_state['signal_history_log'])} collected")
+    z_mat, text_mat = [], []
+    for r_k in RISK_PRESETS:
+        z_row, t_row = [], []
+        for tf_k in TIMEFRAMES:
+            sub = all_orders_df[(all_orders_df["TF"] == tf_k) & (all_orders_df["Risk"] == r_k)]
+            n_tp = int((sub["Status"] == "TP HIT").sum())
+            n_sl = int((sub["Status"] == "SL HIT").sum())
+            tot = n_tp + n_sl
+            wr = (n_tp / tot * 100.0) if tot else 0.0
+            z_row.append(round(wr, 1))
+            t_row.append(f"{wr:.0f}%" if tot else "—")
+        z_mat.append(z_row)
+        text_mat.append(t_row)
+
+    fig_hm = go.Figure(data=go.Heatmap(
+        z=z_mat, x=TIMEFRAMES, y=list(RISK_PRESETS.keys()), text=text_mat, texttemplate="%{text}",
+        colorscale=[[0.0, "#1e293b"], [0.5, "#0284c7"], [1.0, "#10b981"]], zmin=0, zmax=100,
+    ))
+    fig_hm.update_layout(
+        template=plotly_template, paper_bgcolor="rgba(0,0,0,0)", plot_bgcolor=plot_bg,
+        height=155, margin=dict(l=6, r=6, t=6, b=6),
+    )
+    st.plotly_chart(fig_hm, theme=None, use_container_width=True)
+
     if st.session_state["signal_history_log"]:
-        hist_view = pd.DataFrame(st.session_state["signal_history_log"]).drop(columns=["snap_key"]).iloc[::-1].head(15)
+        hist_view = pd.DataFrame(st.session_state["signal_history_log"]).drop(columns=["snap_key"]).iloc[::-1].head(8)
         st.dataframe(hist_view, use_container_width=True, hide_index=True)
 
 else:
@@ -1023,7 +1051,7 @@ else:
             unsafe_allow_html=True,
         )
 
-# --- Floating Sticky Refresh Button ---
+# --- Floating Sticky Refresh Button (LEFT) ---
 if st.button("↻ REFRESH", key="floating_refresh_btn"):
     fetch_candles.clear()
     fetch_fx.clear()
