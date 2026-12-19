@@ -506,7 +506,7 @@ section_headline("Timeframe", "Candle interval")
 timeframe = st.segmented_control(
     "Timeframe",
     options=TIMEFRAMES,
-    default="1m",
+    default="1h",
     width="stretch",
     label_visibility="collapsed",
 ) or "1h"
