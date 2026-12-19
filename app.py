@@ -191,6 +191,21 @@ st.markdown(
         div[data-testid="stTabs"] [role="tab"] {{ flex: 1 1 0; justify-content: center; font-family: 'JetBrains Mono', monospace; font-size: 0.72rem; font-weight: 700; padding: 8px 6px; border-radius: 10px 10px 0 0; }}
         .stButton > button {{ width: 100%; min-height: 36px; font-family: 'JetBrains Mono', monospace; font-size: 0.72rem; font-weight: 700; color: var(--text-main); background: var(--btn-bg); border: 1px solid var(--border-subtle); border-radius: 10px; }}
         .stButton > button:hover {{ border-color: {accent_blue}; color: {accent_blue}; }}
+        /* Selected segmented control buttons -> yellow */
+        div[data-testid="stButtonGroup"] button[aria-checked="true"],
+        div[data-testid="stButtonGroup"] button[aria-pressed="true"],
+        div[data-testid="stSegmentedControl"] button[aria-checked="true"],
+        div[data-testid="stSegmentedControl"] button[aria-pressed="true"] {{
+            background: rgba(251, 191, 36, 0.22) !important;
+            border: 1px solid #fbbf24 !important;
+            color: #fbbf24 !important;
+            font-weight: 800 !important;
+        }}
+        div[data-testid="stButtonGroup"] button[aria-checked="true"]:hover,
+        div[data-testid="stSegmentedControl"] button[aria-checked="true"]:hover {{
+            background: rgba(251, 191, 36, 0.30) !important;
+            color: #fef08a !important;
+        }}
     </style>
     """,
     unsafe_allow_html=True,
@@ -395,14 +410,13 @@ def _strategy_bias_series(df: pd.DataFrame, strat: str) -> np.ndarray:
 
 @st.cache_data(ttl=120, show_spinner=False)
 def learn_best_strategy_all_markets(active_key: str, tf: str, close_sig: tuple):
-    """Continuously scores all candidate strategies across ALL markets to pick the best entry strategy."""
     scores = {s: [] for s in STRATEGY_NAMES}
     for k in ASSETS:
         d_k = compute_indicators(fetch_candles(k, tf))
         fwd = (d_k["Close"].shift(-1) - d_k["Close"]) / d_k["ATR"].replace(0, np.nan)
         for s in STRATEGY_NAMES:
             sig = _strategy_bias_series(d_k, s)[:-1]
-            r_k = (sig * fwd.iloc[:-1].to_numpy(dtype=float))
+            r_k = sig * fwd.iloc[:-1].to_numpy(dtype=float)
             r_k = r_k[np.isfinite(r_k)]
             if len(r_k) > 0:
                 scores[s].append(float(np.mean(r_k)))
@@ -415,7 +429,7 @@ def learn_best_strategy_all_markets(active_key: str, tf: str, close_sig: tuple):
         ranked.append((s, avg_score, win_proxy))
     ranked.sort(key=lambda x: x[1], reverse=True)
 
-    best_name, best_score, best_win = ranked[0]
+    best_name, _, best_win = ranked[0]
     active_df = compute_indicators(fetch_candles(active_key, tf))
     cur_bias = int(_strategy_bias_series(active_df, best_name)[-1])
     notes = {
@@ -567,7 +581,6 @@ def render_live_ticker(entry_usd, usd_myr, is_cent, accent, label, tf_str, light
     muted_fg = "#475569" if light_mode else "#94a3b8"
     track_bg = "rgba(15,23,42,0.12)" if light_mode else "rgba(30,41,59,0.9)"
     fx_color = "#0284c7" if light_mode else "#38bdf8"
-    myr_to_usd = (1.0 / usd_myr) if usd_myr > 0 else 0.0
     tick_step = max(entry_usd * 0.00015, 0.01)
 
     html = f"""
@@ -592,9 +605,9 @@ def render_live_ticker(entry_usd, usd_myr, is_cent, accent, label, tf_str, light
             <div id="pm" class="sub">≈ RM {(entry_usd * usd_myr):,.2f}</div>
           </div>
           <div style="text-align:right;">
-            <div style="font-size:0.6rem; color:{muted_fg};">USD/MYR · 1 MYR→USD</div>
+            <div style="font-size:0.6rem; color:{muted_fg};">USD/MYR · 1 USD→MYR</div>
             <div style="font-family:'Orbitron',sans-serif; font-size:0.86rem; font-weight:700; color:{fx_color};">RM {usd_myr:.4f}</div>
-            <div class="sub">1 MYR = ${myr_to_usd:.4f} USD · {"USC" if is_cent else "USD"}</div>
+            <div class="sub">1 USD = RM {usd_myr:.4f} MYR · {"USC" if is_cent else "USD"}</div>
           </div>
         </div>
         <div class="bar-wrap">
@@ -696,7 +709,7 @@ def live_terminal_panel():
         border_c = accent_amber
         txt_c = accent_amber
 
-    section_headline("Live Price & FX", f"{asset_cfg['ticker']} · 1 MYR = ${1.0 / usd_myr:.4f} USD")
+    section_headline("Live Price & FX", f"{asset_cfg['ticker']} · 1 USD = RM {usd_myr:.4f} MYR")
     render_live_ticker(cur_price, usd_myr, is_cent, asset_cfg["accent"], asset_cfg["label"], timeframe, is_light_ui)
 
     section_headline("AI Signal Output", f"{asset_cfg['tv_symbol']} · {timeframe.upper()} · {risk_profile.upper()}")
