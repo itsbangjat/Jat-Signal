@@ -502,7 +502,7 @@ def fetch_news(query):
 # --- Sidebar Settings + Live News ---
 st.sidebar.header("1. News & Auto-Update")
 news_weight = st.sidebar.slider("News Weight (%)", 0, 40, 20, 5)
-auto_refresh = st.sidebar.selectbox("Auto-update every", ["Off", "30s", "1m", "5m"], index=2)
+auto_refresh = st.sidebar.selectbox("Auto-update every", ["Off", "30s", "1m", "5m"], index=1)
 run_every_val = None if auto_refresh == "Off" else auto_refresh
 
 st.sidebar.divider()
