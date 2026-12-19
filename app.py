@@ -10,13 +10,13 @@ import requests
 import streamlit as st
 import streamlit.components.v1 as components
 
-APP_VERSION = "v1.9"
+APP_VERSION = "v2.0"
 MYT = timezone(timedelta(hours=8))
 FALLBACK_FX = 4.1834
 FIXED_RELEARN_WINDOW = 120
 
 st.set_page_config(
-    page_title="J.A.T Ai Signal [Beta] · v1.9",
+    page_title="J.A.T Ai Signal [Beta] · v2.0",
     page_icon="⚡",
     layout="centered",
     initial_sidebar_state="collapsed",
@@ -118,11 +118,11 @@ def render_live_ticker(entry_usd, usd_myr, is_cent, accent, label, tf_str, bar_s
       <link href="https://fonts.googleapis.com/css2?family=Orbitron:wght@700;900&family=JetBrains+Mono:wght@600;700&display=swap" rel="stylesheet">
       <style>
         body {{ margin:0; background:transparent; font-family:'JetBrains Mono',monospace; color:{text_fg}; }}
-        .wrap {{ background:{card_bg}; border:1px solid {accent}77; border-radius:12px; padding:10px 13px; }}
+        .wrap {{ background:{card_bg}; border:1px solid {accent}77; border-radius:12px; padding:9px 13px; }}
         .top {{ display:flex; justify-content:space-between; align-items:center; }}
-        .price {{ font-family:'Orbitron',sans-serif; font-size:1.25rem; font-weight:900; color:#059669; }}
+        .price {{ font-family:'Orbitron',sans-serif; font-size:1.22rem; font-weight:900; color:#059669; }}
         .sub {{ font-size:0.64rem; color:{muted_fg}; }}
-        .bar-wrap {{ margin-top:7px; display:flex; align-items:center; gap:8px; font-size:0.62rem; }}
+        .bar-wrap {{ margin-top:6px; display:flex; align-items:center; gap:8px; font-size:0.62rem; }}
         .bar-track {{ flex:1; height:5px; border-radius:999px; background:{track_bg}; overflow:hidden; }}
         .bar-fill {{ height:100%; width:0%; background:linear-gradient(90deg,{fx_color},{accent}); }}
       </style>
@@ -132,12 +132,10 @@ def render_live_ticker(entry_usd, usd_myr, is_cent, accent, label, tf_str, bar_s
           <div>
             <div style="font-size:0.6rem; color:{accent}; letter-spacing:0.1em; font-weight:700;">{label.upper()} LIVE TICK</div>
             <div id="p" class="price">${entry_usd:,.2f}</div>
-            <div id="pm" class="sub">≈ RM {(entry_usd * usd_myr):,.2f}</div>
           </div>
           <div style="text-align:right;">
-            <div style="font-size:0.6rem; color:{muted_fg};">USD/MYR · 1 USD→MYR</div>
-            <div style="font-family:'Orbitron',sans-serif; font-size:0.86rem; font-weight:700; color:{fx_color};">RM {usd_myr:.4f}</div>
-            <div class="sub">1 USD = RM {usd_myr:.4f} MYR · {"USC" if is_cent else "USD"}</div>
+            <div id="pm" class="sub" style="font-size:0.74rem; font-weight:700; color:{text_fg};">≈ RM {(entry_usd * usd_myr):,.2f}</div>
+            <div class="sub">Account: {"USC ¢" if is_cent else "USD $"}</div>
           </div>
         </div>
         <div class="bar-wrap">
@@ -169,7 +167,7 @@ def render_live_ticker(entry_usd, usd_myr, is_cent, accent, label, tf_str, bar_s
       </script>
     </body></html>
     """
-    components.html(html, height=96)
+    components.html(html, height=84)
 
 
 def render_signal_timer_js(start_epoch_ms: int, label_color: str, is_light: bool):
@@ -183,8 +181,8 @@ def render_signal_timer_js(start_epoch_ms: int, label_color: str, is_light: bool
         body {{ margin:0; background:transparent; font-family:'JetBrains Mono',monospace; color:{fg}; }}
         .pill {{
             display:flex; justify-content:space-between; align-items:center;
-            background:{bg}; border:1px solid {label_color}66; border-radius:10px;
-            padding:6px 12px; font-size:0.70rem;
+            background:{bg}; border:1px solid {label_color}66; border-radius:9px;
+            padding:5px 11px; font-size:0.68rem;
         }}
         .lbl {{ color:{sub}; font-weight:600; }}
         .val {{ color:{label_color}; font-weight:700; letter-spacing:0.04em; }}
@@ -209,78 +207,7 @@ def render_signal_timer_js(start_epoch_ms: int, label_color: str, is_light: bool
       </script>
     </body></html>
     """
-    components.html(html, height=40)
-
-
-def render_price_map_ladder(entry_p: float, sl_p: float, tp1_p: float, tp2_p: float, pip_sz: float, usd_myr: float, rr: float, side: str, light_mode: bool):
-    """New Price Map style: sleek vertical stepped ladder with Risk/Reward bar."""
-    card_bg = "rgba(255,255,255,0.96)" if light_mode else "rgba(9,15,28,0.92)"
-    row_bg = "rgba(241,245,249,0.85)" if light_mode else "rgba(15,23,42,0.72)"
-    border_c = "rgba(15,23,42,0.12)" if light_mode else "rgba(148,163,184,0.18)"
-    text_main = "#0f172a" if light_mode else "#f1f5f9"
-    text_dim = "#64748b" if light_mode else "#94a3b8"
-
-    levels = [
-        {"tag": "TP2 TARGET", "price": tp2_p, "color": "#059669", "bg": "rgba(5,150,105,0.14)", "r": f"+{rr:.1f}R"},
-        {"tag": "TP1 TARGET", "price": tp1_p, "color": "#10b981", "bg": "rgba(16,185,129,0.12)", "r": f"+{rr*0.5:.1f}R"},
-        {"tag": "BEST ENTRY", "price": entry_p, "color": "#fbbf24", "bg": "rgba(251,191,36,0.16)", "r": "0.0R"},
-        {"tag": "STOP LOSS", "price": sl_p, "color": "#e11d48", "bg": "rgba(225,29,72,0.14)", "r": "-1.0R"},
-    ]
-    levels_ordered = sorted(levels, key=lambda x: x["price"], reverse=True)
-
-    # Risk vs Reward proportional bar
-    risk_span = max(abs(entry_p - sl_p), pip_sz)
-    reward_span = max(abs(tp2_p - entry_p), pip_sz)
-    total_span = risk_span + reward_span
-    risk_pct_w = round((risk_span / total_span) * 100, 1)
-    reward_pct_w = round(100 - risk_pct_w, 1)
-
-    rows_html = ""
-    for item in levels_ordered:
-        p_val = item["price"]
-        dist_pips = abs(p_val - entry_p) / pip_sz
-        dot_shadow = f"0 0 8px {item['color']}" if item["tag"] == "BEST ENTRY" else "none"
-        rows_html += f"""
-        <div style="display:grid; grid-template-columns:16px 1.2fr 1.1fr 0.7fr; align-items:center; gap:8px;
-                    background:{row_bg}; border:1px solid {item['color']}44; border-left:3px solid {item['color']};
-                    border-radius:10px; padding:8px 11px; margin-bottom:6px;">
-            <span style="width:10px; height:10px; border-radius:50%; background:{item['color']}; box-shadow:{dot_shadow}; display:inline-block;"></span>
-            <div>
-                <div style="font-family:'Orbitron',sans-serif; font-size:0.65rem; font-weight:700; color:{item['color']}; letter-spacing:0.06em;">{item['tag']}</div>
-                <div style="font-family:'JetBrains Mono',monospace; font-size:0.60rem; color:{text_dim};">{dist_pips:.1f} pips from entry</div>
-            </div>
-            <div style="text-align:right;">
-                <div style="font-family:'JetBrains Mono',monospace; font-size:0.86rem; font-weight:700; color:{text_main};">${p_val:,.2f}</div>
-                <div style="font-family:'JetBrains Mono',monospace; font-size:0.60rem; color:{text_dim};">RM {p_val * usd_myr:,.2f}</div>
-            </div>
-            <div style="text-align:right;">
-                <span style="font-family:'JetBrains Mono',monospace; font-size:0.64rem; font-weight:700;
-                             color:{item['color']}; background:{item['bg']}; border:1px solid {item['color']}66;
-                             padding:2px 7px; border-radius:999px;">{item['r']}</span>
-            </div>
-        </div>
-        """
-
-    st.markdown(
-        f"""
-        <div style="background:{card_bg}; border:1px solid {border_c}; border-radius:14px; padding:12px; margin:4px 0 8px 0;">
-            <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:8px;">
-                <span style="font-family:'Orbitron',sans-serif; font-size:0.64rem; font-weight:700; color:{text_dim}; letter-spacing:0.08em;">
-                    {side} PRICE LADDER · 1:{rr:.1f} R:R
-                </span>
-                <span style="font-family:'JetBrains Mono',monospace; font-size:0.60rem; color:{text_dim};">
-                    Risk {risk_pct_w:.0f}% vs Reward {reward_pct_w:.0f}%
-                </span>
-            </div>
-            <div style="display:flex; height:7px; border-radius:999px; overflow:hidden; margin-bottom:10px; background:rgba(148,163,184,0.2);">
-                <div style="width:{risk_pct_w}%; background:#e11d48;"></div>
-                <div style="width:{reward_pct_w}%; background:linear-gradient(90deg,#10b981,#059669);"></div>
-            </div>
-            {rows_html}
-        </div>
-        """,
-        unsafe_allow_html=True,
-    )
+    components.html(html, height=34)
 
 
 # --- Sidebar Controls ---
@@ -356,17 +283,21 @@ st.markdown(
         .live-pill {{ display: inline-flex; align-items: center; gap: 5px; font-family: 'JetBrains Mono', monospace; font-size: 0.64rem; font-weight: 700; color: #059669; background: rgba(16, 185, 129, 0.14); border: 1px solid rgba(16, 185, 129, 0.45); padding: 2px 9px; border-radius: 999px; }}
         .pulse-dot {{ width: 6px; height: 6px; border-radius: 50%; background: #10b981; animation: pulse 1.3s infinite; }}
         @keyframes pulse {{ 0% {{ opacity: 0.55; }} 50% {{ opacity: 1; }} 100% {{ opacity: 0.55; }} }}
-        .sec-head {{ display: flex; justify-content: space-between; align-items: center; margin: 7px 0 3px 0; padding-left: 7px; border-left: 2px solid {accent_blue}; }}
-        .sec-title {{ font-family: 'Orbitron', sans-serif; font-size: 0.62rem; font-weight: 700; letter-spacing: 0.1em; color: var(--text-muted); text-transform: uppercase; }}
-        .sec-sub {{ font-family: 'JetBrains Mono', monospace; font-size: 0.58rem; color: var(--text-dim); }}
-        .session-bar {{ display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 6px; background: var(--box-bg); border: 1px solid var(--border-accent); border-radius: 10px; padding: 7px 11px; margin: 3px 0 7px 0; font-family: 'JetBrains Mono', monospace; font-size: 0.66rem; color: var(--text-muted); }}
-        .pro-card {{ background: var(--card-bg); border-radius: 14px; padding: 14px; margin: 4px 0 6px 0; border: 1px solid var(--border-subtle); text-align: center; box-shadow: 0 8px 24px rgba(0, 0, 0, 0.14); }}
-        .level-grid {{ display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin: 4px 0 7px 0; }}
-        .level-box {{ background: var(--box-bg); border: 1px solid var(--border-subtle); border-radius: 11px; padding: 8px; text-align: center; }}
-        .level-label {{ font-size: 0.62rem; color: var(--text-dim); letter-spacing: 0.08em; font-weight: 700; }}
-        .level-val {{ font-family: 'JetBrains Mono', monospace; font-size: 0.98rem; font-weight: 700; margin-top: 2px; }}
-        .level-sub {{ font-family: 'JetBrains Mono', monospace; font-size: 0.62rem; color: var(--text-dim); }}
-        .sig-timestamp {{ font-family: 'JetBrains Mono', monospace; font-size: 0.64rem; color: var(--text-dim); margin-top: 4px; }}
+        .sec-head {{ display: flex; justify-content: space-between; align-items: center; margin: 6px 0 3px 0; padding-left: 7px; border-left: 2px solid {accent_blue}; }}
+        .sec-title {{ font-family: 'Orbitron', sans-serif; font-size: 0.6rem; font-weight: 700; letter-spacing: 0.1em; color: var(--text-muted); text-transform: uppercase; }}
+        .sec-sub {{ font-family: 'JetBrains Mono', monospace; font-size: 0.57rem; color: var(--text-dim); }}
+        .session-bar {{ display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 6px; background: var(--box-bg); border: 1px solid var(--border-accent); border-radius: 10px; padding: 6px 11px; margin: 3px 0 6px 0; font-family: 'JetBrains Mono', monospace; font-size: 0.64rem; color: var(--text-muted); }}
+        .pro-card-compact {{ display: flex; justify-content: space-between; align-items: center; gap: 10px; background: var(--card-bg); border-radius: 12px; padding: 9px 14px; margin: 3px 0 5px 0; border: 1px solid var(--border-subtle); box-shadow: 0 6px 18px rgba(0, 0, 0, 0.12); }}
+        .level-grid {{ display: grid; grid-template-columns: repeat(4, 1fr); gap: 6px; margin: 3px 0 7px 0; }}
+        @media (max-width: 520px) {{ .level-grid {{ grid-template-columns: 1fr 1fr; }} }}
+        .level-box {{ background: var(--box-bg); border: 1px solid var(--border-subtle); border-radius: 10px; padding: 7px 6px; text-align: center; }}
+        .level-label {{ font-size: 0.58rem; color: var(--text-dim); letter-spacing: 0.08em; font-weight: 700; }}
+        .level-val {{ font-family: 'JetBrains Mono', monospace; font-size: 0.88rem; font-weight: 700; margin-top: 1px; }}
+        .level-sub {{ font-family: 'JetBrains Mono', monospace; font-size: 0.58rem; color: var(--text-dim); }}
+        .sum-grid {{ display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin: 6px 0; }}
+        .sum-card {{ background: var(--box-bg); border: 1px solid var(--border-subtle); border-radius: 11px; padding: 10px 12px; }}
+        .sum-k {{ font-size: 0.6rem; color: var(--text-dim); text-transform: uppercase; letter-spacing: 0.08em; font-weight: 700; }}
+        .sum-v {{ font-family: 'JetBrains Mono', monospace; font-size: 0.88rem; font-weight: 700; color: var(--text-main); margin-top: 2px; }}
         .order-card {{ background: var(--box-bg); border: 1px solid var(--border-subtle); border-radius: 10px; padding: 8px 12px; margin-bottom: 6px; display: flex; justify-content: space-between; align-items: center; }}
         .badge-open, .badge-tp, .badge-sl {{ font-family: 'JetBrains Mono', monospace; font-size: 0.62rem; font-weight: 700; padding: 2px 7px; border-radius: 999px; }}
         .badge-open {{ color: {accent_blue}; background: rgba(2, 132, 199, 0.14); border: 1px solid rgba(2, 132, 199, 0.4); }}
@@ -730,9 +661,14 @@ st.markdown(
     unsafe_allow_html=True,
 )
 
-# --- Read current selections (default before widgets render) ---
-usd_myr = fetch_fx()
-asset_key = st.session_state.get("market_selector", "GOLD") or "GOLD"
+# --- 1) Market Selector at the very top (above Live Price) ---
+section_headline("Market", "Select asset")
+asset_key = st.segmented_control(
+    "Market", list(ASSETS.keys()), default="GOLD", key="market_selector",
+    format_func=lambda k: f"{ASSETS[k]['icon']} {ASSETS[k]['label']}",
+    width="stretch", label_visibility="collapsed",
+) or "GOLD"
+
 account_mode = st.session_state.get("acc_mode_selector", "Standard USD ($)") or "Standard USD ($)"
 timeframe = st.session_state.get("tf_selector", "1h") or "1h"
 risk_profile = st.session_state.get("risk_selector", "Mid") or "Mid"
@@ -744,6 +680,7 @@ risk_pct, atr_sl_mult, risk_reward, conf_threshold = p["risk_pct"], p["atr_mult"
 _, _, tv_interval, bar_secs = TF_CFG[timeframe]
 
 # --- Fetch & Learn ---
+usd_myr = fetch_fx()
 raw_df = fetch_candles(asset_key, timeframe)
 df = compute_indicators(raw_df)
 close_tail = tuple(np.round(df["Close"].tail(12).values, 2))
@@ -778,8 +715,7 @@ st.markdown(
 )
 
 
-@st.fragment(run_every=run_every_val)
-def top_live_signal_block():
+def compute_current_signal_state():
     now_myt = datetime.now(MYT)
     w = news_weight / 100.0
     strat_adj = 0.08 * strat_bias
@@ -801,56 +737,70 @@ def top_live_signal_block():
             "start_epoch_ms": int(time.time() * 1000),
             "start_myt": now_myt.strftime("%d %b %I:%M:%S %p MYT"),
         }
-    start_epoch_ms = tracker[tracker_key]["start_epoch_ms"]
-    start_myt_str = tracker[tracker_key]["start_myt"]
 
     sl_d = max(pip_size * 5, cur_atr * atr_sl_mult)
     tp_d = sl_d * risk_reward
     if signal == "BUY":
         sl, tp1, tp2 = cur_price - sl_d, cur_price + 0.5 * tp_d, cur_price + tp_d
-        border_c = txt_c = "#059669"
+        color = "#059669"
     elif signal == "SELL":
         sl, tp1, tp2 = cur_price + sl_d, cur_price - 0.5 * tp_d, cur_price - tp_d
-        border_c = txt_c = "#e11d48"
+        color = "#e11d48"
     else:
         sl = tp1 = tp2 = None
-        border_c = txt_c = accent_amber
+        color = accent_amber
 
-    # 1) Live Price Tick
-    section_headline("Live Price & FX", f"{asset_cfg['ticker']} · 1 USD = RM {usd_myr:.4f} MYR")
+    return {
+        "signal": signal, "confidence": confidence, "combined": combined,
+        "sl": sl, "tp1": tp1, "tp2": tp2, "sl_d": sl_d, "tp_d": tp_d,
+        "color": color, "now_myt": now_myt,
+        "start_epoch_ms": tracker[tracker_key]["start_epoch_ms"],
+        "start_myt_str": tracker[tracker_key]["start_myt"],
+    }
+
+
+@st.fragment(run_every=run_every_val)
+def top_live_signal_block():
+    sig = compute_current_signal_state()
+
+    # Live Price Tick (no 1 USD -> MYR text)
+    section_headline("Live Price", f"{asset_cfg['ticker']}")
     render_live_ticker(cur_price, usd_myr, is_cent, asset_cfg["accent"], asset_cfg["label"], timeframe, bar_secs, is_light_ui)
 
-    # 2) AI Signal Output (moved directly under Live Price Tick)
+    # Compact AI Signal Output
     section_headline("AI Signal Output", f"{asset_cfg['tv_symbol']} · {timeframe.upper()} · {risk_profile.upper()}")
     st.markdown(
         f"""
-        <div class="pro-card" style="border-color:{border_c};">
-            <div style="font-size:0.66rem; color:{accent_amber}; letter-spacing:0.08em; font-weight:700;">
-                {asset_cfg['icon']} {asset_cfg['label'].upper()} ({asset_cfg['tv_symbol']}) · {timeframe.upper()} · {risk_profile.upper()} · {"USC" if is_cent else "USD"}
+        <div class="pro-card-compact" style="border-color:{sig['color']};">
+            <div style="text-align:left;">
+                <div style="font-size:0.62rem; color:{accent_amber}; letter-spacing:0.06em; font-weight:700;">
+                    {asset_cfg['icon']} {asset_cfg['label'].upper()} · {timeframe.upper()} · {risk_profile.upper()}
+                </div>
+                <div style="font-family:'Orbitron',sans-serif; font-size:1.35rem; font-weight:900; color:{sig['color']}; line-height:1.1;">
+                    {sig['signal']}
+                </div>
             </div>
-            <div style="font-family:'Orbitron',sans-serif; font-size:1.95rem; font-weight:900; color:{txt_c}; line-height:1.1; margin:2px 0;">
-                {signal}
+            <div style="text-align:right; font-family:'JetBrains Mono',monospace;">
+                <div style="font-size:0.78rem; font-weight:700; color:var(--text-main);">Conf {sig['confidence']:.1f}%</div>
+                <div style="font-size:0.62rem; color:{accent_blue}; font-weight:700;">{strategy_name}</div>
+                <div style="font-size:0.56rem; color:var(--text-dim);">Upd {sig['now_myt'].strftime('%I:%M:%S %p')} MYT</div>
             </div>
-            <div style="font-size:0.78rem; font-weight:700;">
-                Confidence {confidence:.1f}% · Best Strategy: <span style="color:{accent_blue};">{strategy_name}</span>
-            </div>
-            <div class="sig-timestamp">Started {start_myt_str} · Updated {now_myt.strftime('%I:%M:%S %p')} MYT</div>
         </div>
         """,
         unsafe_allow_html=True,
     )
-    render_signal_timer_js(start_epoch_ms, txt_c, is_light_ui)
+    render_signal_timer_js(sig["start_epoch_ms"], sig["color"], is_light_ui)
 
-    # 3) Execution Levels (below AI Signal Output)
+    # Execution Levels (compact 4-col row)
     section_headline("Execution Levels", f"R:R 1:{risk_reward} · ATR {atr_sl_mult}x")
-    if sl is not None:
+    if sig["sl"] is not None:
         st.markdown(
             f"""
             <div class="level-grid">
-                <div class="level-box" style="border-color:rgba(2,132,199,0.38);"><div class="level-label">BEST ENTRY</div><div class="level-val" style="color:{accent_blue};">${cur_price:,.2f}</div><div class="level-sub">RM {cur_price * usd_myr:,.2f}</div></div>
-                <div class="level-box" style="border-color:rgba(225,29,72,0.42);"><div class="level-label">SL</div><div class="level-val" style="color:#e11d48;">${sl:,.2f}</div><div class="level-sub">RM {sl * usd_myr:,.2f}</div></div>
-                <div class="level-box" style="border-color:rgba(5,150,105,0.38);"><div class="level-label">TP1</div><div class="level-val" style="color:#10b981;">${tp1:,.2f}</div><div class="level-sub">RM {tp1 * usd_myr:,.2f}</div></div>
-                <div class="level-box" style="border-color:rgba(5,150,105,0.62);"><div class="level-label">TP2 ({risk_reward}R)</div><div class="level-val" style="color:#059669;">${tp2:,.2f}</div><div class="level-sub">RM {tp2 * usd_myr:,.2f}</div></div>
+                <div class="level-box" style="border-color:rgba(2,132,199,0.38);"><div class="level-label">ENTRY</div><div class="level-val" style="color:{accent_blue};">${cur_price:,.2f}</div><div class="level-sub">RM {cur_price * usd_myr:,.2f}</div></div>
+                <div class="level-box" style="border-color:rgba(225,29,72,0.42);"><div class="level-label">SL</div><div class="level-val" style="color:#e11d48;">${sig['sl']:,.2f}</div><div class="level-sub">RM {sig['sl'] * usd_myr:,.2f}</div></div>
+                <div class="level-box" style="border-color:rgba(5,150,105,0.38);"><div class="level-label">TP1</div><div class="level-val" style="color:#10b981;">${sig['tp1']:,.2f}</div><div class="level-sub">RM {sig['tp1'] * usd_myr:,.2f}</div></div>
+                <div class="level-box" style="border-color:rgba(5,150,105,0.62);"><div class="level-label">TP2 ({risk_reward}R)</div><div class="level-val" style="color:#059669;">${sig['tp2']:,.2f}</div><div class="level-sub">RM {sig['tp2'] * usd_myr:,.2f}</div></div>
             </div>
             """,
             unsafe_allow_html=True,
@@ -861,14 +811,7 @@ def top_live_signal_block():
 
 top_live_signal_block()
 
-# --- Segmented Controls ---
-section_headline("Market", "Select asset")
-st.segmented_control(
-    "Market", list(ASSETS.keys()), default="GOLD", key="market_selector",
-    format_func=lambda k: f"{ASSETS[k]['icon']} {ASSETS[k]['label']}",
-    width="stretch", label_visibility="collapsed",
-)
-
+# --- Remaining Controls ---
 section_headline("Account Mode", "Default: Standard USD ($)")
 st.segmented_control(
     "Account Mode", ["Standard USD ($)", "USD Cent (USC ¢)"], default="Standard USD ($)", key="acc_mode_selector",
@@ -888,21 +831,63 @@ st.segmented_control(
     width="stretch", label_visibility="collapsed",
 )
 
-# --- Tabs ---
-tab1, tab2, tab3, tab4 = st.tabs(["🗺️ PRICE MAP", "📊 CHART", "📈 PERF", "🕒 ORDERS"])
+# --- Tabs (Price Map removed, Summary added) ---
+tab1, tab2, tab3, tab4 = st.tabs(["📋 SUMMARY", "📊 CHART", "📈 PERF", "🕒 ORDERS"])
 
 with tab1:
-    w = news_weight / 100.0
-    combined = float(np.clip((1.0 - w) * ml_up_prob + w * ((news_bias + 1.0) / 2.0) + 0.08 * strat_bias, 0.05, 0.95))
-    map_side = "BUY" if combined >= 0.5 else "SELL"
-    sl_d = max(pip_size * 5, cur_atr * atr_sl_mult)
-    tp_d = sl_d * risk_reward
-    p_sl = cur_price - sl_d if map_side == "BUY" else cur_price + sl_d
-    p_tp1 = cur_price + 0.5 * tp_d if map_side == "BUY" else cur_price - 0.5 * tp_d
-    p_tp2 = cur_price + tp_d if map_side == "BUY" else cur_price - tp_d
+    sig = compute_current_signal_state()
+    section_headline("Overall Current Signal Summary", f"{asset_cfg['label']} · {timeframe.upper()} · {risk_profile.upper()}")
 
-    section_headline("Price Map", f"{asset_cfg['label']} · {timeframe.upper()} · {risk_profile.upper()}")
-    render_price_map_ladder(cur_price, p_sl, p_tp1, p_tp2, pip_size, usd_myr, risk_reward, map_side, is_light_ui)
+    st.markdown(
+        f"""
+        <div class="sum-grid">
+            <div class="sum-card" style="border-color:{sig['color']}88;">
+                <div class="sum-k">Current Signal</div>
+                <div class="sum-v" style="color:{sig['color']}; font-size:1.15rem;">{sig['signal']} ({sig['confidence']:.1f}%)</div>
+                <div class="level-sub">Started: {sig['start_myt_str']}</div>
+            </div>
+            <div class="sum-card" style="border-color:{trend_color}88;">
+                <div class="sum-k">Market Trend</div>
+                <div class="sum-v" style="color:{trend_color};">{trend_label}</div>
+                <div class="level-sub">{asset_cfg['label']} · {timeframe.upper()}</div>
+            </div>
+            <div class="sum-card">
+                <div class="sum-k">Best Strategy</div>
+                <div class="sum-v" style="color:{accent_blue};">{strategy_name}</div>
+                <div class="level-sub">Hit proxy: {strat_win_proxy:.0f}%</div>
+            </div>
+            <div class="sum-card">
+                <div class="sum-k">Session Status (MYT)</div>
+                <div class="sum-v" style="color:{sess_color};">{sess_status}</div>
+                <div class="level-sub">{sess_countdown}</div>
+            </div>
+            <div class="sum-card">
+                <div class="sum-k">Volatility & Model</div>
+                <div class="sum-v">ATR ${cur_atr:,.2f}</div>
+                <div class="level-sub">CV Accuracy: {cv_acc:.1f}% · News Bias: {news_bias:+.2f}</div>
+            </div>
+            <div class="sum-card">
+                <div class="sum-k">Risk Setup</div>
+                <div class="sum-v">{risk_profile} · R:R 1:{risk_reward}</div>
+                <div class="level-sub">Risk {risk_pct}% · ATR {atr_sl_mult}x · Gate ≥{conf_threshold}%</div>
+            </div>
+        </div>
+        """,
+        unsafe_allow_html=True,
+    )
+
+    if sig["sl"] is not None:
+        st.dataframe(
+            pd.DataFrame([
+                {"Level": "Entry", "USD": f"${cur_price:,.2f}", "MYR": f"RM {cur_price * usd_myr:,.2f}", "Distance": "0.0 pips"},
+                {"Level": "Stop Loss", "USD": f"${sig['sl']:,.2f}", "MYR": f"RM {sig['sl'] * usd_myr:,.2f}", "Distance": f"{abs(sig['sl'] - cur_price) / pip_size:.1f} pips"},
+                {"Level": "TP1", "USD": f"${sig['tp1']:,.2f}", "MYR": f"RM {sig['tp1'] * usd_myr:,.2f}", "Distance": f"{abs(sig['tp1'] - cur_price) / pip_size:.1f} pips"},
+                {"Level": f"TP2 ({risk_reward}R)", "USD": f"${sig['tp2']:,.2f}", "MYR": f"RM {sig['tp2'] * usd_myr:,.2f}", "Distance": f"{abs(sig['tp2'] - cur_price) / pip_size:.1f} pips"},
+            ]),
+            use_container_width=True, hide_index=True,
+        )
+    else:
+        st.info(f"**WAIT** — Model confluence ({sig['confidence']:.1f}%) is below the **{conf_threshold}%** threshold for **{risk_profile}** risk.")
 
     if st.button("↻ REFRESH"):
         fetch_candles.clear()
