@@ -9,12 +9,13 @@ import requests
 import streamlit as st
 import streamlit.components.v1 as components
 
-APP_VERSION = "v1.4"
+APP_VERSION = "v1.5"
 MYT = timezone(timedelta(hours=8))
 FALLBACK_FX = 4.1834
+FIXED_RELEARN_WINDOW = 120
 
 st.set_page_config(
-    page_title="J.A.T Ai Signal [Beta] · v1.4",
+    page_title="J.A.T Ai Signal [Beta] · v1.5",
     page_icon="⚡",
     layout="centered",
     initial_sidebar_state="collapsed",
@@ -23,17 +24,17 @@ st.set_page_config(
 ASSETS = {
     "GOLD": {
         "label": "Gold", "ticker": "GC=F", "tv_symbol": "OANDA:XAUUSD",
-        "accent": "#fbbf24", "icon": "🥇", "session_mode": "futures_cme",
+        "accent": "#38bdf8", "icon": "🥇", "session_mode": "futures_cme",
         "session_text": "CME Mon–Sat 07:00–06:00 MYT (STD)", "pip_size": 0.1, "base": 2680.0, "crypto": False,
     },
     "BITCOIN": {
         "label": "Bitcoin", "ticker": "BTC-USD", "tv_symbol": "BINANCE:BTCUSDT",
-        "accent": "#f97316", "icon": "₿", "session_mode": "crypto_24_7",
+        "accent": "#60a5fa", "icon": "₿", "session_mode": "crypto_24_7",
         "session_text": "24/7 Continuous (No close)", "pip_size": 1.0, "base": 94500.0, "crypto": True,
     },
     "OIL": {
         "label": "Oil", "ticker": "CL=F", "tv_symbol": "TVC:USOIL",
-        "accent": "#38bdf8", "icon": "🛢️", "session_mode": "futures_cme",
+        "accent": "#0ea5e9", "icon": "🛢️", "session_mode": "futures_cme",
         "session_text": "CME Mon–Sat 07:00–06:00 MYT (STD)", "pip_size": 0.01, "base": 71.4, "crypto": False,
     },
 }
@@ -63,7 +64,7 @@ def _fmt_remaining(delta: timedelta) -> str:
 
 def get_market_session_status(mode: str, now_myt: datetime):
     if mode == "crypto_24_7":
-        return "24/7 OPEN", "#10b981", "No close"
+        return "24/7 OPEN", "#38bdf8", "No close"
     wd = now_myt.weekday()
     day_start = now_myt.replace(hour=0, minute=0, second=0, microsecond=0)
     open_today = day_start + timedelta(hours=7)
@@ -71,17 +72,17 @@ def get_market_session_status(mode: str, now_myt: datetime):
 
     if wd == 5:
         if now_myt < close_today:
-            return "OPEN", "#10b981", f"Closes in {_fmt_remaining(close_today - now_myt)}"
+            return "OPEN", "#38bdf8", f"Closes in {_fmt_remaining(close_today - now_myt)}"
         return "WEEKEND CLOSED", "#f43f5e", f"Opens in {_fmt_remaining(day_start + timedelta(days=1, hours=7) - now_myt)}"
     if wd == 6:
         if now_myt < open_today:
             return "WEEKEND CLOSED", "#f43f5e", f"Opens in {_fmt_remaining(open_today - now_myt)}"
-        return "OPEN", "#10b981", f"Closes in {_fmt_remaining(day_start + timedelta(days=1, hours=6) - now_myt)}"
+        return "OPEN", "#38bdf8", f"Closes in {_fmt_remaining(day_start + timedelta(days=1, hours=6) - now_myt)}"
     if close_today <= now_myt < open_today:
-        return "MAINT. BREAK", "#fbbf24", f"Opens in {_fmt_remaining(open_today - now_myt)}"
+        return "MAINT. BREAK", "#60a5fa", f"Opens in {_fmt_remaining(open_today - now_myt)}"
     if now_myt < close_today:
-        return "OPEN", "#10b981", f"Closes in {_fmt_remaining(close_today - now_myt)}"
-    return "OPEN", "#10b981", f"Closes in {_fmt_remaining(day_start + timedelta(days=1, hours=6) - now_myt)}"
+        return "OPEN", "#38bdf8", f"Closes in {_fmt_remaining(close_today - now_myt)}"
+    return "OPEN", "#38bdf8", f"Closes in {_fmt_remaining(day_start + timedelta(days=1, hours=6) - now_myt)}"
 
 
 def section_headline(title: str, subtitle: str = ""):
@@ -89,8 +90,8 @@ def section_headline(title: str, subtitle: str = ""):
     st.markdown(f"<div class='sec-head'><span class='sec-title'>{title}</span>{sub_html}</div>", unsafe_allow_html=True)
 
 
-# --- Sidebar Controls ---
-st.sidebar.header("Appearance & Learning")
+# --- Sidebar Controls (Re-learn bar removed) ---
+st.sidebar.header("Appearance & Signals")
 theme_mode = st.sidebar.selectbox("UI Theme", ["Auto", "Dark", "Light"], index=0)
 news_weight = st.sidebar.slider("News Weight (%)", 0, 40, 20, 5)
 news_bias = st.sidebar.selectbox(
@@ -99,75 +100,80 @@ news_bias = st.sidebar.selectbox(
     index=1,
     format_func=lambda v: "BEARISH (-0.35)" if v < 0 else ("BULLISH (+0.35)" if v > 0 else "NEUTRAL (0.00)"),
 )
-relearn_window = st.sidebar.slider("Adaptive Re-Learn Bars", 60, 180, 120, 15)
 auto_refresh = st.sidebar.selectbox("Auto-update every", ["Off", "30s", "1m", "5m"], index=1)
 run_every_val = None if auto_refresh == "Off" else auto_refresh
 
 is_light_ui = theme_mode == "Light"
 tv_theme = "light" if is_light_ui else "dark"
 plotly_template = "plotly_white" if is_light_ui else "plotly_dark"
-plot_bg = "rgba(248, 250, 252, 0.90)" if is_light_ui else "rgba(10, 16, 30, 0.76)"
-grid_color = "rgba(15, 23, 42, 0.12)" if is_light_ui else "rgba(148, 163, 184, 0.18)"
+plot_bg = "rgba(240, 249, 255, 0.90)" if is_light_ui else "rgba(8, 18, 36, 0.80)"
+grid_color = "rgba(2, 132, 199, 0.14)" if is_light_ui else "rgba(56, 189, 248, 0.16)"
+
+accent_blue = "#0284c7" if is_light_ui else "#38bdf8"
+accent_blue_soft = "#0369a1" if is_light_ui else "#7dd3fc"
+logo_bg_a = "#e0f2fe" if is_light_ui else "#0c2340"
+logo_bg_b = "#bae6fd" if is_light_ui else "#051020"
 
 light_override_css = """
         .stApp {
-            --bg-app: radial-gradient(circle at 12% 0%, rgba(2, 132, 199, 0.09) 0%, transparent 42%),
-                        radial-gradient(circle at 90% 6%, rgba(217, 119, 6, 0.07) 0%, transparent 38%),
-                        linear-gradient(180deg, #f8fafc 0%, #eef2f7 100%);
-            --text-main: #0f172a; --text-muted: #475569; --text-dim: #64748b;
-            --border-subtle: rgba(15, 23, 42, 0.12); --border-accent: rgba(2, 132, 199, 0.32);
-            --card-bg: linear-gradient(160deg, rgba(255, 255, 255, 0.98), rgba(241, 245, 249, 0.96));
-            --box-bg: rgba(255, 255, 255, 0.95); --btn-bg: rgba(255, 255, 255, 0.92);
+            --bg-app: radial-gradient(circle at 12% 0%, rgba(2, 132, 199, 0.14) 0%, transparent 44%),
+                        radial-gradient(circle at 90% 8%, rgba(56, 189, 248, 0.10) 0%, transparent 40%),
+                        linear-gradient(180deg, #f0f9ff 0%, #e0f2fe 100%);
+            --text-main: #0c2340; --text-muted: #334e68; --text-dim: #486581;
+            --border-subtle: rgba(2, 132, 199, 0.18); --border-accent: rgba(2, 132, 199, 0.42);
+            --card-bg: linear-gradient(160deg, rgba(255, 255, 255, 0.98), rgba(240, 249, 255, 0.96));
+            --box-bg: rgba(255, 255, 255, 0.94); --btn-bg: rgba(255, 255, 255, 0.92);
         }
 """
-auto_media_css = """
-        @media (prefers-color-scheme: light) {
-            .stApp {
-                --bg-app: radial-gradient(circle at 12% 0%, rgba(2, 132, 199, 0.09) 0%, transparent 42%),
-                            radial-gradient(circle at 90% 6%, rgba(217, 119, 6, 0.07) 0%, transparent 38%),
-                            linear-gradient(180deg, #f8fafc 0%, #eef2f7 100%);
-                --text-main: #0f172a; --text-muted: #475569; --text-dim: #64748b;
-                --border-subtle: rgba(15, 23, 42, 0.12); --border-accent: rgba(2, 132, 199, 0.32);
-                --card-bg: linear-gradient(160deg, rgba(255, 255, 255, 0.98), rgba(241, 245, 249, 0.96));
-                --box-bg: rgba(255, 255, 255, 0.95); --btn-bg: rgba(255, 255, 255, 0.92);
-            }
-        }
+auto_media_css = f"""
+        @media (prefers-color-scheme: light) {{
+            .stApp {{
+                --bg-app: radial-gradient(circle at 12% 0%, rgba(2, 132, 199, 0.14) 0%, transparent 44%),
+                            radial-gradient(circle at 90% 8%, rgba(56, 189, 248, 0.10) 0%, transparent 40%),
+                            linear-gradient(180deg, #f0f9ff 0%, #e0f2fe 100%);
+                --text-main: #0c2340; --text-muted: #334e68; --text-dim: #486581;
+                --border-subtle: rgba(2, 132, 199, 0.18); --border-accent: rgba(2, 132, 199, 0.42);
+                --card-bg: linear-gradient(160deg, rgba(255, 255, 255, 0.98), rgba(240, 249, 255, 0.96));
+                --box-bg: rgba(255, 255, 255, 0.94); --btn-bg: rgba(255, 255, 255, 0.92);
+            }}
+        }}
 """
 mode_theme_block = light_override_css if theme_mode == "Light" else (auto_media_css if theme_mode == "Auto" else "")
-accent_blue = "#0284c7" if is_light_ui else "#38bdf8"
-accent_amber = "#d97706" if is_light_ui else "#fbbf24"
-logo_bg_a = "#e2e8f0" if is_light_ui else "#0f172a"
-logo_bg_b = "#cbd5e1" if is_light_ui else "#020617"
 
 st.markdown(
     f"""
     <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;600;700&family=Orbitron:wght@600;800;900&family=JetBrains+Mono:wght@500;700&display=swap" rel="stylesheet">
     <style>
         .stApp {{
-            --bg-app: radial-gradient(circle at 12% 0%, rgba(56, 189, 248, 0.11) 0%, transparent 40%),
-                        radial-gradient(circle at 90% 6%, rgba(251, 191, 36, 0.08) 0%, transparent 36%),
-                        linear-gradient(180deg, #070b14 0%, #04060c 100%);
-            --text-main: #f1f5f9; --text-muted: #cbd5e1; --text-dim: #94a3b8;
-            --border-subtle: rgba(148, 163, 184, 0.18); --border-accent: rgba(56, 189, 248, 0.32);
-            --card-bg: linear-gradient(160deg, rgba(15, 23, 42, 0.94), rgba(7, 11, 21, 0.98));
-            --box-bg: rgba(9, 15, 28, 0.90); --btn-bg: rgba(15, 23, 42, 0.85);
+            --bg-app: radial-gradient(circle at 12% 0%, rgba(56, 189, 248, 0.16) 0%, transparent 42%),
+                        radial-gradient(circle at 90% 8%, rgba(14, 165, 233, 0.12) 0%, transparent 38%),
+                        linear-gradient(180deg, #06101f 0%, #030914 100%);
+            --text-main: #f0f9ff; --text-muted: #bae6fd; --text-dim: #7dd3fc;
+            --border-subtle: rgba(56, 189, 248, 0.22); --border-accent: rgba(56, 189, 248, 0.46);
+            --card-bg: linear-gradient(160deg, rgba(12, 30, 56, 0.95), rgba(6, 15, 31, 0.98));
+            --box-bg: rgba(8, 22, 42, 0.92); --btn-bg: rgba(12, 30, 56, 0.88);
             background: var(--bg-app); color: var(--text-main); font-family: 'Inter', sans-serif;
         }}
         {mode_theme_block}
         .block-container {{ max-width: 740px; padding-top: 0.65rem; padding-left: 0.7rem; padding-right: 0.7rem; padding-bottom: 1.8rem; }}
-        .page-header-wrap {{ display: flex; justify-content: space-between; align-items: center; border-bottom: 1px solid var(--border-subtle); padding-bottom: 8px; margin-bottom: 7px; }}
+        .page-header-wrap {{ display: flex; justify-content: space-between; align-items: center; border-bottom: 1px solid var(--border-accent); padding-bottom: 8px; margin-bottom: 7px; }}
         .brand-row {{ display: flex; align-items: center; gap: 10px; }}
-        .brand-logo {{ width: 34px; height: 34px; border-radius: 9px; box-shadow: 0 0 14px var(--border-accent); }}
+        .brand-logo {{ width: 34px; height: 34px; border-radius: 9px; box-shadow: 0 0 16px var(--border-accent); }}
         .brand-title {{ font-family: 'Orbitron', sans-serif; font-size: 0.98rem; font-weight: 900; letter-spacing: 0.05em; color: var(--text-main); line-height: 1.15; }}
         .brand-sub {{ font-family: 'JetBrains Mono', monospace; font-size: 0.6rem; color: var(--text-dim); letter-spacing: 0.06em; }}
-        .live-pill {{ display: inline-flex; align-items: center; gap: 5px; font-family: 'JetBrains Mono', monospace; font-size: 0.64rem; font-weight: 700; color: #059669; background: rgba(16, 185, 129, 0.14); border: 1px solid rgba(16, 185, 129, 0.45); padding: 2px 9px; border-radius: 999px; }}
-        .pulse-dot {{ width: 6px; height: 6px; border-radius: 50%; background: #10b981; animation: pulse 1.3s infinite; }}
-        @keyframes pulse {{ 0% {{ opacity: 0.55; }} 50% {{ opacity: 1; }} 100% {{ opacity: 0.55; }} }}
+        .live-pill {{ display: inline-flex; align-items: center; gap: 5px; font-family: 'JetBrains Mono', monospace; font-size: 0.64rem; font-weight: 700; color: {accent_blue}; background: rgba(56, 189, 248, 0.14); border: 1px solid var(--border-accent); padding: 2px 9px; border-radius: 999px; }}
+        .pulse-dot {{ width: 6px; height: 6px; border-radius: 50%; background: {accent_blue}; animation: pulse 1.3s infinite; }}
+        @keyframes pulse {{ 0% {{ opacity: 0.5; }} 50% {{ opacity: 1; }} 100% {{ opacity: 0.5; }} }}
+        .multi-term {{ display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; margin-bottom: 7px; }}
+        .mt-card {{ background: var(--box-bg); border: 1px solid var(--border-subtle); border-radius: 10px; padding: 6px 9px; font-family: 'JetBrains Mono', monospace; }}
+        .mt-sym {{ font-size: 0.58rem; color: var(--text-dim); font-weight: 700; }}
+        .mt-px {{ font-size: 0.84rem; font-weight: 700; color: var(--text-main); }}
+        .mt-chg {{ font-size: 0.6rem; font-weight: 700; }}
         .sec-head {{ display: flex; justify-content: space-between; align-items: center; margin: 7px 0 3px 0; padding-left: 7px; border-left: 2px solid {accent_blue}; }}
         .sec-title {{ font-family: 'Orbitron', sans-serif; font-size: 0.62rem; font-weight: 700; letter-spacing: 0.1em; color: var(--text-muted); text-transform: uppercase; }}
         .sec-sub {{ font-family: 'JetBrains Mono', monospace; font-size: 0.58rem; color: var(--text-dim); }}
         .session-bar {{ display: flex; justify-content: space-between; align-items: center; gap: 8px; background: var(--box-bg); border: 1px solid var(--border-accent); border-radius: 10px; padding: 7px 11px; margin: 3px 0 7px 0; font-family: 'JetBrains Mono', monospace; font-size: 0.67rem; color: var(--text-muted); }}
-        .pro-card {{ background: var(--card-bg); border-radius: 14px; padding: 14px; margin: 4px 0 7px 0; border: 1px solid var(--border-subtle); text-align: center; box-shadow: 0 8px 24px rgba(0, 0, 0, 0.14); }}
+        .pro-card {{ background: var(--card-bg); border-radius: 14px; padding: 14px; margin: 4px 0 7px 0; border: 1px solid var(--border-accent); text-align: center; box-shadow: 0 8px 24px rgba(2, 132, 199, 0.14); }}
         .level-grid {{ display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin: 4px 0 7px 0; }}
         .level-box {{ background: var(--box-bg); border: 1px solid var(--border-subtle); border-radius: 11px; padding: 8px; text-align: center; }}
         .level-label {{ font-size: 0.62rem; color: var(--text-dim); letter-spacing: 0.08em; font-weight: 700; }}
@@ -176,11 +182,12 @@ st.markdown(
         .sig-timestamp {{ font-family: 'JetBrains Mono', monospace; font-size: 0.64rem; color: var(--text-dim); margin-top: 4px; }}
         .order-card {{ background: var(--box-bg); border: 1px solid var(--border-subtle); border-radius: 10px; padding: 8px 12px; margin-bottom: 6px; display: flex; justify-content: space-between; align-items: center; }}
         .badge-open, .badge-tp, .badge-sl {{ font-family: 'JetBrains Mono', monospace; font-size: 0.62rem; font-weight: 700; padding: 2px 7px; border-radius: 999px; }}
-        .badge-open {{ color: #0284c7; background: rgba(2, 132, 199, 0.14); border: 1px solid rgba(2, 132, 199, 0.4); }}
+        .badge-open {{ color: {accent_blue}; background: rgba(56, 189, 248, 0.14); border: 1px solid var(--border-accent); }}
         .badge-tp {{ color: #059669; background: rgba(16, 185, 129, 0.14); border: 1px solid rgba(16, 185, 129, 0.4); }}
         .badge-sl {{ color: #e11d48; background: rgba(244, 63, 94, 0.14); border: 1px solid rgba(244, 63, 94, 0.4); }}
-        div[data-testid="stTabs"] [role="tablist"] {{ display: flex; gap: 6px; width: 100%; border-bottom: 1px solid var(--border-subtle); }}
+        div[data-testid="stTabs"] [role="tablist"] {{ display: flex; gap: 6px; width: 100%; border-bottom: 1px solid var(--border-accent); }}
         div[data-testid="stTabs"] [role="tab"] {{ flex: 1 1 0; justify-content: center; font-family: 'JetBrains Mono', monospace; font-size: 0.72rem; font-weight: 700; padding: 8px 6px; border-radius: 10px 10px 0 0; }}
+        div[data-testid="stTabs"] [aria-selected="true"] {{ color: {accent_blue} !important; border-bottom: 2px solid {accent_blue} !important; }}
         .stButton > button {{ width: 100%; min-height: 36px; font-family: 'JetBrains Mono', monospace; font-size: 0.72rem; font-weight: 700; color: var(--text-main); background: var(--btn-bg); border: 1px solid var(--border-subtle); border-radius: 10px; }}
         .stButton > button:hover {{ border-color: {accent_blue}; color: {accent_blue}; }}
     </style>
@@ -199,15 +206,15 @@ st.markdown(
                         <stop offset="0%" stop-color="{logo_bg_a}"/><stop offset="100%" stop-color="{logo_bg_b}"/>
                     </linearGradient>
                     <linearGradient id="boltGrad" x1="16" y1="10" x2="48" y2="54" gradientUnits="userSpaceOnUse">
-                        <stop offset="0%" stop-color="#38bdf8"/><stop offset="50%" stop-color="#fbbf24"/><stop offset="100%" stop-color="#10b981"/>
+                        <stop offset="0%" stop-color="#7dd3fc"/><stop offset="50%" stop-color="#38bdf8"/><stop offset="100%" stop-color="#0284c7"/>
                     </linearGradient>
                 </defs>
-                <rect width="64" height="64" rx="16" fill="url(#bgGrad)" stroke="{accent_blue}" stroke-opacity="0.55" stroke-width="2"/>
+                <rect width="64" height="64" rx="16" fill="url(#bgGrad)" stroke="{accent_blue}" stroke-opacity="0.7" stroke-width="2"/>
                 <path d="M35 12L17 36H31L27 52L47 27H33L35 12Z" fill="url(#boltGrad)"/>
             </svg>
             <div>
-                <div class="brand-title">J.A.T Ai <span style="color:{accent_blue};">Signal</span> <span style="color:{accent_amber}; font-size:0.78rem;">[Beta]</span></div>
-                <div class="brand-sub">{APP_VERSION} · CONFLUENCE + RE-LEARN · {theme_mode.upper()}</div>
+                <div class="brand-title">J.A.T Ai <span style="color:{accent_blue};">Signal</span> <span style="color:{accent_blue_soft}; font-size:0.78rem;">[Beta]</span></div>
+                <div class="brand-sub">{APP_VERSION} · BLUE TERMINAL · {theme_mode.upper()}</div>
             </div>
         </div>
         <span class="live-pill"><span class="pulse-dot"></span>LIVE</span>
@@ -215,6 +222,60 @@ st.markdown(
     """,
     unsafe_allow_html=True,
 )
+
+
+@st.cache_data(ttl=45, show_spinner=False)
+def fetch_candles(key: str, tf: str) -> pd.DataFrame:
+    cfg = ASSETS[key]
+    interval, rng, _, _ = TF_CFG[tf]
+    rows = []
+    try:
+        if cfg["crypto"]:
+            b_tf = {"1m": "1m", "5m": "5m", "15m": "15m", "1h": "1h", "1d": "1d"}[tf]
+            r = requests.get("https://api.binance.com/api/v3/klines", params={"symbol": "BTCUSDT", "interval": b_tf, "limit": 220}, timeout=6)
+            r.raise_for_status()
+            rows = [{"Open": float(x[1]), "High": float(x[2]), "Low": float(x[3]), "Close": float(x[4])} for x in r.json()]
+        else:
+            r = requests.get(
+                f"https://query1.finance.yahoo.com/v8/finance/chart/{quote(cfg['ticker'])}",
+                params={"interval": interval, "range": rng}, headers={"User-Agent": "Mozilla/5.0"}, timeout=6,
+            )
+            r.raise_for_status()
+            q = r.json()["chart"]["result"][0]["indicators"]["quote"][0]
+            for o, h, l, c in zip(q["open"], q["high"], q["low"], q["close"]):
+                if None not in (o, h, l, c):
+                    rows.append({"Open": float(o), "High": float(h), "Low": float(l), "Close": float(c)})
+    except Exception:
+        rows = []
+
+    if len(rows) < 80:
+        base = cfg["base"]
+        cur = base
+        rows = []
+        for i in range(220):
+            step = math.sin(i / 8.5) * base * 0.0018 + ((i % 7) - 3) * base * 0.00035
+            o, c = cur, max(base * 0.7, cur + step)
+            rows.append({"Open": o, "High": max(o, c) + base * 0.001, "Low": min(o, c) - base * 0.001, "Close": c})
+            cur = c
+    return pd.DataFrame(rows[-220:])
+
+
+# --- Multi-Market Terminal Strip at Header ---
+mt_cards = []
+for k, cfg in ASSETS.items():
+    mdf = fetch_candles(k, "1h")
+    m_last = float(mdf["Close"].iloc[-1])
+    m_prev = float(mdf["Close"].iloc[-2]) if len(mdf) > 1 else m_last
+    m_pct = ((m_last - m_prev) / m_prev * 100.0) if m_prev else 0.0
+    m_col = "#059669" if m_pct >= 0 else "#e11d48"
+    mt_cards.append(
+        f"<div class='mt-card'>"
+        f"<div class='mt-sym'>{cfg['icon']} {k} · {cfg['tv_symbol'].split(':')[-1]}</div>"
+        f"<div class='mt-px'>${m_last:,.2f}</div>"
+        f"<div class='mt-chg' style='color:{m_col};'>{m_pct:+.2f}%</div>"
+        f"</div>"
+    )
+st.markdown(f"<div class='multi-term'>{''.join(mt_cards)}</div>", unsafe_allow_html=True)
 
 # --- Market Session Timer ---
 current_asset_key = st.session_state.get("market_selector", "GOLD") or "GOLD"
@@ -263,42 +324,6 @@ risk_profile = st.segmented_control(
 p = RISK_PRESETS[risk_profile]
 risk_pct, atr_sl_mult, risk_reward, conf_threshold = p["risk_pct"], p["atr_mult"], p["rr"], p["conf"]
 _, _, tv_interval, bar_secs = TF_CFG[timeframe]
-
-
-@st.cache_data(ttl=45, show_spinner=False)
-def fetch_candles(key: str, tf: str) -> pd.DataFrame:
-    cfg = ASSETS[key]
-    interval, rng, _, _ = TF_CFG[tf]
-    rows = []
-    try:
-        if cfg["crypto"]:
-            b_tf = {"1m": "1m", "5m": "5m", "15m": "15m", "1h": "1h", "1d": "1d"}[tf]
-            r = requests.get("https://api.binance.com/api/v3/klines", params={"symbol": "BTCUSDT", "interval": b_tf, "limit": 220}, timeout=6)
-            r.raise_for_status()
-            rows = [{"Open": float(x[1]), "High": float(x[2]), "Low": float(x[3]), "Close": float(x[4])} for x in r.json()]
-        else:
-            r = requests.get(
-                f"https://query1.finance.yahoo.com/v8/finance/chart/{quote(cfg['ticker'])}",
-                params={"interval": interval, "range": rng}, headers={"User-Agent": "Mozilla/5.0"}, timeout=6,
-            )
-            r.raise_for_status()
-            q = r.json()["chart"]["result"][0]["indicators"]["quote"][0]
-            for o, h, l, c in zip(q["open"], q["high"], q["low"], q["close"]):
-                if None not in (o, h, l, c):
-                    rows.append({"Open": float(o), "High": float(h), "Low": float(l), "Close": float(c)})
-    except Exception:
-        rows = []
-
-    if len(rows) < 80:
-        base = cfg["base"]
-        cur = base
-        rows = []
-        for i in range(220):
-            step = math.sin(i / 8.5) * base * 0.0018 + ((i % 7) - 3) * base * 0.00035
-            o, c = cur, max(base * 0.7, cur + step)
-            rows.append({"Open": o, "High": max(o, c) + base * 0.001, "Low": min(o, c) - base * 0.001, "Close": c})
-            cur = c
-    return pd.DataFrame(rows[-220:])
 
 
 @st.cache_data(ttl=300, show_spinner=False)
@@ -354,7 +379,7 @@ def classify_trend(df: pd.DataFrame) -> tuple[str, str, str]:
         return "BULLISH TREND", "#059669", "Price & fast EMAs stacked upward; pullbacks into EMA21/50 are favored."
     if c < e9 < e21 and e21 <= e50 * 1.002:
         return "BEARISH TREND", "#e11d48", "Price & fast EMAs stacked downward; rallies into EMA21/50 are favored."
-    return "NEUTRAL / RANGE", "#f59e0b", "EMAs are overlapping; wait for a clean break and retest of range highs/lows."
+    return "NEUTRAL / RANGE", accent_blue, "EMAs are overlapping; wait for a clean break and retest of range highs/lows."
 
 
 def recommend_strategy(df: pd.DataFrame) -> tuple[str, str]:
@@ -507,10 +532,10 @@ def build_all_tf_risk_orders(asset_key: str, close_sig: tuple):
 
 
 def render_live_ticker(entry_usd, usd_myr, is_cent, accent, label, tf_str, light_mode: bool):
-    card_bg = "linear-gradient(135deg, rgba(255,255,255,0.98), rgba(241,245,249,0.96))" if light_mode else "linear-gradient(135deg, rgba(15,23,42,0.96), rgba(5,9,18,0.98))"
-    text_fg = "#0f172a" if light_mode else "#e2e8f0"
-    muted_fg = "#475569" if light_mode else "#94a3b8"
-    track_bg = "rgba(15,23,42,0.12)" if light_mode else "rgba(30,41,59,0.9)"
+    card_bg = "linear-gradient(135deg, rgba(255,255,255,0.98), rgba(224,242,254,0.96))" if light_mode else "linear-gradient(135deg, rgba(12,30,56,0.96), rgba(5,14,28,0.98))"
+    text_fg = "#0c2340" if light_mode else "#e0f2fe"
+    muted_fg = "#334e68" if light_mode else "#7dd3fc"
+    track_bg = "rgba(2,132,199,0.16)" if light_mode else "rgba(14,165,233,0.22)"
     fx_color = "#0284c7" if light_mode else "#38bdf8"
     tick_step = max(entry_usd * 0.00015, 0.01)
 
@@ -519,9 +544,9 @@ def render_live_ticker(entry_usd, usd_myr, is_cent, accent, label, tf_str, light
       <link href="https://fonts.googleapis.com/css2?family=Orbitron:wght@700;900&family=JetBrains+Mono:wght@600;700&display=swap" rel="stylesheet">
       <style>
         body {{ margin:0; background:transparent; font-family:'JetBrains Mono',monospace; color:{text_fg}; }}
-        .wrap {{ background:{card_bg}; border:1px solid {accent}77; border-radius:12px; padding:10px 13px; }}
+        .wrap {{ background:{card_bg}; border:1px solid {fx_color}88; border-radius:12px; padding:10px 13px; }}
         .top {{ display:flex; justify-content:space-between; align-items:center; }}
-        .price {{ font-family:'Orbitron',sans-serif; font-size:1.25rem; font-weight:900; color:#059669; }}
+        .price {{ font-family:'Orbitron',sans-serif; font-size:1.25rem; font-weight:900; color:{fx_color}; }}
         .sub {{ font-size:0.64rem; color:{muted_fg}; }}
         .bar-wrap {{ margin-top:7px; display:flex; align-items:center; gap:8px; font-size:0.62rem; }}
         .bar-track {{ flex:1; height:5px; border-radius:999px; background:{track_bg}; overflow:hidden; }}
@@ -531,7 +556,7 @@ def render_live_ticker(entry_usd, usd_myr, is_cent, accent, label, tf_str, light
       <div class="wrap">
         <div class="top">
           <div>
-            <div style="font-size:0.6rem; color:{accent}; letter-spacing:0.1em; font-weight:700;">{label.upper()} TICK</div>
+            <div style="font-size:0.6rem; color:{fx_color}; letter-spacing:0.1em; font-weight:700;">{label.upper()} TICK</div>
             <div id="p" class="price">${entry_usd:,.2f}</div>
             <div id="pm" class="sub">≈ RM {(entry_usd * usd_myr):,.2f}</div>
           </div>
@@ -555,7 +580,7 @@ def render_live_ticker(entry_usd, usd_myr, is_cent, accent, label, tf_str, light
           cur = Math.max(base * 0.992, Math.min(base * 1.008, cur + d));
           const pe = document.getElementById("p");
           pe.textContent = "$" + cur.toLocaleString("en-US", {{minimumFractionDigits:2, maximumFractionDigits:2}});
-          pe.style.color = d >= 0 ? "#059669" : "#e11d48";
+          pe.style.color = d >= 0 ? "{fx_color}" : "#e11d48";
           document.getElementById("pm").textContent = "≈ RM " + (cur * fx).toLocaleString("en-US", {{minimumFractionDigits:2, maximumFractionDigits:2}});
         }}, 900);
         function tickClock() {{
@@ -597,7 +622,7 @@ is_cent = account_mode == "USD Cent (USC ¢)"
 raw_df = fetch_candles(asset_key, timeframe)
 df = compute_indicators(raw_df)
 close_tail = tuple(np.round(df["Close"].tail(12).values, 2))
-ml_up_prob, cv_acc = relearn_confluence_model(asset_key, timeframe, len(df), relearn_window, close_tail)
+ml_up_prob, cv_acc = relearn_confluence_model(asset_key, timeframe, len(df), FIXED_RELEARN_WINDOW, close_tail)
 strategy_name, strategy_note = recommend_strategy(df)
 trend_label, trend_color, trend_note = classify_trend(df)
 
@@ -634,18 +659,17 @@ def live_terminal_panel():
         border_c = txt_c = "#e11d48"
     else:
         sl = tp1 = tp2 = None
-        border_c = "rgba(148,163,184,0.45)"
-        txt_c = "#64748b"
+        border_c = accent_blue
+        txt_c = accent_blue
 
     section_headline("Live Price & FX", f"{asset_cfg['ticker']} · Bar Countdown")
     render_live_ticker(cur_price, usd_myr, is_cent, asset_cfg["accent"], asset_cfg["label"], timeframe, is_light_ui)
 
-    # AI Signal Output with Market Symbol
     section_headline("AI Signal Output", f"{asset_cfg['tv_symbol']} · {timeframe.upper()} · {risk_profile.upper()}")
     st.markdown(
         f"""
         <div class="pro-card" style="border-color:{border_c};">
-            <div style="font-size:0.66rem; color:{accent_amber}; letter-spacing:0.08em; font-weight:700;">
+            <div style="font-size:0.66rem; color:{accent_blue}; letter-spacing:0.08em; font-weight:700;">
                 {asset_cfg['icon']} {asset_cfg['label'].upper()} ({asset_cfg['tv_symbol']}) · {timeframe.upper()} · {risk_profile.upper()}
             </div>
             <div style="font-family:'Orbitron',sans-serif; font-size:1.95rem; font-weight:900; color:{txt_c}; line-height:1.1; margin:2px 0;">
@@ -665,7 +689,7 @@ def live_terminal_panel():
         st.markdown(
             f"""
             <div class="level-grid">
-                <div class="level-box" style="border-color:rgba(2,132,199,0.38);"><div class="level-label">ENTRY</div><div class="level-val" style="color:{accent_blue};">${cur_price:,.2f}</div><div class="level-sub">RM {cur_price * usd_myr:,.2f}</div></div>
+                <div class="level-box" style="border-color:var(--border-accent);"><div class="level-label">ENTRY</div><div class="level-val" style="color:{accent_blue};">${cur_price:,.2f}</div><div class="level-sub">RM {cur_price * usd_myr:,.2f}</div></div>
                 <div class="level-box" style="border-color:rgba(225,29,72,0.42);"><div class="level-label">SL</div><div class="level-val" style="color:#e11d48;">${sl:,.2f}</div><div class="level-sub">RM {sl * usd_myr:,.2f}</div></div>
                 <div class="level-box" style="border-color:rgba(5,150,105,0.38);"><div class="level-label">TP1</div><div class="level-val" style="color:#10b981;">${tp1:,.2f}</div><div class="level-sub">RM {tp1 * usd_myr:,.2f}</div></div>
                 <div class="level-box" style="border-color:rgba(5,150,105,0.62);"><div class="level-label">TP2 ({risk_reward}R)</div><div class="level-val" style="color:#059669;">${tp2:,.2f}</div><div class="level-sub">RM {tp2 * usd_myr:,.2f}</div></div>
@@ -694,7 +718,12 @@ with tab2:
     section_headline("TradingView Live Chart", f"{asset_cfg['tv_symbol']} · {timeframe.upper()}")
     render_tradingview(asset_cfg["tv_symbol"], tv_interval, tv_theme)
 
-    section_headline("Trend & Strategy", f"Re-learn CV {cv_acc:.1f}%")
+    section_headline("Trend Analytics", f"EMA Spread · Momentum · Volatility")
+    ema_spread_pct = ((float(latest_row["EMA_9"]) - float(latest_row["EMA_50"])) / cur_price * 100.0) if cur_price else 0.0
+    rsi_val = float(latest_row["RSI"])
+    macd_val = float(latest_row["MACD_Hist"])
+    bb_pctb = float(latest_row["BB_PctB"]) * 100.0
+
     st.markdown(
         f"""
         <div class="session-bar" style="border-color:{trend_color};">
@@ -703,50 +732,72 @@ with tab2:
         """,
         unsafe_allow_html=True,
     )
-    st.info(f"**Recommended Strategy — {strategy_name}:** {strategy_note}")
+    ta1, ta2, ta3, ta4 = st.columns(4)
+    ta1.metric("EMA 9/50", f"{ema_spread_pct:+.2f}%")
+    ta2.metric("RSI (14)", f"{rsi_val:.1f}", "OB" if rsi_val >= 70 else ("OS" if rsi_val <= 30 else "Mid"))
+    ta3.metric("MACD Hist", f"{macd_val:+.4f}")
+    ta4.metric("BB %B", f"{bb_pctb:.0f}%")
+    st.info(f"**Recommended Strategy — {strategy_name}:** {strategy_note} (CV {cv_acc:.1f}%)")
 
 with tab3:
-    section_headline("Performance Overview", "Overall Win % & Loss % Hit")
+    section_headline("Performance Analytics", "Win/Loss · Expectancy · Profit Factor")
     closed_all = all_orders_df[all_orders_df["Status"].isin(["TP HIT", "SL HIT"])]
     win_hits = int((all_orders_df["Status"] == "TP HIT").sum())
     loss_hits = int((all_orders_df["Status"] == "SL HIT").sum())
     overall_win_pct = (win_hits / len(closed_all) * 100.0) if len(closed_all) else 0.0
     overall_loss_pct = (loss_hits / len(closed_all) * 100.0) if len(closed_all) else 0.0
 
-    k1, k2, k3, k4 = st.columns(4)
-    k1.metric("Overall Win %", f"{overall_win_pct:.1f}%", f"{win_hits} TP")
-    k2.metric("Overall Loss %", f"{overall_loss_pct:.1f}%", f"{loss_hits} SL")
-    k3.metric("Active Risk", risk_profile)
-    k4.metric("Active TF", timeframe.upper())
+    gross_profit = float(all_orders_df[all_orders_df["R_PnL"] > 0]["R_PnL"].sum())
+    gross_loss = abs(float(all_orders_df[all_orders_df["R_PnL"] < 0]["R_PnL"].sum()))
+    profit_factor = (gross_profit / gross_loss) if gross_loss > 0 else float("inf")
+    avg_r = float(all_orders_df["R_PnL"].mean()) if len(all_orders_df) else 0.0
 
-    section_headline("Performance by Risk & Timeframe", "Win % across TF & Risk tiers")
-    risk_colors = {"Low": "#10b981", "Mid": "#f59e0b", "High": "#e11d48"}
-    fig = go.Figure()
+    k1, k2, k3, k4 = st.columns(4)
+    k1.metric("Win %", f"{overall_win_pct:.1f}%", f"{win_hits} TP")
+    k2.metric("Loss %", f"{overall_loss_pct:.1f}%", f"{loss_hits} SL")
+    k3.metric("Avg R", f"{avg_r:+.2f}R")
+    k4.metric("Profit Factor", f"{profit_factor:.2f}" if math.isfinite(profit_factor) else "∞")
+
+    section_headline("Cumulative R Curve", "Active TF & Risk equity trajectory")
+    eq_df = orders_df.iloc[::-1].copy()
+    eq_df["Cum_R"] = eq_df["R_PnL"].cumsum()
+    fig_eq = go.Figure()
+    fig_eq.add_trace(go.Scatter(
+        x=eq_df["Timestamp"], y=eq_df["Cum_R"], mode="lines+markers",
+        name="Cum R", line=dict(color=accent_blue, width=2.4), marker=dict(size=6, color=accent_blue),
+        fill="tozeroy", fillcolor="rgba(56, 189, 248, 0.14)",
+    ))
+    fig_eq.update_layout(
+        template=plotly_template, paper_bgcolor="rgba(0,0,0,0)", plot_bgcolor=plot_bg,
+        height=220, margin=dict(l=8, r=8, t=14, b=8),
+        xaxis_title="Timestamp (MYT)", yaxis=dict(title="Cumulative R", gridcolor=grid_color),
+    )
+    st.plotly_chart(fig_eq, theme=None, use_container_width=True)
+
+    section_headline("Win Rate Heatmap", "Risk × Timeframe (%)")
+    z_mat, text_mat = [], []
     for r_k in RISK_PRESETS:
-        win_rates = []
-        hover_txt = []
+        z_row, t_row = [], []
         for tf_k in TIMEFRAMES:
             sub = all_orders_df[(all_orders_df["TF"] == tf_k) & (all_orders_df["Risk"] == r_k)]
             n_tp = int((sub["Status"] == "TP HIT").sum())
             n_sl = int((sub["Status"] == "SL HIT").sum())
             tot = n_tp + n_sl
             wr = (n_tp / tot * 100.0) if tot else 0.0
-            lr = (n_sl / tot * 100.0) if tot else 0.0
-            win_rates.append(round(wr, 1))
-            hover_txt.append(f"{tf_k} · {r_k}<br>Win: {wr:.1f}% ({n_tp} TP)<br>Loss: {lr:.1f}% ({n_sl} SL)")
-        fig.add_trace(go.Bar(
-            name=f"{r_k} Risk", x=TIMEFRAMES, y=win_rates,
-            marker_color=risk_colors[r_k], hovertext=hover_txt, hoverinfo="text",
-        ))
+            z_row.append(round(wr, 1))
+            t_row.append(f"{wr:.0f}% ({n_tp}/{tot})" if tot else "—")
+        z_mat.append(z_row)
+        text_mat.append(t_row)
 
-    fig.update_layout(
-        barmode="group", template=plotly_template,
-        paper_bgcolor="rgba(0,0,0,0)", plot_bgcolor=plot_bg,
-        height=280, margin=dict(l=8, r=8, t=28, b=8),
-        xaxis_title="Timeframe", yaxis=dict(title="Win %", range=[0, 100], gridcolor=grid_color),
-        legend=dict(orientation="h", y=1.15, x=1, xanchor="right", font=dict(size=10)),
+    fig_hm = go.Figure(data=go.Heatmap(
+        z=z_mat, x=TIMEFRAMES, y=list(RISK_PRESETS.keys()), text=text_mat, texttemplate="%{text}",
+        colorscale=[[0.0, "#0f2942"], [0.5, "#0284c7"], [1.0, "#38bdf8"]], zmin=0, zmax=100,
+    ))
+    fig_hm.update_layout(
+        template=plotly_template, paper_bgcolor="rgba(0,0,0,0)", plot_bgcolor=plot_bg,
+        height=205, margin=dict(l=8, r=8, t=10, b=8),
     )
-    st.plotly_chart(fig, theme=None, use_container_width=True)
+    st.plotly_chart(fig_hm, theme=None, use_container_width=True)
 
     matrix_rows = []
     for tf_k in TIMEFRAMES:
@@ -760,6 +811,7 @@ with tab3:
                 "TP Hit": n_tp, "SL Hit": n_sl,
                 "Win %": f"{(n_tp / tot * 100):.1f}%" if tot else "—",
                 "Loss %": f"{(n_sl / tot * 100):.1f}%" if tot else "—",
+                "Avg R": f"{sub['R_PnL'].mean():+.2f}R" if len(sub) else "—",
             })
     st.dataframe(pd.DataFrame(matrix_rows), use_container_width=True, hide_index=True)
 
