@@ -185,7 +185,7 @@ def render_signal_timer_js(start_epoch_ms: int, label_color: str, is_light: bool
       <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@600;700&display=swap" rel="stylesheet">
       <style>
         body {{ margin:0; background:transparent; font-family:'JetBrains Mono',monospace; font-variant-numeric:tabular-nums; }}
-        .strip {{ display:flex; justify-content:space-between; align-items:center; background:{bg}; border-left:2px solid {label_color}; border-top:1px solid rgba(148,163,184,0.16); border-right:1px solid rgba(148,163,184,0.16); border-bottom:1px solid rgba(148,163,184,0.16); padding:4px 10px; font-size:0.62rem; color:{muted}; }}
+        .strip {{ display:flex; justify-content:space-between; align-items:center; background:{bg}; border-left:2px solid {label_color}; border-top:1px solid rgba(252,238,10,0.22); border-right:1px solid rgba(252,238,10,0.16); border-bottom:1px solid rgba(252,238,10,0.16); padding:4px 10px; font-size:0.62rem; color:{muted}; }}
         .val {{ color:{label_color}; font-weight:700; letter-spacing:0.06em; }}
       </style>
     </head><body>
@@ -230,7 +230,7 @@ light_css = """
             --cp-panel: rgba(255, 255, 255, 0.94);
             --cp-ink: #0b1120; --cp-muted: #475569;
             --cp-line: rgba(180, 83, 9, 0.28);
-            --cp-yellow: #b45309; --cp-teal: #0d9488; --cp-pink: #e11d48; --cp-green: #059669;
+            --cp-yellow: #b45309; --cp-tp: #059669; --cp-sl: #e11d48;
         }
 """
 auto_light_css = """
@@ -240,15 +240,14 @@ auto_light_css = """
                 --cp-panel: rgba(255, 255, 255, 0.94);
                 --cp-ink: #0b1120; --cp-muted: #475569;
                 --cp-line: rgba(180, 83, 9, 0.28);
-                --cp-yellow: #b45309; --cp-teal: #0d9488; --cp-pink: #e11d48; --cp-green: #059669;
+                --cp-yellow: #b45309; --cp-tp: #059669; --cp-sl: #e11d48;
             }
         }
 """
 mode_css = light_css if theme_mode == "Light" else (auto_light_css if theme_mode == "Auto" else "")
 c_yellow = "#b45309" if is_light_ui else "#fcee0a"
-c_teal = "#0d9488" if is_light_ui else "#14b8a6"
-c_pink = "#e11d48" if is_light_ui else "#ff2a6d"
-c_green = "#059669" if is_light_ui else "#00e5a0"
+c_tp = "#059669" if is_light_ui else "#00e5a0"
+c_sl = "#e11d48" if is_light_ui else "#ff2a6d"
 
 st.markdown(
     f"""
@@ -262,7 +261,7 @@ st.markdown(
             --cp-panel: rgba(12, 17, 29, 0.92);
             --cp-ink: #e6edf7; --cp-muted: #8b9bb4;
             --cp-line: rgba(252, 238, 10, 0.24);
-            --cp-yellow: #fcee0a; --cp-teal: #14b8a6; --cp-pink: #ff2a6d; --cp-green: #00e5a0;
+            --cp-yellow: #fcee0a; --cp-tp: #00e5a0; --cp-sl: #ff2a6d;
             background: var(--cp-bg); color: var(--cp-ink);
             font-family: 'Inter', sans-serif; font-variant-numeric: tabular-nums;
         }}
@@ -286,7 +285,7 @@ st.markdown(
         .cp-sig {{
             display:flex; justify-content:space-between; align-items:center; gap:10px;
             background:var(--cp-panel); border-left:4px solid var(--cp-yellow);
-            border-top:1px solid var(--cp-line); border-right:1px solid var(--cp-line); border-bottom:1px solid var(--cp-line);
+            border-top:1px solid var(--cp-yellow); border-right:1px solid var(--cp-line); border-bottom:1px solid var(--cp-line);
             padding:10px 12px; margin:3px 0 4px 0;
             clip-path: polygon(0 0, 100% 0, 100% calc(100% - 10px), calc(100% - 10px) 100%, 0 100%);
         }}
@@ -296,11 +295,12 @@ st.markdown(
             background:rgba(252,238,10,0.08); border:1px solid var(--cp-yellow);
             padding:7px 11px; margin:4px 0 5px 0; font-family:'JetBrains Mono',monospace; font-size:0.64rem;
         }}
-        .cp-levels {{ display:grid; grid-template-columns:repeat(6,1fr); gap:5px; margin:4px 0 8px 0; }}
-        @media (max-width:640px) {{ .cp-levels {{ grid-template-columns:repeat(2,1fr); }} }}
+        .cp-levels {{ display:grid; grid-template-columns:repeat(5,1fr); gap:5px; margin:4px 0 8px 0; }}
+        @media (max-width:600px) {{ .cp-levels {{ grid-template-columns:repeat(2,1fr); }} }}
         .cp-lvl {{ background:var(--cp-panel); border:1px solid var(--cp-line); padding:6px 5px; text-align:center; }}
-        .cp-lvl-sel-gold {{ border:1px solid var(--cp-yellow); background:rgba(252,238,10,0.09); }}
-        .cp-lvl-sel-teal {{ border:1px solid var(--cp-teal); background:rgba(20,184,166,0.12); }}
+        .cp-lvl-exec {{ border:1px solid var(--cp-yellow); background:rgba(252,238,10,0.09); }}
+        .cp-lvl-tp {{ border-color:rgba(0,229,160,0.35); }}
+        .cp-lvl-sl {{ border-color:rgba(255,42,109,0.35); }}
         .cp-lvl-k {{ font-family:'JetBrains Mono',monospace; font-size:0.54rem; color:var(--cp-muted); letter-spacing:0.08em; }}
         .cp-lvl-v {{ font-family:'JetBrains Mono',monospace; font-size:0.82rem; font-weight:700; margin-top:1px; }}
         .cp-lvl-s {{ font-family:'JetBrains Mono',monospace; font-size:0.54rem; color:var(--cp-muted); }}
@@ -465,9 +465,9 @@ def classify_trend(df: pd.DataFrame) -> tuple[str, str, str]:
     adx = float(last["ADX"])
     c = float(last["Close"])
     if c > e9 > e21 and e21 >= e50 * 0.998:
-        return "BULLISH", c_green, f"ADX {adx:.0f} · EMA stack ascending; pullbacks favored."
+        return "BULLISH", c_tp, f"ADX {adx:.0f} · EMA stack ascending; pullbacks favored."
     if c < e9 < e21 and e21 <= e50 * 1.002:
-        return "BEARISH", c_pink, f"ADX {adx:.0f} · EMA stack descending; rallies favored."
+        return "BEARISH", c_sl, f"ADX {adx:.0f} · EMA stack descending; rallies favored."
     return "RANGE", c_yellow, f"ADX {adx:.0f} · Chop/transition; wait for confluence."
 
 
@@ -844,35 +844,25 @@ def compute_current_signal_state():
 
     if signal == "BUY":
         golden_entry = cur_price - pull_d
-        golden_missed = cur_price > (golden_entry + pull_d * 0.65)
-        normal_entry = cur_price if golden_missed else (cur_price + pull_d * 0.25)
-        active_entry = normal_entry if golden_missed else golden_entry
-        struct_sl = min(swing_lo - pip_size * 2, active_entry - raw_sl_d * 0.7)
-        sl = max(active_entry - raw_sl_d * 1.45, struct_sl)
-        sl_d = max(pip_size * 5, active_entry - sl)
+        struct_sl = min(swing_lo - pip_size * 2, golden_entry - raw_sl_d * 0.7)
+        sl = max(golden_entry - raw_sl_d * 1.45, struct_sl)
+        sl_d = max(pip_size * 5, golden_entry - sl)
         tp_d = sl_d * risk_reward
-        tp1, tp2, tp3, color = active_entry + 0.5 * tp_d, active_entry + tp_d, active_entry + 1.5 * tp_d, c_green
+        tp1, tp2, tp3 = golden_entry + 0.5 * tp_d, golden_entry + tp_d, golden_entry + 1.5 * tp_d
     elif signal == "SELL":
         golden_entry = cur_price + pull_d
-        golden_missed = cur_price < (golden_entry - pull_d * 0.65)
-        normal_entry = cur_price if golden_missed else (cur_price - pull_d * 0.25)
-        active_entry = normal_entry if golden_missed else golden_entry
-        struct_sl = max(swing_hi + pip_size * 2, active_entry + raw_sl_d * 0.7)
-        sl = min(active_entry + raw_sl_d * 1.45, struct_sl)
-        sl_d = max(pip_size * 5, sl - active_entry)
+        struct_sl = max(swing_hi + pip_size * 2, golden_entry + raw_sl_d * 0.7)
+        sl = min(golden_entry + raw_sl_d * 1.45, struct_sl)
+        sl_d = max(pip_size * 5, sl - golden_entry)
         tp_d = sl_d * risk_reward
-        tp1, tp2, tp3, color = active_entry - 0.5 * tp_d, active_entry - tp_d, active_entry - 1.5 * tp_d, c_pink
+        tp1, tp2, tp3 = golden_entry - 0.5 * tp_d, golden_entry - tp_d, golden_entry - 1.5 * tp_d
     else:
         golden_entry = cur_price - pull_d if mtf_align >= 0 else cur_price + pull_d
-        normal_entry = cur_price
-        golden_missed = False
         sl = tp1 = tp2 = tp3 = None
-        color = c_yellow
 
     return {
         "signal": signal, "confidence": confidence, "golden_entry": golden_entry,
-        "normal_entry": normal_entry, "golden_missed": golden_missed,
-        "sl": sl, "tp1": tp1, "tp2": tp2, "tp3": tp3, "color": color,
+        "sl": sl, "tp1": tp1, "tp2": tp2, "tp3": tp3,
         "now_myt": now_myt, "start_epoch_ms": tracker[tracker_key]["start_epoch_ms"],
     }
 
@@ -888,13 +878,12 @@ def signal_section():
     sig = compute_current_signal_state()
     hud_label("06", "Signal", f"{account_mode} · {best_entry_ind}")
 
-    entry_mode_lbl = "NORMAL FALLBACK (TEAL)" if sig["golden_missed"] else "GOLDEN ZONE ACTIVE"
     st.markdown(
         f"""
-        <div class="cp-sig" style="border-left-color:var(--cp-yellow);">
+        <div class="cp-sig">
             <div>
                 <div style="font-family:'JetBrains Mono',monospace; font-size:0.58rem; color:var(--cp-muted);">{asset_cfg['label'].upper()} · {risk_profile.upper()}</div>
-                <div style="font-family:'Orbitron',sans-serif; font-size:1.3rem; font-weight:900; color:{sig['color']}; line-height:1.1;">{sig['signal']}</div>
+                <div style="font-family:'Orbitron',sans-serif; font-size:1.3rem; font-weight:900; color:var(--cp-yellow); line-height:1.1;">{sig['signal']}</div>
             </div>
             <div style="text-align:right; font-family:'JetBrains Mono',monospace;">
                 <div style="font-size:0.74rem; font-weight:700; color:var(--cp-yellow);">{sig['confidence']:.1f}% · GOLDEN {golden_score:.0f}/100</div>
@@ -903,8 +892,8 @@ def signal_section():
             </div>
         </div>
         <div class="cp-golden">
-            <span>★ GOLDEN: <b style="color:var(--cp-yellow);">${sig['golden_entry']:,.2f}</b> · NORMAL: <b style="color:var(--cp-teal);">${sig['normal_entry']:,.2f}</b></span>
-            <span style="color:var(--cp-teal); font-weight:700;">{entry_mode_lbl}</span>
+            <span>★ GOLDEN ENTRY: <b style="color:var(--cp-yellow);">${sig['golden_entry']:,.2f}</b></span>
+            <span style="color:var(--cp-yellow); font-weight:700;">EXECUTION LOCKED</span>
         </div>
         <div class="cp-ai-strip">
             <span>1H USD+USC AI: next in {next_learn_mins}m · ENTRY IND: {best_entry_ind}</span>
@@ -916,23 +905,20 @@ def signal_section():
     render_signal_timer_js(sig["start_epoch_ms"], c_yellow, is_light_ui)
 
     if sig["sl"] is not None:
-        g_cls = "" if sig["golden_missed"] else "cp-lvl-sel-gold"
-        n_cls = "cp-lvl-sel-teal" if sig["golden_missed"] else ""
         st.markdown(
             f"""
             <div class="cp-levels">
-                <div class="cp-lvl {g_cls}"><div class="cp-lvl-k">GOLDEN</div><div class="cp-lvl-v" style="color:var(--cp-yellow);">${sig['golden_entry']:,.2f}</div><div class="cp-lvl-s">RM {sig['golden_entry'] * usd_myr:,.2f}</div></div>
-                <div class="cp-lvl {n_cls}"><div class="cp-lvl-k">NORMAL</div><div class="cp-lvl-v" style="color:var(--cp-teal);">${sig['normal_entry']:,.2f}</div><div class="cp-lvl-s">RM {sig['normal_entry'] * usd_myr:,.2f}</div></div>
-                <div class="cp-lvl"><div class="cp-lvl-k">SMART SL</div><div class="cp-lvl-v" style="color:var(--cp-pink);">${sig['sl']:,.2f}</div><div class="cp-lvl-s">RM {sig['sl'] * usd_myr:,.2f}</div></div>
-                <div class="cp-lvl"><div class="cp-lvl-k">TP1</div><div class="cp-lvl-v" style="color:var(--cp-green);">${sig['tp1']:,.2f}</div><div class="cp-lvl-s">RM {sig['tp1'] * usd_myr:,.2f}</div></div>
-                <div class="cp-lvl"><div class="cp-lvl-k">TP2</div><div class="cp-lvl-v" style="color:var(--cp-yellow);">${sig['tp2']:,.2f}</div><div class="cp-lvl-s">RM {sig['tp2'] * usd_myr:,.2f}</div></div>
-                <div class="cp-lvl"><div class="cp-lvl-k">TP3</div><div class="cp-lvl-v" style="color:var(--cp-green);">${sig['tp3']:,.2f}</div><div class="cp-lvl-s">RM {sig['tp3'] * usd_myr:,.2f}</div></div>
+                <div class="cp-lvl cp-lvl-exec"><div class="cp-lvl-k">GOLDEN</div><div class="cp-lvl-v" style="color:var(--cp-yellow);">${sig['golden_entry']:,.2f}</div><div class="cp-lvl-s">RM {sig['golden_entry'] * usd_myr:,.2f}</div></div>
+                <div class="cp-lvl cp-lvl-sl"><div class="cp-lvl-k">SMART SL</div><div class="cp-lvl-v" style="color:var(--cp-sl);">${sig['sl']:,.2f}</div><div class="cp-lvl-s">RM {sig['sl'] * usd_myr:,.2f}</div></div>
+                <div class="cp-lvl cp-lvl-tp"><div class="cp-lvl-k">TP1</div><div class="cp-lvl-v" style="color:var(--cp-tp);">${sig['tp1']:,.2f}</div><div class="cp-lvl-s">RM {sig['tp1'] * usd_myr:,.2f}</div></div>
+                <div class="cp-lvl cp-lvl-tp"><div class="cp-lvl-k">TP2</div><div class="cp-lvl-v" style="color:var(--cp-tp);">${sig['tp2']:,.2f}</div><div class="cp-lvl-s">RM {sig['tp2'] * usd_myr:,.2f}</div></div>
+                <div class="cp-lvl cp-lvl-tp"><div class="cp-lvl-k">TP3</div><div class="cp-lvl-v" style="color:var(--cp-tp);">${sig['tp3']:,.2f}</div><div class="cp-lvl-s">RM {sig['tp3'] * usd_myr:,.2f}</div></div>
             </div>
             """,
             unsafe_allow_html=True,
         )
     else:
-        st.caption(f"Spot **${cur_price:,.2f}** · Golden **${sig['golden_entry']:,.2f}** · Normal **${sig['normal_entry']:,.2f}**")
+        st.caption(f"Spot **${cur_price:,.2f}** · Golden **${sig['golden_entry']:,.2f}**")
 
 
 live_feed_section()
@@ -951,11 +937,11 @@ win_pct = (win_cnt / closed_cnt * 100.0) if closed_cnt > 0 else 0.0
 st.markdown(
     f"""
     <div class="cp-perf">
-        <div class="cp-cell"><div class="cp-cell-k">WIN</div><div class="cp-cell-v" style="color:var(--cp-green);">{win_cnt}</div></div>
-        <div class="cp-cell"><div class="cp-cell-k">LOSS</div><div class="cp-cell-v" style="color:var(--cp-pink);">{loss_cnt}</div></div>
-        <div class="cp-cell"><div class="cp-cell-k">PIPS</div><div class="cp-cell-v" style="color:{'var(--cp-green)' if net_pips >= 0 else 'var(--cp-pink)'};">{net_pips:+.1f}</div></div>
+        <div class="cp-cell"><div class="cp-cell-k">WIN</div><div class="cp-cell-v" style="color:var(--cp-tp);">{win_cnt}</div></div>
+        <div class="cp-cell"><div class="cp-cell-k">LOSS</div><div class="cp-cell-v" style="color:var(--cp-sl);">{loss_cnt}</div></div>
+        <div class="cp-cell"><div class="cp-cell-k">PIPS</div><div class="cp-cell-v" style="color:{'var(--cp-tp)' if net_pips >= 0 else 'var(--cp-sl)'};">{net_pips:+.1f}</div></div>
         <div class="cp-cell"><div class="cp-cell-k">OPEN</div><div class="cp-cell-v" style="color:var(--cp-yellow);">{open_cnt}</div></div>
-        <div class="cp-cell"><div class="cp-cell-k">SL</div><div class="cp-cell-v" style="color:var(--cp-pink);">{sl_cnt}</div></div>
+        <div class="cp-cell"><div class="cp-cell-k">SL</div><div class="cp-cell-v" style="color:var(--cp-sl);">{sl_cnt}</div></div>
         <div class="cp-cell"><div class="cp-cell-k">WIN %</div><div class="cp-cell-v" style="color:var(--cp-yellow);">{win_pct:.1f}%</div></div>
     </div>
     """,
@@ -982,7 +968,7 @@ st.markdown(
     </div>
     <div class="cp-conds">
         <div class="cp-cond"><div class="cp-cond-k">RSI (14)</div><div class="cp-cond-v">{rsi_val:.1f}</div><div class="cp-cond-s">{"Overbought" if rsi_val >= 70 else ("Oversold" if rsi_val <= 30 else "Neutral")}</div></div>
-        <div class="cp-cond"><div class="cp-cond-k">MACD HIST</div><div class="cp-cond-v" style="color:{'var(--cp-green)' if macd_val >= 0 else 'var(--cp-pink)'};">{macd_val:+.2f}</div><div class="cp-cond-s">{"Bullish" if macd_val >= 0 else "Bearish"}</div></div>
+        <div class="cp-cond"><div class="cp-cond-k">MACD HIST</div><div class="cp-cond-v" style="color:{'var(--cp-tp)' if macd_val >= 0 else 'var(--cp-sl)'};">{macd_val:+.2f}</div><div class="cp-cond-s">{"Bullish" if macd_val >= 0 else "Bearish"}</div></div>
         <div class="cp-cond"><div class="cp-cond-k">ADX</div><div class="cp-cond-v">{adx_val:.1f}</div><div class="cp-cond-s">{"Trending" if adx_val >= 25 else "Range"}</div></div>
         <div class="cp-cond"><div class="cp-cond-k">BB %B</div><div class="cp-cond-v">{bb_pct_val:.0f}%</div><div class="cp-cond-s">{squeeze_txt}</div></div>
         <div class="cp-cond"><div class="cp-cond-k">STOCH %K</div><div class="cp-cond-v">{stoch_val:.0f}</div><div class="cp-cond-s">ATR ${cur_atr:,.2f}</div></div>
@@ -1001,8 +987,8 @@ if closed_orders_df.empty:
 else:
     for _, o in closed_orders_df.iterrows():
         is_tp = o["Status"] == "TP HIT"
-        col = c_green if is_tp else c_pink
-        side_col = c_green if o["Side"] == "BUY" else c_pink
+        col = c_tp if is_tp else c_sl
+        side_col = c_tp if o["Side"] == "BUY" else c_sl
         st.markdown(
             f"""
             <div class="cp-order">
@@ -1011,7 +997,7 @@ else:
                         <span style="color:{side_col};">{o['Side']}</span> // {o['Asset']} · {o['TF']} · {o['Risk']}
                     </div>
                     <div style="font-family:'JetBrains Mono',monospace; font-size:0.6rem; color:var(--cp-muted);">
-                        E ${o['Entry']:,.2f} · SL ${o['SL']:,.2f} · TP2 ${o['TP2']:,.2f} · TP3 ${o['TP3']:,.2f} · {o['Timestamp']}
+                        E ${o['Entry']:,.2f} · SL ${o['SL']:,.2f} · TP1 ${o['TP1']:,.2f} · TP2 ${o['TP2']:,.2f} · TP3 ${o['TP3']:,.2f} · {o['Timestamp']}
                     </div>
                 </div>
                 <div style="text-align:right;">
