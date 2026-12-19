@@ -874,7 +874,7 @@ def top_live_signal_block():
                 </div>
             </div>
             <div style="text-align:right; font-family:'JetBrains Mono',monospace;">
-                <div style="font-size:0.78rem; font-weight:700; color:var(--text-main);">Conf {sig['confidence']:.1f}%</div>
+                <div style="font-size:0.78rem; font-weight:700; color:var(--text-main);">Confidence Level {sig['confidence']:.1f}%</div>
                 <div style="font-size:0.62rem; color:{accent_blue}; font-weight:700;">{strategy_name}</div>
                 <div style="font-size:0.56rem; color:var(--text-dim);">Upd {sig['now_myt'].strftime('%I:%M:%S %p')} MYT</div>
             </div>
