@@ -281,10 +281,10 @@ st.markdown(
         .pulse-dot {{ width: 6px; height: 6px; border-radius: 50%; background: #10b981; animation: pulse 1.3s infinite; }}
         @keyframes pulse {{ 0% {{ opacity: 0.55; }} 50% {{ opacity: 1; }} 100% {{ opacity: 0.55; }} }}
         .top-sess-bar {{ display: flex; justify-content: space-between; align-items: center; background: var(--box-bg); border: 1px solid var(--border-accent); border-radius: 9px; padding: 5px 11px; margin: 2px 0 6px 0; font-family: 'JetBrains Mono', monospace; font-size: 0.66rem; color: var(--text-muted); }}
-        .sec-head {{ display: flex; justify-content: space-between; align-items: center; margin: 6px 0 3px 0; padding-left: 7px; border-left: 2px solid {accent_blue}; }}
-        .sec-title {{ font-family: 'Orbitron', sans-serif; font-size: 0.6rem; font-weight: 700; letter-spacing: 0.1em; color: var(--text-muted); text-transform: uppercase; }}
-        .sec-sub {{ font-family: 'JetBrains Mono', monospace; font-size: 0.57rem; color: var(--text-dim); }}
-        .session-bar {{ display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 6px; background: var(--box-bg); border: 1px solid var(--border-accent); border-radius: 10px; padding: 6px 11px; margin: 3px 0 6px 0; font-family: 'JetBrains Mono', monospace; font-size: 0.64rem; color: var(--text-muted); }}
+        .sec-head {{ display: flex; justify-content: space-between; align-items: center; margin: 12px 0 5px 0; padding-left: 7px; border-left: 2px solid {accent_blue}; }}
+        .sec-title {{ font-family: 'Orbitron', sans-serif; font-size: 0.64rem; font-weight: 700; letter-spacing: 0.1em; color: var(--text-muted); text-transform: uppercase; }}
+        .sec-sub {{ font-family: 'JetBrains Mono', monospace; font-size: 0.58rem; color: var(--text-dim); }}
+        .session-bar {{ display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 6px; background: var(--box-bg); border: 1px solid var(--border-accent); border-radius: 10px; padding: 6px 11px; margin: 4px 0 6px 0; font-family: 'JetBrains Mono', monospace; font-size: 0.64rem; color: var(--text-muted); }}
         .pro-card-compact {{ display: flex; justify-content: space-between; align-items: center; gap: 10px; background: var(--card-bg); border-radius: 12px; padding: 9px 14px; margin: 3px 0 5px 0; border: 1px solid var(--border-subtle); box-shadow: 0 6px 18px rgba(0, 0, 0, 0.12); }}
         .level-grid {{ display: grid; grid-template-columns: repeat(4, 1fr); gap: 6px; margin: 3px 0 7px 0; }}
         @media (max-width: 520px) {{ .level-grid {{ grid-template-columns: 1fr 1fr; }} }}
@@ -300,9 +300,9 @@ st.markdown(
         .cond-s {{ font-size: 0.62rem; color: var(--text-muted); margin-top: 1px; }}
         .perf-strip {{ display: grid; grid-template-columns: repeat(6, 1fr); gap: 5px; margin: 4px 0 7px 0; }}
         @media (max-width: 560px) {{ .perf-strip {{ grid-template-columns: repeat(3, 1fr); }} }}
-        .perf-cell {{ background: var(--box-bg); border: 1px solid var(--border-subtle); border-radius: 9px; padding: 6px 5px; text-align: center; font-family: 'JetBrains Mono', monospace; }}
-        .perf-k {{ font-size: 0.54rem; color: var(--text-dim); font-weight: 700; text-transform: uppercase; }}
-        .perf-v {{ font-size: 0.82rem; font-weight: 800; color: var(--text-main); margin-top: 1px; }}
+        .perf-cell {{ background: var(--box-bg); border: 1px solid var(--border-subtle); border-radius: 9px; padding: 7px 5px; text-align: center; font-family: 'JetBrains Mono', monospace; }}
+        .perf-k {{ font-size: 0.55rem; color: var(--text-dim); font-weight: 700; text-transform: uppercase; }}
+        .perf-v {{ font-size: 0.86rem; font-weight: 800; color: var(--text-main); margin-top: 2px; }}
         .order-card {{ background: var(--box-bg); border: 1px solid var(--border-subtle); border-radius: 10px; padding: 8px 12px; margin-bottom: 6px; display: flex; justify-content: space-between; align-items: center; }}
         .badge-open, .badge-tp, .badge-sl {{ font-family: 'JetBrains Mono', monospace; font-size: 0.62rem; font-weight: 700; padding: 2px 7px; border-radius: 999px; }}
         .badge-open {{ color: {accent_blue}; background: rgba(2, 132, 199, 0.14); border: 1px solid rgba(2, 132, 199, 0.4); }}
@@ -491,10 +491,7 @@ def learn_best_strategy_for_mode(active_key: str, tf: str, risk_key: str, acc_mo
             r_k = sig * fwd.iloc[:-horizon].to_numpy(dtype=float)
             r_k = r_k[np.isfinite(r_k)]
             if len(r_k) > 0:
-                if is_cent_mode:
-                    scores[s].append(float(np.mean(r_k) - 0.15 * np.std(r_k)))
-                else:
-                    scores[s].append(float(np.mean(r_k)))
+                scores[s].append(float(np.mean(r_k) - (0.15 * np.std(r_k) if is_cent_mode else 0.0)))
 
     ranked = []
     for s in STRATEGY_NAMES:
@@ -631,8 +628,6 @@ def build_orders_for_tf_risk(df: pd.DataFrame, asset_key: str, tf: str, risk_key
 
         orders.append({
             "Timestamp": hit_ts,
-            "Date": entry_ts.strftime("%Y-%m-%d"),
-            "Time (MYT)": entry_ts.strftime("%I:%M %p"),
             "Asset": cfg["label"], "TF": tf, "Risk": risk_key, "Side": side,
             "Entry": round(entry, 2), "SL": round(sl, 2), "TP1": round(tp1, 2), "TP2": round(tp2, 2),
             "TP1_Hit": tp1_hit_ts or "—", "TP2_Hit": tp2_hit_ts or "—",
@@ -697,7 +692,7 @@ st.markdown(
     unsafe_allow_html=True,
 )
 
-# --- 1) Simplified Market Status Bar at the very top ---
+# --- 1) Simplified Market Status Bar ---
 active_market_for_bar = st.session_state.get("market_selector", "GOLD") or "GOLD"
 s_col_top, s_time_top, s_rem_top = get_market_session_simple(ASSETS[active_market_for_bar]["session_mode"], datetime.now(MYT))
 st.markdown(
@@ -718,7 +713,7 @@ asset_key = st.segmented_control(
     width="stretch", label_visibility="collapsed",
 ) or "GOLD"
 
-# --- 3) Timeframe (default: 1m) & Entry Risk Level directly below Market ---
+# --- 3) Timeframe (default: 1m) & Entry Risk Level ---
 c_tf, c_rk = st.columns([1.25, 1])
 with c_tf:
     section_headline("Timeframe")
@@ -734,7 +729,7 @@ with c_rk:
         width="stretch", label_visibility="collapsed",
     ) or "Mid"
 
-# --- 4) Simplified Account Mode ---
+# --- 4) Account Mode ---
 account_mode = st.segmented_control(
     "Account", ["USD $", "USC ¢"], default="USD $", key="acc_mode_selector",
     width="stretch", label_visibility="collapsed",
@@ -888,147 +883,146 @@ def top_live_signal_block():
 
 top_live_signal_block()
 
-# --- Hidden-by-default View Dropdown ---
-current_view = st.session_state.get("view_selector", "📊 CHART")
-with st.expander(f"☰ View Menu · {current_view}", expanded=False):
-    active_view = st.selectbox(
-        "View",
-        ["📊 CHART", "📈 PERF", "🕒 ORDERS"],
-        key="view_selector",
-        label_visibility="collapsed",
-    )
+# ==============================================================================
+# SECTION 1: PERFORMANCE HISTORY (Win, Loss, Pips, Open, SL, Percentage)
+# ==============================================================================
+section_headline("Performance History", f"{asset_cfg['label']} · {timeframe.upper()} · {risk_profile.upper()}")
 
-if active_view == "📊 CHART":
-    section_headline("TradingView Live Chart", f"{asset_cfg['tv_symbol']} · {timeframe.upper()}")
-    render_tradingview(asset_cfg["tv_symbol"], tv_interval, tv_theme)
+win_cnt = int((orders_df["Status"] == "TP HIT").sum())
+sl_cnt = int((orders_df["Status"] == "SL HIT").sum())
+open_cnt = int(orders_df["Status"].isin(["OPEN", "TP1 HIT"]).sum())
+loss_cnt = sl_cnt + int((orders_df["R_PnL"] < 0).sum() - sl_cnt)
+loss_cnt = max(sl_cnt, int((orders_df["R_PnL"] < 0).sum()))
+net_pips = float(orders_df["Pips"].sum()) if len(orders_df) else 0.0
+closed_cnt = win_cnt + sl_cnt
+win_pct = (win_cnt / closed_cnt * 100.0) if closed_cnt > 0 else 0.0
 
-    section_headline("Current Market Conditions", f"{asset_cfg['label']} · {timeframe.upper()}")
-    rsi_val = float(latest_row["RSI"])
-    macd_val = float(latest_row["MACD_Hist"])
-    bb_pct_val = float(latest_row["BB_PctB"]) * 100.0
-    bb_w_val = float(latest_row["BB_Width"])
-    bb_med_val = float(df["BB_Width"].tail(40).median())
-    squeeze_txt = "SQUEEZE" if bb_w_val < bb_med_val * 0.78 else "EXPANDED"
-    pat_val = float(latest_row["Pattern_Score"])
-    pat_txt = "Bullish Wick/Engulf" if pat_val > 0 else ("Bearish Wick/Engulf" if pat_val < 0 else "No Pattern")
+st.markdown(
+    f"""
+    <div class="perf-strip">
+        <div class="perf-cell"><div class="perf-k">Win</div><div class="perf-v" style="color:#059669;">{win_cnt}</div></div>
+        <div class="perf-cell"><div class="perf-k">Loss</div><div class="perf-v" style="color:#e11d48;">{loss_cnt}</div></div>
+        <div class="perf-cell"><div class="perf-k">Pips</div><div class="perf-v" style="color:{'#059669' if net_pips >= 0 else '#e11d48'};">{net_pips:+.1f}</div></div>
+        <div class="perf-cell"><div class="perf-k">Open</div><div class="perf-v" style="color:{accent_blue};">{open_cnt}</div></div>
+        <div class="perf-cell"><div class="perf-k">SL</div><div class="perf-v" style="color:#e11d48;">{sl_cnt}</div></div>
+        <div class="perf-cell"><div class="perf-k">Win %</div><div class="perf-v" style="color:{accent_amber};">{win_pct:.1f}%</div></div>
+    </div>
+    """,
+    unsafe_allow_html=True,
+)
 
-    st.markdown(
-        f"""
-        <div class="session-bar" style="border-color:{trend_color};">
-            <div><span style="color:{trend_color}; font-weight:800;">● TREND: {trend_label}</span> · {trend_note}</div>
+eq_df = orders_df.iloc[::-1].copy()
+eq_df["Cum_R"] = eq_df["R_PnL"].cumsum()
+fig_eq = go.Figure()
+fig_eq.add_trace(go.Scatter(
+    x=eq_df["Timestamp"], y=eq_df["Cum_R"], mode="lines+markers",
+    name="Cum R", line=dict(color=accent_blue, width=2.2), marker=dict(size=5, color=accent_amber),
+    fill="tozeroy", fillcolor="rgba(56, 189, 248, 0.14)",
+))
+fig_eq.update_layout(
+    template=plotly_template, paper_bgcolor="rgba(0,0,0,0)", plot_bgcolor=plot_bg,
+    height=170, margin=dict(l=6, r=6, t=8, b=6),
+    xaxis=dict(showticklabels=False), yaxis=dict(title="Cum R", gridcolor=grid_color),
+)
+st.plotly_chart(fig_eq, theme=None, use_container_width=True)
+
+z_mat, text_mat = [], []
+for r_k in RISK_PRESETS:
+    z_row, t_row = [], []
+    for tf_k in TIMEFRAMES:
+        sub = all_orders_df[(all_orders_df["TF"] == tf_k) & (all_orders_df["Risk"] == r_k)]
+        n_tp = int((sub["Status"] == "TP HIT").sum())
+        n_sl = int((sub["Status"] == "SL HIT").sum())
+        tot = n_tp + n_sl
+        wr = (n_tp / tot * 100.0) if tot else 0.0
+        z_row.append(round(wr, 1))
+        t_row.append(f"{wr:.0f}%" if tot else "—")
+    z_mat.append(z_row)
+    text_mat.append(t_row)
+
+fig_hm = go.Figure(data=go.Heatmap(
+    z=z_mat, x=TIMEFRAMES, y=list(RISK_PRESETS.keys()), text=text_mat, texttemplate="%{text}",
+    colorscale=[[0.0, "#1e293b"], [0.5, "#0284c7"], [1.0, "#10b981"]], zmin=0, zmax=100,
+))
+fig_hm.update_layout(
+    template=plotly_template, paper_bgcolor="rgba(0,0,0,0)", plot_bgcolor=plot_bg,
+    height=150, margin=dict(l=6, r=6, t=6, b=6),
+)
+st.plotly_chart(fig_hm, theme=None, use_container_width=True)
+
+if st.session_state["signal_history_log"]:
+    hist_view = pd.DataFrame(st.session_state["signal_history_log"]).drop(columns=["snap_key"]).iloc[::-1].head(6)
+    st.dataframe(hist_view, use_container_width=True, hide_index=True)
+
+# ==============================================================================
+# SECTION 2: LIVE TRADINGVIEW & CURRENT MARKET CONDITIONS
+# ==============================================================================
+section_headline("Live TradingView", f"{asset_cfg['tv_symbol']} · {timeframe.upper()}")
+render_tradingview(asset_cfg["tv_symbol"], tv_interval, tv_theme)
+
+section_headline("Current Market Conditions", f"{asset_cfg['label']} · {timeframe.upper()}")
+rsi_val = float(latest_row["RSI"])
+macd_val = float(latest_row["MACD_Hist"])
+bb_pct_val = float(latest_row["BB_PctB"]) * 100.0
+bb_w_val = float(latest_row["BB_Width"])
+bb_med_val = float(df["BB_Width"].tail(40).median())
+squeeze_txt = "SQUEEZE" if bb_w_val < bb_med_val * 0.78 else "EXPANDED"
+pat_val = float(latest_row["Pattern_Score"])
+pat_txt = "Bullish Wick/Engulf" if pat_val > 0 else ("Bearish Wick/Engulf" if pat_val < 0 else "No Pattern")
+
+st.markdown(
+    f"""
+    <div class="session-bar" style="border-color:{trend_color};">
+        <div><span style="color:{trend_color}; font-weight:800;">● TREND: {trend_label}</span> · {trend_note}</div>
+    </div>
+    <div class="cond-grid">
+        <div class="cond-card">
+            <div class="cond-k">RSI (14)</div>
+            <div class="cond-v">{rsi_val:.1f}</div>
+            <div class="cond-s">{"Overbought" if rsi_val >= 70 else ("Oversold" if rsi_val <= 30 else "Neutral Zone")}</div>
         </div>
-        <div class="cond-grid">
-            <div class="cond-card">
-                <div class="cond-k">RSI (14)</div>
-                <div class="cond-v">{rsi_val:.1f}</div>
-                <div class="cond-s">{"Overbought" if rsi_val >= 70 else ("Oversold" if rsi_val <= 30 else "Neutral Zone")}</div>
-            </div>
-            <div class="cond-card">
-                <div class="cond-k">MACD Hist</div>
-                <div class="cond-v" style="color:{'#059669' if macd_val >= 0 else '#e11d48'};">{macd_val:+.2f}</div>
-                <div class="cond-s">{"Momentum Up" if macd_val >= 0 else "Momentum Down"}</div>
-            </div>
-            <div class="cond-card">
-                <div class="cond-k">ATR Volatility</div>
-                <div class="cond-v">${cur_atr:,.2f}</div>
-                <div class="cond-s">SL Span: {atr_sl_mult}x ATR</div>
-            </div>
-            <div class="cond-card">
-                <div class="cond-k">Bollinger %B</div>
-                <div class="cond-v">{bb_pct_val:.0f}%</div>
-                <div class="cond-s">Band State: {squeeze_txt}</div>
-            </div>
-            <div class="cond-card">
-                <div class="cond-k">Candle Pattern</div>
-                <div class="cond-v">{pat_val:+.1f}</div>
-                <div class="cond-s">{pat_txt}</div>
-            </div>
-            <div class="cond-card">
-                <div class="cond-k">Model CV Acc</div>
-                <div class="cond-v">{cv_acc:.1f}%</div>
-                <div class="cond-s">Best: {strategy_name}</div>
-            </div>
+        <div class="cond-card">
+            <div class="cond-k">MACD Hist</div>
+            <div class="cond-v" style="color:{'#059669' if macd_val >= 0 else '#e11d48'};">{macd_val:+.2f}</div>
+            <div class="cond-s">{"Momentum Up" if macd_val >= 0 else "Momentum Down"}</div>
         </div>
-        """,
-        unsafe_allow_html=True,
-    )
-
-elif active_view == "📈 PERF":
-    section_headline("Compact Analytics", "All TFs & Risks · Previous Signals")
-    tp_hits = int((all_orders_df["Status"] == "TP HIT").sum())
-    tp1_hits = int((all_orders_df["Status"] == "TP1 HIT").sum())
-    open_hits = int((all_orders_df["Status"] == "OPEN").sum())
-    sl_hits = int((all_orders_df["Status"] == "SL HIT").sum())
-    total_r_all = float(all_orders_df["R_PnL"].sum()) if len(all_orders_df) else 0.0
-
-    closed_all = all_orders_df[all_orders_df["Status"].isin(["TP HIT", "SL HIT"])]
-    win_pct = (tp_hits / len(closed_all) * 100.0) if len(closed_all) else 0.0
-    gross_profit = float(all_orders_df[all_orders_df["R_PnL"] > 0]["R_PnL"].sum())
-    gross_loss = abs(float(all_orders_df[all_orders_df["R_PnL"] < 0]["R_PnL"].sum()))
-    pf = (gross_profit / gross_loss) if gross_loss > 0 else float("inf")
-    pf_str = f"{pf:.2f}" if math.isfinite(pf) else "∞"
-
-    st.markdown(
-        f"""
-        <div class="perf-strip">
-            <div class="perf-cell"><div class="perf-k">Win %</div><div class="perf-v" style="color:#059669;">{win_pct:.1f}%</div></div>
-            <div class="perf-cell"><div class="perf-k">TP / TP1</div><div class="perf-v">{tp_hits}/{tp1_hits}</div></div>
-            <div class="perf-cell"><div class="perf-k">SL / Open</div><div class="perf-v" style="color:#e11d48;">{sl_hits}<span style="color:var(--text-dim);">/{open_hits}</span></div></div>
-            <div class="perf-cell"><div class="perf-k">Net R</div><div class="perf-v" style="color:{'#059669' if total_r_all >= 0 else '#e11d48'};">{total_r_all:+.1f}R</div></div>
-            <div class="perf-cell"><div class="perf-k">PF</div><div class="perf-v">{pf_str}</div></div>
-            <div class="perf-cell"><div class="perf-k">Logged</div><div class="perf-v">{len(st.session_state['signal_history_log'])}</div></div>
+        <div class="cond-card">
+            <div class="cond-k">ATR Volatility</div>
+            <div class="cond-v">${cur_atr:,.2f}</div>
+            <div class="cond-s">SL Span: {atr_sl_mult}x ATR</div>
         </div>
-        """,
-        unsafe_allow_html=True,
-    )
+        <div class="cond-card">
+            <div class="cond-k">Bollinger %B</div>
+            <div class="cond-v">{bb_pct_val:.0f}%</div>
+            <div class="cond-s">Band State: {squeeze_txt}</div>
+        </div>
+        <div class="cond-card">
+            <div class="cond-k">Candle Pattern</div>
+            <div class="cond-v">{pat_val:+.1f}</div>
+            <div class="cond-s">{pat_txt}</div>
+        </div>
+        <div class="cond-card">
+            <div class="cond-k">Model CV Acc</div>
+            <div class="cond-v">{cv_acc:.1f}%</div>
+            <div class="cond-s">Best: {strategy_name}</div>
+        </div>
+    </div>
+    """,
+    unsafe_allow_html=True,
+)
 
-    eq_df = orders_df.iloc[::-1].copy()
-    eq_df["Cum_R"] = eq_df["R_PnL"].cumsum()
-    fig_eq = go.Figure()
-    fig_eq.add_trace(go.Scatter(
-        x=eq_df["Timestamp"], y=eq_df["Cum_R"], mode="lines+markers",
-        name="Cum R", line=dict(color=accent_blue, width=2.2), marker=dict(size=5, color=accent_amber),
-        fill="tozeroy", fillcolor="rgba(56, 189, 248, 0.14)",
-    ))
-    fig_eq.update_layout(
-        template=plotly_template, paper_bgcolor="rgba(0,0,0,0)", plot_bgcolor=plot_bg,
-        height=175, margin=dict(l=6, r=6, t=10, b=6),
-        xaxis=dict(showticklabels=False), yaxis=dict(title="Cum R", gridcolor=grid_color),
-    )
-    st.plotly_chart(fig_eq, theme=None, use_container_width=True)
+# ==============================================================================
+# SECTION 3: ORDER HISTORY (Closed TP HIT or SL HIT orders)
+# ==============================================================================
+section_headline("Order History", f"Closed TP HIT / SL HIT · {timeframe.upper()} · {risk_profile.upper()}")
+closed_orders_df = orders_df[orders_df["Status"].isin(["TP HIT", "SL HIT"])].copy()
 
-    z_mat, text_mat = [], []
-    for r_k in RISK_PRESETS:
-        z_row, t_row = [], []
-        for tf_k in TIMEFRAMES:
-            sub = all_orders_df[(all_orders_df["TF"] == tf_k) & (all_orders_df["Risk"] == r_k)]
-            n_tp = int((sub["Status"] == "TP HIT").sum())
-            n_sl = int((sub["Status"] == "SL HIT").sum())
-            tot = n_tp + n_sl
-            wr = (n_tp / tot * 100.0) if tot else 0.0
-            z_row.append(round(wr, 1))
-            t_row.append(f"{wr:.0f}%" if tot else "—")
-        z_mat.append(z_row)
-        text_mat.append(t_row)
-
-    fig_hm = go.Figure(data=go.Heatmap(
-        z=z_mat, x=TIMEFRAMES, y=list(RISK_PRESETS.keys()), text=text_mat, texttemplate="%{text}",
-        colorscale=[[0.0, "#1e293b"], [0.5, "#0284c7"], [1.0, "#10b981"]], zmin=0, zmax=100,
-    ))
-    fig_hm.update_layout(
-        template=plotly_template, paper_bgcolor="rgba(0,0,0,0)", plot_bgcolor=plot_bg,
-        height=155, margin=dict(l=6, r=6, t=6, b=6),
-    )
-    st.plotly_chart(fig_hm, theme=None, use_container_width=True)
-
-    if st.session_state["signal_history_log"]:
-        hist_view = pd.DataFrame(st.session_state["signal_history_log"]).drop(columns=["snap_key"]).iloc[::-1].head(8)
-        st.dataframe(hist_view, use_container_width=True, hide_index=True)
-
+if closed_orders_df.empty:
+    st.caption("No closed TP HIT or SL HIT orders in the current lookback window.")
 else:
-    section_headline("Order History", f"{timeframe} · {risk_profile} · TP1/TP2 timestamps")
-    for _, o in orders_df.head(18).iterrows():
-        b_cls = "badge-open" if o["Status"] in ("OPEN", "TP1 HIT") else ("badge-tp" if "TP HIT" in o["Status"] else "badge-sl")
+    for _, o in closed_orders_df.iterrows():
+        is_tp = o["Status"] == "TP HIT"
+        b_cls = "badge-tp" if is_tp else "badge-sl"
         s_col = "#059669" if o["Side"] == "BUY" else "#e11d48"
         p_col = "#059669" if o["R_PnL"] >= 0 else "#e11d48"
         st.markdown(
@@ -1039,7 +1033,7 @@ else:
                         <span style="color:{s_col};">{o['Side']}</span> · {o['Asset']} ({o['TF']}) · {o['Risk']}
                     </div>
                     <div style="font-family:'JetBrains Mono',monospace; font-size:0.64rem; color:var(--text-dim);">
-                        E ${o['Entry']:,.2f} · SL ${o['SL']:,.2f} · TP1 Hit: {o['TP1_Hit']} · TP2 Hit: {o['TP2_Hit']}
+                        E ${o['Entry']:,.2f} · SL ${o['SL']:,.2f} · TP2 ${o['TP2']:,.2f} · Hit: {o['Timestamp']}
                     </div>
                 </div>
                 <div style="text-align:right;">
