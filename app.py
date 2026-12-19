@@ -230,7 +230,7 @@ light_css = """
             --cp-panel: rgba(255, 255, 255, 0.94);
             --cp-ink: #0b1120; --cp-muted: #475569;
             --cp-line: rgba(180, 83, 9, 0.28);
-            --cp-yellow: #b45309; --cp-pink: #e11d48; --cp-green: #059669;
+            --cp-yellow: #b45309; --cp-teal: #0d9488; --cp-pink: #e11d48; --cp-green: #059669;
         }
 """
 auto_light_css = """
@@ -240,12 +240,13 @@ auto_light_css = """
                 --cp-panel: rgba(255, 255, 255, 0.94);
                 --cp-ink: #0b1120; --cp-muted: #475569;
                 --cp-line: rgba(180, 83, 9, 0.28);
-                --cp-yellow: #b45309; --cp-pink: #e11d48; --cp-green: #059669;
+                --cp-yellow: #b45309; --cp-teal: #0d9488; --cp-pink: #e11d48; --cp-green: #059669;
             }
         }
 """
 mode_css = light_css if theme_mode == "Light" else (auto_light_css if theme_mode == "Auto" else "")
 c_yellow = "#b45309" if is_light_ui else "#fcee0a"
+c_teal = "#0d9488" if is_light_ui else "#14b8a6"
 c_pink = "#e11d48" if is_light_ui else "#ff2a6d"
 c_green = "#059669" if is_light_ui else "#00e5a0"
 
@@ -261,20 +262,19 @@ st.markdown(
             --cp-panel: rgba(12, 17, 29, 0.92);
             --cp-ink: #e6edf7; --cp-muted: #8b9bb4;
             --cp-line: rgba(252, 238, 10, 0.24);
-            --cp-yellow: #fcee0a; --cp-pink: #ff2a6d; --cp-green: #00e5a0;
+            --cp-yellow: #fcee0a; --cp-teal: #14b8a6; --cp-pink: #ff2a6d; --cp-green: #00e5a0;
             background: var(--cp-bg); color: var(--cp-ink);
             font-family: 'Inter', sans-serif; font-variant-numeric: tabular-nums;
         }}
         {mode_css}
-        .block-container {{ max-width: 720px; padding: 0.55rem 0.7rem 4.4rem 0.7rem; }}
+        .block-container {{ max-width: 720px; padding: 0.45rem 0.7rem 4.4rem 0.7rem; }}
         .cp-hdr {{
             display:flex; justify-content:space-between; align-items:center;
             background: var(--cp-panel); border-left:4px solid var(--cp-yellow);
             border-bottom:1px solid var(--cp-line); padding:9px 13px;
             clip-path: polygon(0 0, calc(100% - 16px) 0, 100% 16px, 100% 100%, 0 100%);
         }}
-        .cp-gap-down {{ height: 14px; border-bottom: 1px dashed var(--cp-line); margin-bottom: 6px; opacity: 0.65; }}
-        .cp-gap-down-2 {{ height: 18px; margin-bottom: 6px; }}
+        .cp-gap-down {{ height: 6px; margin-bottom: 4px; }}
         .cp-brand {{ font-family:'Orbitron',sans-serif; font-size:0.95rem; font-weight:900; letter-spacing:0.06em; }}
         .cp-ver {{ font-family:'JetBrains Mono',monospace; font-size:0.58rem; color:var(--cp-yellow); letter-spacing:0.08em; }}
         .cp-live {{ font-family:'JetBrains Mono',monospace; font-size:0.6rem; font-weight:700; color:var(--cp-yellow); border:1px solid var(--cp-yellow); padding:2px 7px; letter-spacing:0.08em; }}
@@ -296,13 +296,14 @@ st.markdown(
             background:rgba(252,238,10,0.08); border:1px solid var(--cp-yellow);
             padding:7px 11px; margin:4px 0 5px 0; font-family:'JetBrains Mono',monospace; font-size:0.64rem;
         }}
-        .cp-levels {{ display:grid; grid-template-columns:repeat(5,1fr); gap:5px; margin:4px 0 8px 0; }}
-        @media (max-width:600px) {{ .cp-levels {{ grid-template-columns:repeat(2,1fr); }} }}
+        .cp-levels {{ display:grid; grid-template-columns:repeat(6,1fr); gap:5px; margin:4px 0 8px 0; }}
+        @media (max-width:640px) {{ .cp-levels {{ grid-template-columns:repeat(2,1fr); }} }}
         .cp-lvl {{ background:var(--cp-panel); border:1px solid var(--cp-line); padding:6px 5px; text-align:center; }}
-        .cp-lvl-sel {{ border:1px solid var(--cp-yellow); background:rgba(252,238,10,0.08); }}
-        .cp-lvl-k {{ font-family:'JetBrains Mono',monospace; font-size:0.55rem; color:var(--cp-muted); letter-spacing:0.08em; }}
-        .cp-lvl-v {{ font-family:'JetBrains Mono',monospace; font-size:0.84rem; font-weight:700; margin-top:1px; }}
-        .cp-lvl-s {{ font-family:'JetBrains Mono',monospace; font-size:0.55rem; color:var(--cp-muted); }}
+        .cp-lvl-sel-gold {{ border:1px solid var(--cp-yellow); background:rgba(252,238,10,0.09); }}
+        .cp-lvl-sel-teal {{ border:1px solid var(--cp-teal); background:rgba(20,184,166,0.12); }}
+        .cp-lvl-k {{ font-family:'JetBrains Mono',monospace; font-size:0.54rem; color:var(--cp-muted); letter-spacing:0.08em; }}
+        .cp-lvl-v {{ font-family:'JetBrains Mono',monospace; font-size:0.82rem; font-weight:700; margin-top:1px; }}
+        .cp-lvl-s {{ font-family:'JetBrains Mono',monospace; font-size:0.54rem; color:var(--cp-muted); }}
         .cp-perf {{ display:grid; grid-template-columns:repeat(6,1fr); gap:5px; margin:3px 0 8px 0; }}
         @media (max-width:560px) {{ .cp-perf {{ grid-template-columns:repeat(3,1fr); }} }}
         .cp-cell {{ background:var(--cp-panel); border:1px solid var(--cp-line); padding:6px 4px; text-align:center; font-family:'JetBrains Mono',monospace; }}
@@ -507,16 +508,12 @@ def _strategy_bias_series(df: pd.DataFrame, strat: str) -> np.ndarray:
 
 
 @st.cache_data(ttl=HOURLY_LEARN_TTL, show_spinner=False)
-def learn_all_indicators_and_strategies(active_key: str, tf: str, risk_key: str, acc_mode: str, news_bias_val: float, hourly_epoch: int):
-    is_cent_mode = "USC" in acc_mode
-    r_cfg = RISK_PRESETS[risk_key]
-    atr_mult = r_cfg["atr_mult"]
-    horizon = r_cfg["horizon"]
-    candidate_strats = [s for s in STRATEGY_NAMES if s.startswith("Scalp")] + STRATEGY_NAMES if risk_key == "Scalper" else STRATEGY_NAMES
-
-    # Hourly full-matrix learning across ALL markets, timeframes, and risk levels
+def learn_hourly_matrix(active_key: str, tf: str, risk_key: str, news_bias_val: float, hourly_epoch: int):
+    """Hourly full-matrix learning across ALL assets, timeframes, risk levels, and BOTH USD $ & USC ¢ modes."""
     best_by_combo = {}
     mtf_biases = []
+    acc_modes = ["USD $", "USC ¢"]
+
     for k in ASSETS:
         for tf_scan in TIMEFRAMES:
             d_scan = compute_indicators(fetch_candles(k, tf_scan))
@@ -527,23 +524,41 @@ def learn_all_indicators_and_strategies(active_key: str, tf: str, risk_key: str,
                 m_r = r_preset["atr_mult"]
                 fwd_r = (d_scan["Close"].shift(-h_r) - d_scan["Close"]) / (d_scan["ATR"].replace(0, np.nan) * m_r)
                 pool = [s for s in STRATEGY_NAMES if s.startswith("Scalp")] + STRATEGY_NAMES if rk == "Scalper" else STRATEGY_NAMES
-                scored = []
-                for s in pool:
-                    sig = _strategy_bias_series(d_scan, s)[:-h_r]
-                    r_k = sig * fwd_r.iloc[:-h_r].to_numpy(dtype=float)
-                    r_k = r_k[np.isfinite(r_k)]
-                    if len(r_k) > 0:
-                        score = float(np.mean(r_k) - (0.12 * np.std(r_k) if is_cent_mode else 0.0))
-                        hit = float(np.mean(r_k >= 0.35)) * 100.0
-                        scored.append((s, score, hit))
-                if scored:
-                    scored.sort(key=lambda x: x[1], reverse=True)
-                    best_by_combo[(k, tf_scan, rk)] = scored[0]
 
-    best_strat, _, best_hit = best_by_combo.get((active_key, tf, risk_key), (candidate_strats[0], 0.0, 50.0))
+                win_s = d_scan.tail(FIXED_RELEARN_WINDOW)
+                fwd_ret_s = (win_s["Close"].shift(-h_r) - win_s["Close"]) / win_s["Close"].replace(0, np.nan)
+                ind_corrs = {}
+                for col in INDICATOR_COLS:
+                    ser = win_s[col].astype(float)
+                    med = float(ser.median())
+                    mad = float((ser - med).abs().median())
+                    vote = np.tanh(((ser - med) / (mad * 1.4826 + 1e-9)).clip(-3.0, 3.0).to_numpy(dtype=float))
+                    corr = float(np.corrcoef(vote[:-h_r], fwd_ret_s.iloc[:-h_r].fillna(0.0).to_numpy(dtype=float))[0, 1]) if len(win_s) > 25 else 0.0
+                    ind_corrs[col] = abs(corr) if np.isfinite(corr) else 0.0
+                best_ind = max(ind_corrs, key=ind_corrs.get)
+
+                for am in acc_modes:
+                    is_cent = "USC" in am
+                    scored = []
+                    for s in pool:
+                        sig = _strategy_bias_series(d_scan, s)[:-h_r]
+                        r_k = sig * fwd_r.iloc[:-h_r].to_numpy(dtype=float)
+                        r_k = r_k[np.isfinite(r_k)]
+                        if len(r_k) > 0:
+                            score = float(np.mean(r_k) - (0.14 * np.std(r_k) if is_cent else 0.05 * np.std(r_k)))
+                            hit = float(np.mean(r_k >= 0.35)) * 100.0
+                            scored.append((s, score, hit))
+                    scored.sort(key=lambda x: x[1], reverse=True)
+                    top_s, _, top_hit = scored[0] if scored else (pool[0], 0.0, 50.0)
+                    best_by_combo[(k, tf_scan, rk, am)] = (top_s, top_hit, best_ind)
+
+    best_strat, best_hit, best_entry_ind = best_by_combo.get(
+        (active_key, tf, risk_key, "USD $"), (STRATEGY_NAMES[0], 50.0, "EMA_Spread")
+    )
 
     df = compute_indicators(fetch_candles(active_key, tf))
     win = df.tail(FIXED_RELEARN_WINDOW).copy()
+    horizon = RISK_PRESETS[risk_key]["horizon"]
     fwd_ret = (win["Close"].shift(-horizon) - win["Close"]) / win["Close"].replace(0, np.nan)
 
     ind_weights, ind_votes = {}, []
@@ -592,9 +607,8 @@ def learn_all_indicators_and_strategies(active_key: str, tf: str, risk_key: str,
 
     mtf_align = float(np.mean(mtf_biases)) if mtf_biases else 0.0
     news_align = float(np.clip(news_bias_val / 0.35, -1.0, 1.0)) if news_bias_val != 0 else 0.0
-    cur_bias = int(_strategy_bias_series(df, best_strat)[-1])
     golden_score = float(np.clip(50.0 + abs(ml_up - 0.5) * 85.0 + (best_hit - 50.0) * 0.45 + mtf_align * 8.0 + news_align * 6.0, 35.0, 99.0))
-    return best_strat, cur_bias, ml_up, cv_acc, best_hit, golden_score, top_indicators, mtf_align
+    return best_by_combo, ml_up, cv_acc, golden_score, top_indicators, mtf_align, best_entry_ind
 
 
 def build_orders_for_tf_risk(df: pd.DataFrame, asset_key: str, tf: str, risk_key: str):
@@ -614,12 +628,13 @@ def build_orders_for_tf_risk(df: pd.DataFrame, asset_key: str, tf: str, risk_key
         sl_d = max(pip * 5, atr * r_cfg["atr_mult"])
         tp1_d = sl_d * (r_cfg["rr"] * 0.5)
         tp2_d = sl_d * r_cfg["rr"]
+        tp3_d = sl_d * (r_cfg["rr"] * 1.5)
         side = "BUY" if (float(row["MACD_Hist"]) + (float(row["RSI"]) - 50.0) * 0.05) >= 0 else "SELL"
 
         if side == "BUY":
-            sl, tp1, tp2 = entry - sl_d, entry + tp1_d, entry + tp2_d
+            sl, tp1, tp2, tp3 = entry - sl_d, entry + tp1_d, entry + tp2_d, entry + tp3_d
         else:
-            sl, tp1, tp2 = entry + sl_d, entry - tp1_d, entry - tp2_d
+            sl, tp1, tp2, tp3 = entry + sl_d, entry - tp1_d, entry - tp2_d, entry - tp3_d
 
         entry_ts = now_myt - timedelta(seconds=tf_sec * (len(df) - 1 - idx))
         tp1_hit_ts = None
@@ -639,8 +654,8 @@ def build_orders_for_tf_risk(df: pd.DataFrame, asset_key: str, tf: str, risk_key
                     break
                 if tp1_hit_ts is None and hi >= tp1:
                     tp1_hit_ts = ts_str
-                if hi >= tp2:
-                    status, r_pnl, exit_p, hit_ts = "TP HIT", r_cfg["rr"], tp2, ts_str
+                if hi >= tp3:
+                    status, r_pnl, exit_p, hit_ts = "TP HIT", r_cfg["rr"] * 1.5, tp3, ts_str
                     break
             else:
                 if hi >= sl:
@@ -648,8 +663,8 @@ def build_orders_for_tf_risk(df: pd.DataFrame, asset_key: str, tf: str, risk_key
                     break
                 if tp1_hit_ts is None and lo <= tp1:
                     tp1_hit_ts = ts_str
-                if lo <= tp2:
-                    status, r_pnl, exit_p, hit_ts = "TP HIT", r_cfg["rr"], tp2, ts_str
+                if lo <= tp3:
+                    status, r_pnl, exit_p, hit_ts = "TP HIT", r_cfg["rr"] * 1.5, tp3, ts_str
                     break
 
         if status == "OPEN" and tp1_hit_ts is not None:
@@ -663,7 +678,8 @@ def build_orders_for_tf_risk(df: pd.DataFrame, asset_key: str, tf: str, risk_key
         orders.append({
             "Timestamp": hit_ts,
             "Asset": cfg["label"], "TF": tf, "Risk": risk_key, "Side": side,
-            "Entry": round(entry, 2), "SL": round(sl, 2), "TP1": round(tp1, 2), "TP2": round(tp2, 2),
+            "Entry": round(entry, 2), "SL": round(sl, 2),
+            "TP1": round(tp1, 2), "TP2": round(tp2, 2), "TP3": round(tp3, 2),
             "Status": status, "R_PnL": round(float(r_pnl), 2), "Pips": round(move / pip, 1),
         })
     return orders[::-1]
@@ -697,7 +713,7 @@ def render_tradingview(sym, interval, tv_theme_mode: str):
     components.html(html, height=350)
 
 
-# --- Header + Double Gap Down ---
+# --- Header + Reduced Gap ---
 st.markdown(
     f"""
     <div class="cp-hdr">
@@ -708,7 +724,6 @@ st.markdown(
         <div class="cp-live">● SYNCED</div>
     </div>
     <div class="cp-gap-down"></div>
-    <div class="cp-gap-down-2"></div>
     """,
     unsafe_allow_html=True,
 )
@@ -761,7 +776,7 @@ _, atr_sl_mult, risk_reward, conf_threshold, _, pullback_mult = (
 )
 _, _, tv_interval, bar_secs = TF_CFG[timeframe]
 
-# --- Data & Hourly AI Engine ---
+# --- Data & Hourly Dual-Account AI Engine ---
 now_epoch = int(time.time())
 hourly_epoch = now_epoch // HOURLY_LEARN_TTL
 next_learn_mins = max(1, int(((hourly_epoch + 1) * HOURLY_LEARN_TTL - now_epoch) // 60))
@@ -771,9 +786,13 @@ raw_df = fetch_candles(asset_key, timeframe)
 df = compute_indicators(raw_df)
 close_tail = tuple(np.round(df["Close"].tail(12).values, 2))
 
-strategy_name, strat_bias, ml_up_prob, cv_acc, best_hit_rate, golden_score, top_indicators, mtf_align = (
-    learn_all_indicators_and_strategies(asset_key, timeframe, risk_profile, account_mode, news_bias, hourly_epoch)
+best_by_combo, ml_up_prob, cv_acc, golden_score, top_indicators, mtf_align, _ = (
+    learn_hourly_matrix(asset_key, timeframe, risk_profile, news_bias, hourly_epoch)
 )
+strategy_name, best_hit_rate, best_entry_ind = best_by_combo.get(
+    (asset_key, timeframe, risk_profile, account_mode), (STRATEGY_NAMES[0], 50.0, "EMA_Spread")
+)
+strat_bias = int(_strategy_bias_series(df, strategy_name)[-1])
 trend_label, trend_color, trend_note = classify_trend(df)
 
 all_orders_df = build_all_tf_risk_orders(asset_key, (close_tail[-1], len(df), news_bias))
@@ -819,7 +838,6 @@ def compute_current_signal_state():
     if tracker_key not in tracker or tracker[tracker_key]["signal"] != signal:
         tracker[tracker_key] = {"signal": signal, "start_epoch_ms": int(time.time() * 1000)}
 
-    # Smart SL adapts to ADX regime + structure swing bounds
     adx_scale = 0.85 if adx_now >= 30 else (1.12 if adx_now < 20 else 1.0)
     raw_sl_d = max(pip_size * 5, cur_atr * atr_sl_mult * adx_scale)
     pull_d = cur_atr * pullback_mult
@@ -833,7 +851,7 @@ def compute_current_signal_state():
         sl = max(active_entry - raw_sl_d * 1.45, struct_sl)
         sl_d = max(pip_size * 5, active_entry - sl)
         tp_d = sl_d * risk_reward
-        tp1, tp2, color = active_entry + 0.5 * tp_d, active_entry + tp_d, c_green
+        tp1, tp2, tp3, color = active_entry + 0.5 * tp_d, active_entry + tp_d, active_entry + 1.5 * tp_d, c_green
     elif signal == "SELL":
         golden_entry = cur_price + pull_d
         golden_missed = cur_price < (golden_entry - pull_d * 0.65)
@@ -843,29 +861,34 @@ def compute_current_signal_state():
         sl = min(active_entry + raw_sl_d * 1.45, struct_sl)
         sl_d = max(pip_size * 5, sl - active_entry)
         tp_d = sl_d * risk_reward
-        tp1, tp2, color = active_entry - 0.5 * tp_d, active_entry - tp_d, c_pink
+        tp1, tp2, tp3, color = active_entry - 0.5 * tp_d, active_entry - tp_d, active_entry - 1.5 * tp_d, c_pink
     else:
         golden_entry = cur_price - pull_d if mtf_align >= 0 else cur_price + pull_d
         normal_entry = cur_price
         golden_missed = False
-        sl = tp1 = tp2 = None
+        sl = tp1 = tp2 = tp3 = None
         color = c_yellow
 
     return {
         "signal": signal, "confidence": confidence, "golden_entry": golden_entry,
         "normal_entry": normal_entry, "golden_missed": golden_missed,
-        "sl": sl, "tp1": tp1, "tp2": tp2, "color": color,
+        "sl": sl, "tp1": tp1, "tp2": tp2, "tp3": tp3, "color": color,
         "now_myt": now_myt, "start_epoch_ms": tracker[tracker_key]["start_epoch_ms"],
     }
 
 
 @st.fragment(run_every=run_every_val)
-def live_hud():
-    sig = compute_current_signal_state()
-    hud_label("05", "Live Feed & Signal", f"{account_mode} · {timeframe.upper()}")
+def live_feed_section():
+    hud_label("05", "Live Feed", f"{account_mode} · {timeframe.upper()}")
     render_live_ticker(cur_price, usd_myr, is_cent, asset_cfg["accent"], asset_cfg["label"], timeframe, bar_secs, is_light_ui)
 
-    entry_mode_lbl = "NORMAL FALLBACK (MISSED GOLDEN)" if sig["golden_missed"] else "GOLDEN ZONE ACTIVE"
+
+@st.fragment(run_every=run_every_val)
+def signal_section():
+    sig = compute_current_signal_state()
+    hud_label("06", "Signal", f"{account_mode} · {best_entry_ind}")
+
+    entry_mode_lbl = "NORMAL FALLBACK (TEAL)" if sig["golden_missed"] else "GOLDEN ZONE ACTIVE"
     st.markdown(
         f"""
         <div class="cp-sig" style="border-left-color:var(--cp-yellow);">
@@ -880,12 +903,12 @@ def live_hud():
             </div>
         </div>
         <div class="cp-golden">
-            <span>★ GOLDEN: <b style="color:var(--cp-yellow);">${sig['golden_entry']:,.2f}</b> · NORMAL: <b>${sig['normal_entry']:,.2f}</b></span>
-            <span style="color:var(--cp-yellow); font-weight:700;">{entry_mode_lbl}</span>
+            <span>★ GOLDEN: <b style="color:var(--cp-yellow);">${sig['golden_entry']:,.2f}</b> · NORMAL: <b style="color:var(--cp-teal);">${sig['normal_entry']:,.2f}</b></span>
+            <span style="color:var(--cp-teal); font-weight:700;">{entry_mode_lbl}</span>
         </div>
         <div class="cp-ai-strip">
-            <span>1H AI LEARN: next in {next_learn_mins}m · {', '.join(top_indicators)}</span>
-            <span>CYCLE #{mem['cycles']} · CV {cv_acc:.1f}%</span>
+            <span>1H USD+USC AI: next in {next_learn_mins}m · ENTRY IND: {best_entry_ind}</span>
+            <span>TOP: {', '.join(top_indicators)} · CV {cv_acc:.1f}%</span>
         </div>
         """,
         unsafe_allow_html=True,
@@ -893,16 +916,17 @@ def live_hud():
     render_signal_timer_js(sig["start_epoch_ms"], c_yellow, is_light_ui)
 
     if sig["sl"] is not None:
-        g_cls = "" if sig["golden_missed"] else "cp-lvl-sel"
-        n_cls = "cp-lvl-sel" if sig["golden_missed"] else ""
+        g_cls = "" if sig["golden_missed"] else "cp-lvl-sel-gold"
+        n_cls = "cp-lvl-sel-teal" if sig["golden_missed"] else ""
         st.markdown(
             f"""
             <div class="cp-levels">
                 <div class="cp-lvl {g_cls}"><div class="cp-lvl-k">GOLDEN</div><div class="cp-lvl-v" style="color:var(--cp-yellow);">${sig['golden_entry']:,.2f}</div><div class="cp-lvl-s">RM {sig['golden_entry'] * usd_myr:,.2f}</div></div>
-                <div class="cp-lvl {n_cls}"><div class="cp-lvl-k">NORMAL</div><div class="cp-lvl-v" style="color:var(--cp-yellow);">${sig['normal_entry']:,.2f}</div><div class="cp-lvl-s">RM {sig['normal_entry'] * usd_myr:,.2f}</div></div>
+                <div class="cp-lvl {n_cls}"><div class="cp-lvl-k">NORMAL</div><div class="cp-lvl-v" style="color:var(--cp-teal);">${sig['normal_entry']:,.2f}</div><div class="cp-lvl-s">RM {sig['normal_entry'] * usd_myr:,.2f}</div></div>
                 <div class="cp-lvl"><div class="cp-lvl-k">SMART SL</div><div class="cp-lvl-v" style="color:var(--cp-pink);">${sig['sl']:,.2f}</div><div class="cp-lvl-s">RM {sig['sl'] * usd_myr:,.2f}</div></div>
                 <div class="cp-lvl"><div class="cp-lvl-k">TP1</div><div class="cp-lvl-v" style="color:var(--cp-green);">${sig['tp1']:,.2f}</div><div class="cp-lvl-s">RM {sig['tp1'] * usd_myr:,.2f}</div></div>
-                <div class="cp-lvl"><div class="cp-lvl-k">TP2 ({risk_reward}R)</div><div class="cp-lvl-v" style="color:var(--cp-yellow);">${sig['tp2']:,.2f}</div><div class="cp-lvl-s">RM {sig['tp2'] * usd_myr:,.2f}</div></div>
+                <div class="cp-lvl"><div class="cp-lvl-k">TP2</div><div class="cp-lvl-v" style="color:var(--cp-yellow);">${sig['tp2']:,.2f}</div><div class="cp-lvl-s">RM {sig['tp2'] * usd_myr:,.2f}</div></div>
+                <div class="cp-lvl"><div class="cp-lvl-k">TP3</div><div class="cp-lvl-v" style="color:var(--cp-green);">${sig['tp3']:,.2f}</div><div class="cp-lvl-s">RM {sig['tp3'] * usd_myr:,.2f}</div></div>
             </div>
             """,
             unsafe_allow_html=True,
@@ -911,10 +935,11 @@ def live_hud():
         st.caption(f"Spot **${cur_price:,.2f}** · Golden **${sig['golden_entry']:,.2f}** · Normal **${sig['normal_entry']:,.2f}**")
 
 
-live_hud()
+live_feed_section()
+signal_section()
 
-# --- 06: Performance History ---
-hud_label("06", "Performance History", f"{asset_cfg['label']} · {timeframe.upper()} · {risk_profile.upper()}")
+# --- 07: Performance History ---
+hud_label("07", "Performance History", f"{asset_cfg['label']} · {timeframe.upper()} · {risk_profile.upper()}")
 win_cnt = int((orders_df["Status"] == "TP HIT").sum())
 sl_cnt = int((orders_df["Status"] == "SL HIT").sum())
 open_cnt = int(orders_df["Status"].isin(["OPEN", "TP1 HIT"]).sum())
@@ -937,8 +962,8 @@ st.markdown(
     unsafe_allow_html=True,
 )
 
-# --- 07: Live TradingView & Market Conditions ---
-hud_label("07", "Live TradingView", f"{asset_cfg['tv_symbol']} · {timeframe.upper()}")
+# --- 08: Live TradingView & Market Conditions ---
+hud_label("08", "Live TradingView", f"{asset_cfg['tv_symbol']} · {timeframe.upper()}")
 render_tradingview(asset_cfg["tv_symbol"], tv_interval, tv_theme)
 
 rsi_val = float(latest_row["RSI"])
@@ -967,8 +992,8 @@ st.markdown(
     unsafe_allow_html=True,
 )
 
-# --- 08: Order History ---
-hud_label("08", "Order History", "TP HIT / SL HIT")
+# --- 09: Order History ---
+hud_label("09", "Order History", "TP HIT / SL HIT")
 closed_orders_df = orders_df[orders_df["Status"].isin(["TP HIT", "SL HIT"])].copy()
 
 if closed_orders_df.empty:
@@ -986,7 +1011,7 @@ else:
                         <span style="color:{side_col};">{o['Side']}</span> // {o['Asset']} · {o['TF']} · {o['Risk']}
                     </div>
                     <div style="font-family:'JetBrains Mono',monospace; font-size:0.6rem; color:var(--cp-muted);">
-                        E ${o['Entry']:,.2f} · SL ${o['SL']:,.2f} · TP2 ${o['TP2']:,.2f} · {o['Timestamp']}
+                        E ${o['Entry']:,.2f} · SL ${o['SL']:,.2f} · TP2 ${o['TP2']:,.2f} · TP3 ${o['TP3']:,.2f} · {o['Timestamp']}
                     </div>
                 </div>
                 <div style="text-align:right;">
@@ -1006,6 +1031,6 @@ st.markdown(
 if st.button("↻ REFRESH", key="floating_refresh_btn"):
     fetch_candles.clear()
     fetch_fx.clear()
-    learn_all_indicators_and_strategies.clear()
+    learn_hourly_matrix.clear()
     build_all_tf_risk_orders.clear()
     st.rerun()
