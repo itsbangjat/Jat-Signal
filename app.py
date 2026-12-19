@@ -1,4 +1,8 @@
-Here is the complete **v4.5** app.py with all previous updates and **pips gained, pips lost, net pips, per-signal pips bar chart, and per-risk-tier pips table** included in the **Performance (📈 PERF)** tab.
+Here is **v4.6** of app.py with your Telegram updates:
+ 1. **Default Telegram Chat ID Set to 510217779:** Pre-configured in get_telegram_credentials() (can still be overridden in the sidebar or via st.secrets["TELEGRAM_CHAT_ID"]).
+ 2. **All-Market Entry Scanner & Push Alerts:** Added scan_all_markets_and_alert(), which evaluates **Gold**, **Bitcoin**, and **Oil** across your selected timeframe and risk preset, logs new BUY/SELL entries, and pushes Telegram alerts for **every market's entry** (plus a 📲 ALERT ALL MARKETS button in live_terminal_panel()).
+ 3. **Test Alert Button:** Added a **🧪 Send Test Alert** button in the sidebar Telegram section (and kept the single-market 📲 TELEGRAM button in Quick Actions).
+### Complete app.py (v4.6)
 ```python
 from datetime import datetime, timedelta, timezone
 from urllib.parse import quote
@@ -13,8 +17,9 @@ import streamlit.components.v1 as components
 from vaderSentiment.vaderSentiment import SentimentIntensityAnalyzer
 import yfinance as yf
 
-APP_VERSION = "v4.5"
+APP_VERSION = "v4.6"
 MYT = timezone(timedelta(hours=8))
+DEFAULT_TG_CHAT_ID = "510217779"
 
 st.set_page_config(
     page_title="Apex Ai Signal Pro [BETA]",
@@ -116,10 +121,12 @@ def get_market_session_status(mode: str, now_myt: datetime):
 
 # --- Telegram Helpers ---
 def get_telegram_credentials():
-    token, chat_id = "", ""
+    token, chat_id = "", DEFAULT_TG_CHAT_ID
     try:
         token = str(st.secrets.get("TELEGRAM_BOT_TOKEN", "")).strip()
-        chat_id = str(st.secrets.get("TELEGRAM_CHAT_ID", "")).strip()
+        secret_chat = str(st.secrets.get("TELEGRAM_CHAT_ID", "")).strip()
+        if secret_chat:
+            chat_id = secret_chat
     except Exception:
         pass
     ui_token = st.session_state.get("tg_token_override", "").strip()
@@ -144,7 +151,7 @@ def send_telegram_alert(text: str, silent: bool = False):
         )
         data = resp.json() if resp.content else {}
         if resp.status_code == 200 and data.get("ok"):
-            return True, "Sent to Telegram."
+            return True, f"Sent to Telegram ({chat_id})."
         return False, data.get("description", f"HTTP {resp.status_code}")
     except Exception as exc:
         return False, str(exc)
@@ -445,7 +452,7 @@ st.markdown(
     unsafe_allow_html=True,
 )
 
-# --- 3. Front-Page Controls (Market, Account Mode Default USD, Timeframe, Risk) ---
+# --- 3. Front-Page Controls ---
 section_headline("Market", "Select asset")
 asset_key = st.segmented_control(
     "Market",
@@ -555,9 +562,21 @@ run_every_val = None if auto_refresh == "Off" else auto_refresh
 
 st.sidebar.header("2. Telegram Push Alerts")
 tg_auto_push = st.sidebar.toggle("Auto-push new BUY/SELL signals", value=True)
+tg_all_markets = st.sidebar.toggle("Alert ALL markets entries", value=True)
 tg_silent = st.sidebar.toggle("Silent notifications", value=False)
 st.sidebar.text_input("Bot Token (optional override)", type="password", key="tg_token_override")
-st.sidebar.text_input("Chat ID (optional override)", key="tg_chat_override")
+st.sidebar.text_input("Chat ID (default: 510217779)", value=DEFAULT_TG_CHAT_ID, key="tg_chat_override")
+
+if st.sidebar.button("🧪 Send Test Alert"):
+    now_test = datetime.now(MYT).strftime("%Y-%m-%d %I:%M:%S %p")
+    test_msg = (
+        f"<b>🧪 Apex Ai Signal Pro [BETA] ({APP_VERSION}) — TEST ALERT</b>\n"
+        f"Chat ID: <code>{get_telegram_credentials()[1]}</code>\n"
+        f"All-Market Alerts: <b>{'ON' if tg_all_markets else 'OFF'}</b>\n"
+        f"<code>{now_test} MYT</code>"
+    )
+    ok_t, info_t = send_telegram_alert(test_msg, silent=tg_silent)
+    st.sidebar.success(info_t) if ok_t else st.sidebar.error(info_t)
 
 st.sidebar.divider()
 st.sidebar.header(f"📰 {asset_cfg['label']} News")
@@ -639,6 +658,87 @@ def predict_signal(df, min_conf, news_score_val, news_wt_pct):
     elif combined <= (1 - thresh):
         return "SELL", (1 - combined) * 100, ml_prob_up * 100
     return "WAIT", max(combined, 1 - combined) * 100, ml_prob_up * 100
+
+
+def scan_all_markets_and_alert(tf_str, risk_name, usd_myr, auto_only_new=True, force_send=False):
+    """Evaluates Gold, Bitcoin, and Oil; logs entries and sends Telegram alerts for all markets."""
+    preset = RISK_PRESETS[risk_name]
+    now_myt = datetime.now(MYT)
+    results = []
+    sent_count = 0
+    errors = []
+
+    for m_key, m_cfg in ASSETS.items():
+        try:
+            m_raw = fetch_yf_data(m_cfg["ticker"], period_map[tf_str], tf_str)
+            if len(m_raw) < 80:
+                continue
+            m_dxy, m_tnx = fetch_macro_context(period_map[tf_str], tf_str)
+            m_df = add_indicators(m_raw, m_dxy, m_tnx)
+            m_news_df, m_news_score = fetch_news(m_cfg["news_query"])
+            sig, conf, _ = predict_signal(m_df, preset["conf"], m_news_score, news_weight)
+
+            latest = m_df.iloc[-1]
+            entry = float(latest["Close"])
+            atr = float(latest["ATR"])
+            sl_dist = atr * preset["atr_mult"]
+            tp_dist = sl_dist * preset["rr"]
+
+            if sig == "BUY":
+                sl, tp1, tp2 = entry - sl_dist, entry + tp_dist * 0.5, entry + tp_dist
+            elif sig == "SELL":
+                sl, tp1, tp2 = entry + sl_dist, entry - tp_dist * 0.5, entry - tp_dist
+            else:
+                sl = tp1 = tp2 = None
+
+            item = {
+                "key": m_key,
+                "label": m_cfg["label"],
+                "signal": sig,
+                "conf": conf,
+                "entry": entry,
+                "sl": sl,
+                "tp1": tp1,
+                "tp2": tp2,
+                "candle": str(m_df.index[-1]),
+            }
+            results.append(item)
+
+            if sig in ("BUY", "SELL"):
+                order_id = f"LIVE_{m_key}_{tf_str}_{risk_name}_{item['candle']}"
+                if all(o["id"] != order_id for o in st.session_state.orders_log):
+                    st.session_state.orders_log.insert(0, {
+                        "id": order_id,
+                        "Date": now_myt.strftime("%Y-%m-%d"),
+                        "Time (MYT)": now_myt.strftime("%I:%M %p"),
+                        "Asset": m_cfg["label"],
+                        "TF": tf_str,
+                        "Risk": risk_name,
+                        "Side": sig,
+                        "Entry": round(entry, 2),
+                        "SL": round(sl, 2),
+                        "TP": round(tp2, 2),
+                        "Status": "OPEN",
+                        "R_PnL": 0.0,
+                        "Pips": 0.0,
+                        "Risk_Pct": preset["risk_pct"],
+                    })
+                send_key = f"ALL_{order_id}"
+                if force_send or (not auto_only_new) or (send_key not in st.session_state.tg_sent_ids):
+                    alert_text = format_signal_alert(
+                        m_cfg["label"], tf_str, risk_name, sig, conf,
+                        entry, sl, tp1, tp2, usd_myr, now_myt.strftime("%Y-%m-%d %I:%M:%S %p"),
+                    )
+                    ok, err = send_telegram_alert(alert_text, silent=tg_silent)
+                    if ok:
+                        st.session_state.tg_sent_ids.add(send_key)
+                        sent_count += 1
+                    else:
+                        errors.append(f"{m_cfg['label']}: {err}")
+        except Exception as exc:
+            errors.append(f"{m_cfg['label']}: {exc}")
+
+    return results, sent_count, errors
 
 
 def analyze_current_trend(df):
@@ -951,6 +1051,13 @@ def live_terminal_panel():
                 else:
                     st.warning(f"Telegram skipped: {err}")
 
+        if tg_auto_push and tg_all_markets:
+            _, sent_all, errs_all = scan_all_markets_and_alert(timeframe, risk_profile, usd_myr, auto_only_new=True)
+            if sent_all:
+                st.toast(f"Sent {sent_all} all-market alert(s).", icon="🌐")
+            for err_m in errs_all:
+                st.warning(f"All-market alert issue: {err_m}")
+
     section_headline("Live Price & FX", f"{asset_cfg['ticker']} · USD/MYR")
     render_live_ticker(entry, usd_myr, is_cent, asset_cfg["accent"], asset_cfg["label"])
 
@@ -1007,8 +1114,8 @@ def live_terminal_panel():
     else:
         st.caption(f"Price **${entry:,.2f}** (RM {entry*usd_myr:,.2f}) · ATR **${atr:.2f}** · Need ≥{conf_threshold}% conf.")
 
-    section_headline("Quick Actions", "Manual refresh & alert")
-    b1, b2 = st.columns(2)
+    section_headline("Quick Actions", "Manual refresh & alerts")
+    b1, b2, b3 = st.columns(3)
     with b1:
         if st.button("↻ REFRESH"):
             st.cache_data.clear()
@@ -1021,6 +1128,13 @@ def live_terminal_panel():
             )
             ok, info = send_telegram_alert(alert_text, silent=tg_silent)
             st.toast(info, icon="✅" if ok else "⚠️")
+    with b3:
+        if st.button("🌐 ALL MKTS"):
+            _, sent_m, errs_m = scan_all_markets_and_alert(timeframe, risk_profile, usd_myr, auto_only_new=False, force_send=True)
+            if errs_m:
+                st.toast(f"Sent {sent_m}, issues: {errs_m[0]}", icon="⚠️")
+            else:
+                st.toast(f"Sent {sent_m} market alert(s).", icon="✅")
 
 
 # --- Pro Tabs (Centered; News moved to Sidebar) ---
