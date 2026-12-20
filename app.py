@@ -10,7 +10,7 @@ import requests
 import streamlit as st
 import streamlit.components.v1 as components
 
-APP_VERSION = "v2.36-alpha"
+APP_VERSION = "v2.37-alpha"
 MYT = timezone(timedelta(hours=8))
 FIXED_RELEARN_WINDOW = 160
 SIGNAL_TTL = 600
@@ -254,24 +254,24 @@ def render_live_bid_feed(seed_bid, accent, mt5_symbol, ws_stream, digits, tf_str
         body {{ margin:0; background:transparent; font-family:'JetBrains Mono',monospace; color:#e6edf7; font-variant-numeric:tabular-nums; }}
         .box {{
           background:linear-gradient(180deg, rgba(252,238,10,0.16) 0%, rgba(4,5,8,0.99) 34%, #000000 100%);
-          border-left:4px solid {CP_TEAL};
+          border-left:4px solid #e6edf7;
           border-top:1px solid rgba(252,238,10,0.34); border-right:1px solid rgba(252,238,10,0.14); border-bottom:1px solid rgba(252,238,10,0.16);
           clip-path:polygon(0 0, calc(100% - 12px) 0, 100% 12px, 100% 100%, 12px 100%, 0 calc(100% - 12px));
           padding:11px 14px;
           transition:border-left-color 0.15s ease;
         }}
         .row {{ display:flex; justify-content:space-between; align-items:center; gap:10px; }}
-        .lbl {{ font-size:0.66rem; color:{CP_TEAL}; letter-spacing:0.1em; font-weight:700; transition:color 0.15s ease; }}
-        .bid {{ font-size:1.96rem; font-weight:700; line-height:1.12; color:{CP_TEAL}; transition:color 0.15s ease; }}
+        .lbl {{ font-size:0.66rem; color:#e6edf7; letter-spacing:0.1em; font-weight:700; transition:color 0.15s ease; }}
+        .bid {{ font-size:1.96rem; font-weight:700; line-height:1.12; color:#e6edf7; transition:color 0.15s ease; }}
         .delta {{ font-size:0.86rem; font-weight:700; color:{CP_TEAL}; transition:color 0.15s ease; }}
         .cd {{
-          font-size:0.78rem; font-weight:700; color:{CP_TEAL};
-          background:rgba(0,0,0,0.92); border:1px solid rgba(45,212,191,0.38);
+          font-size:0.78rem; font-weight:700; color:#e6edf7;
+          background:rgba(0,0,0,0.92); border:1px solid rgba(230,237,247,0.30);
           padding:4px 10px; letter-spacing:0.04em;
           transition:color 0.15s ease, border-color 0.15s ease;
         }}
         .bar {{
-          margin-top:9px; display:flex; align-items:center; gap:9px; font-size:0.68rem; font-weight:700; color:{CP_TEAL};
+          margin-top:9px; display:flex; align-items:center; gap:9px; font-size:0.68rem; font-weight:700; color:#e6edf7;
           background:rgba(0,0,0,0.78); border:1px solid rgba(252,238,10,0.18); padding:5px 9px;
           transition:color 0.15s ease;
         }}
@@ -308,27 +308,33 @@ def render_live_bid_feed(seed_bid, accent, mt5_symbol, ws_stream, digits, tf_str
         const deltaEl=document.getElementById("bid_delta");
         const cdEl=document.getElementById("cd_txt");
         const barWrapEl=document.getElementById("feed_bar_wrap");
-        function setSideColor(color, borderRgba){{
-          boxEl.style.borderLeftColor=color;
-          lblEl.style.color=color;
-          bidEl.style.color=color;
-          deltaEl.style.color=color;
-          cdEl.style.color=color;
-          cdEl.style.borderColor=borderRgba;
-          barWrapEl.style.color=color;
-        }}
         function applyBid(nextBid){{
           if(!Number.isFinite(nextBid)) return;
           const diff=nextBid-lastBid;
           bidEl.textContent=nextBid.toFixed(digits);
           if(diff>0){{
-            setSideColor("{CP_TEAL}", "rgba(45,212,191,0.38)");
+            boxEl.style.borderLeftColor="{CP_TEAL}";
+            lblEl.style.color="{CP_TEAL}";
+            bidEl.style.color="{CP_TEAL}";
+            deltaEl.style.color="{CP_TEAL}";
+            cdEl.style.color="{CP_TEAL}";
+            cdEl.style.borderColor="rgba(45,212,191,0.38)";
             deltaEl.textContent="▲ +"+Math.abs(diff).toFixed(digits);
           }} else if(diff<0){{
-            setSideColor("{CP_SL}", "rgba(255,23,68,0.42)");
+            boxEl.style.borderLeftColor="{CP_SL}";
+            lblEl.style.color="{CP_SL}";
+            bidEl.style.color="{CP_SL}";
+            deltaEl.style.color="{CP_SL}";
+            cdEl.style.color="{CP_SL}";
+            cdEl.style.borderColor="rgba(255,23,68,0.42)";
             deltaEl.textContent="▼ -"+Math.abs(diff).toFixed(digits);
           }} else {{
-            setSideColor("{CP_TEAL}", "rgba(45,212,191,0.38)");
+            boxEl.style.borderLeftColor="#e6edf7";
+            lblEl.style.color="#e6edf7";
+            bidEl.style.color="#e6edf7";
+            deltaEl.style.color="{CP_TEAL}";
+            cdEl.style.color="#e6edf7";
+            cdEl.style.borderColor="rgba(230,237,247,0.30)";
           }}
           lastBid=nextBid;
         }}
