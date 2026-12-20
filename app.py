@@ -9,13 +9,13 @@ import requests
 import streamlit as st
 import streamlit.components.v1 as components
 
-APP_VERSION = "v2.13-alpha"
+APP_VERSION = "v2.14-alpha"
 MYT = timezone(timedelta(hours=8))
 FIXED_RELEARN_WINDOW = 160
-LEARNING_TTL = 1800  # 30-minute AI learning cycle
+LEARNING_TTL = 1800
 
 st.set_page_config(
-    page_title=f"Multi-Market Signal · {APP_VERSION}",
+    page_title=f"J.A.T // Ai Signal [Beta] · {APP_VERSION}",
     page_icon="⚡",
     layout="centered",
     initial_sidebar_state="collapsed",
@@ -24,21 +24,21 @@ st.set_page_config(
 ASSETS = {
     "GOLD": {
         "label": "Gold", "ticker": "GC=F", "tv_symbol": "OANDA:XAUUSD",
-        "mt5_symbol": "XAUUSD", "ws_stream": "paxgusdt@bookTicker", "ws_label": "WS PAXG/USDT",
+        "mt5_symbol": "XAUUSD", "ws_stream": "paxgusdt@bookTicker", "ws_label": "PAXG",
         "mt5_digits": 2, "mt5_point": 0.01, "mt5_spread_pts": 33,
         "accent": "#fcee0a", "icon": "🥇", "session_mode": "futures_cme",
         "pip_size": 0.1, "base": 3658.03, "crypto": False,
     },
     "BITCOIN": {
         "label": "Bitcoin", "ticker": "BTC-USD", "tv_symbol": "BINANCE:BTCUSDT",
-        "mt5_symbol": "BTCUSD", "ws_stream": "btcusdt@bookTicker", "ws_label": "WS BTC/USDT",
+        "mt5_symbol": "BTCUSD", "ws_stream": "btcusdt@bookTicker", "ws_label": "BTC",
         "mt5_digits": 2, "mt5_point": 0.01, "mt5_spread_pts": 2976,
         "accent": "#fcee0a", "icon": "₿", "session_mode": "crypto_24_7",
         "pip_size": 1.0, "base": 46425.72, "crypto": True,
     },
     "OIL": {
         "label": "Oil", "ticker": "CL=F", "tv_symbol": "TVC:USOIL",
-        "mt5_symbol": "USOIL", "ws_stream": "", "ws_label": "REST FALLBACK",
+        "mt5_symbol": "USOIL", "ws_stream": "", "ws_label": "REST",
         "mt5_digits": 2, "mt5_point": 0.01, "mt5_spread_pts": 5,
         "accent": "#fcee0a", "icon": "🛢️", "session_mode": "futures_cme",
         "pip_size": 0.01, "base": 71.40, "crypto": False,
@@ -103,7 +103,7 @@ def _fmt_remaining(delta: timedelta) -> str:
 
 def get_market_session_simple(mode: str, now_myt: datetime):
     if mode == "crypto_24_7":
-        return "#00e5a0", "24/7 OPEN", "CONTINUOUS"
+        return "#00e5a0", "24/7", "LIVE"
 
     wd = now_myt.weekday()
     day_start = now_myt.replace(hour=0, minute=0, second=0, microsecond=0)
@@ -112,19 +112,19 @@ def get_market_session_simple(mode: str, now_myt: datetime):
 
     if wd == 5:
         if now_myt < close_today:
-            return "#00e5a0", "CLOSES SAT 06:00 MYT", _fmt_remaining(close_today - now_myt)
+            return "#00e5a0", "SAT 06:00", _fmt_remaining(close_today - now_myt)
         next_open = day_start + timedelta(days=2, hours=7)
-        return "#ff2a6d", "OPENS MON 07:00 MYT", _fmt_remaining(next_open - now_myt)
+        return "#ff2a6d", "MON 07:00", _fmt_remaining(next_open - now_myt)
     if wd == 6:
         next_open = day_start + timedelta(days=1, hours=7)
-        return "#ff2a6d", "OPENS MON 07:00 MYT", _fmt_remaining(next_open - now_myt)
+        return "#ff2a6d", "MON 07:00", _fmt_remaining(next_open - now_myt)
     if wd == 0 and now_myt < open_today:
-        return "#ff2a6d", "OPENS 07:00 MYT", _fmt_remaining(open_today - now_myt)
+        return "#ff2a6d", "07:00", _fmt_remaining(open_today - now_myt)
     if 1 <= wd <= 4 and close_today <= now_myt < open_today:
-        return "#fcee0a", "REOPENS 07:00 MYT", _fmt_remaining(open_today - now_myt)
+        return "#fcee0a", "07:00", _fmt_remaining(open_today - now_myt)
 
     next_close = close_today if now_myt < close_today else (day_start + timedelta(days=1, hours=6))
-    return "#00e5a0", "CLOSES 06:00 MYT", _fmt_remaining(next_close - now_myt)
+    return "#00e5a0", "06:00", _fmt_remaining(next_close - now_myt)
 
 
 def hud_label(code: str, title: str, meta: str = ""):
@@ -136,7 +136,6 @@ def hud_label(code: str, title: str, meta: str = ""):
 
 
 def fetch_seed_bid(key: str, fallback_bid: float) -> tuple[float, str]:
-    """Uncached seed bid for initial render / non-WS fallback."""
     cfg = ASSETS[key]
     digits = cfg["mt5_digits"]
     cb = int(time.time() * 1000)
@@ -166,11 +165,10 @@ def render_live_bid_feed(
     source_tag: str,
     light_mode: bool,
 ):
-    """Minimal zero-delay live BID tick + timeframe countdown bar."""
     bg = (
-        "linear-gradient(135deg, rgba(255,255,255,0.97), rgba(241,245,249,0.97))"
+        "linear-gradient(135deg, rgba(255,255,255,0.98), rgba(241,245,249,0.98))"
         if light_mode
-        else "linear-gradient(135deg, rgba(13,18,30,0.97), rgba(6,9,16,0.99))"
+        else "linear-gradient(135deg, rgba(13,18,30,0.98), rgba(6,9,16,0.99))"
     )
     fg = "#0b1120" if light_mode else "#e6edf7"
     muted = "#475569" if light_mode else "#8b9bb4"
@@ -184,27 +182,27 @@ def render_live_bid_feed(
         body {{ margin:0; background:transparent; font-family:'JetBrains Mono',monospace; color:{fg}; font-variant-numeric:tabular-nums; }}
         .box {{
           background:{bg}; border-left:4px solid {accent};
-          border-top:1px solid rgba(252,238,10,0.28); border-right:1px solid rgba(252,238,10,0.16); border-bottom:1px solid rgba(252,238,10,0.16);
+          border-top:1px solid rgba(252,238,10,0.26); border-right:1px solid rgba(252,238,10,0.14); border-bottom:1px solid rgba(252,238,10,0.14);
           clip-path:polygon(0 0, calc(100% - 12px) 0, 100% 12px, 100% 100%, 12px 100%, 0 calc(100% - 12px));
           padding:12px 15px;
         }}
         .row {{ display:flex; justify-content:space-between; align-items:baseline; gap:12px; }}
-        .lbl {{ font-size:0.62rem; color:{muted}; letter-spacing:0.12em; font-weight:700; }}
-        .bid {{ font-size:1.85rem; font-weight:700; line-height:1.1; color:{fg}; transition:color 0.12s ease; }}
-        .delta {{ font-size:0.82rem; font-weight:700; }}
-        .cd {{ font-size:0.74rem; font-weight:700; color:#04100d; background:#00e5a0; padding:2px 8px; border-radius:2px; }}
-        .bar {{ margin-top:10px; display:flex; align-items:center; gap:10px; font-size:0.64rem; color:{muted}; }}
-        .track {{ flex:1; height:5px; background:{track}; overflow:hidden; }}
+        .lbl {{ font-size:0.58rem; color:{muted}; letter-spacing:0.12em; font-weight:700; }}
+        .bid {{ font-size:1.88rem; font-weight:700; line-height:1.1; color:{fg}; transition:color 0.12s ease; }}
+        .delta {{ font-size:0.8rem; font-weight:700; }}
+        .cd {{ font-size:0.72rem; font-weight:700; color:#04100d; background:#00e5a0; padding:2px 8px; }}
+        .bar {{ margin-top:10px; display:flex; align-items:center; gap:10px; font-size:0.62rem; color:{muted}; }}
+        .track {{ flex:1; height:4px; background:{track}; overflow:hidden; }}
         .fill {{ height:100%; width:0%; background:#00e5a0; transition:width 0.35s linear; }}
       </style>
     </head><body>
       <div class="box">
         <div class="row">
           <div>
-            <div class="lbl">{mt5_symbol} BID · {source_tag}</div>
+            <div class="lbl">{mt5_symbol} · {source_tag}</div>
             <div style="display:flex; align-items:baseline; gap:10px; margin-top:2px;">
               <span id="bid_val" class="bid">{seed_str}</span>
-              <span id="bid_delta" class="delta" style="color:{muted};">• 0.00</span>
+              <span id="bid_delta" class="delta" style="color:{muted};">•</span>
             </div>
           </div>
           <span id="cd_txt" class="cd">00:00</span>
@@ -269,7 +267,7 @@ def render_live_bid_feed(
       </script>
     </body></html>
     """
-    components.html(html, height=112)
+    components.html(html, height=110)
 
 
 def render_signal_timer_js(start_epoch_ms: int, label_color: str, is_light: bool):
@@ -280,12 +278,12 @@ def render_signal_timer_js(start_epoch_ms: int, label_color: str, is_light: bool
       <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@600;700&display=swap" rel="stylesheet">
       <style>
         body {{ margin:0; background:transparent; font-family:'JetBrains Mono',monospace; font-variant-numeric:tabular-nums; }}
-        .strip {{ display:flex; justify-content:space-between; align-items:center; background:{bg}; border-left:2px solid {label_color}; border-top:1px solid rgba(252,238,10,0.22); border-right:1px solid rgba(252,238,10,0.16); border-bottom:1px solid rgba(252,238,10,0.16); padding:4px 10px; font-size:0.62rem; color:{muted}; }}
+        .strip {{ display:flex; justify-content:space-between; align-items:center; background:{bg}; border-left:2px solid {label_color}; border-top:1px solid rgba(252,238,10,0.2); border-right:1px solid rgba(252,238,10,0.14); border-bottom:1px solid rgba(252,238,10,0.14); padding:4px 10px; font-size:0.6rem; color:{muted}; }}
         .val {{ color:{label_color}; font-weight:700; letter-spacing:0.06em; }}
       </style>
     </head><body>
       <div class="strip">
-        <span>SIGNAL UPTIME</span>
+        <span>UPTIME</span>
         <span id="sig_t" class="val">00:00:00</span>
       </div>
       <script>
@@ -300,20 +298,20 @@ def render_signal_timer_js(start_epoch_ms: int, label_color: str, is_light: bool
       </script>
     </body></html>
     """
-    components.html(html, height=30)
+    components.html(html, height=28)
 
 
-# --- Sidebar Controls ---
-st.sidebar.header("Terminal Config")
+# --- Sidebar ---
+st.sidebar.header("Config")
 theme_mode = st.sidebar.selectbox("Theme", ["Auto", "Dark", "Light"], index=1)
-news_weight = st.sidebar.slider("News Weight (%)", 0, 40, 20, 5)
+news_weight = st.sidebar.slider("News (%)", 0, 40, 20, 5)
 news_bias = st.sidebar.selectbox(
-    "Sentiment Bias",
+    "Bias",
     [-0.35, 0.0, 0.35],
     index=1,
-    format_func=lambda v: "BEARISH (-0.35)" if v < 0 else ("BULLISH (+0.35)" if v > 0 else "NEUTRAL (0.00)"),
+    format_func=lambda v: "-0.35" if v < 0 else ("+0.35" if v > 0 else "0.00"),
 )
-auto_refresh = st.sidebar.selectbox("Auto-Sync", ["Off", "30s", "1m", "5m"], index=1)
+auto_refresh = st.sidebar.selectbox("Sync", ["Off", "30s", "1m", "5m"], index=1)
 run_every_val = None if auto_refresh == "Off" else auto_refresh
 
 is_light_ui = theme_mode == "Light"
@@ -322,7 +320,7 @@ tv_theme = "light" if is_light_ui else "dark"
 light_css = """
         .stApp {
             --cp-bg: linear-gradient(180deg, #f3f6fb 0%, #e7edf6 100%);
-            --cp-panel: rgba(255, 255, 255, 0.94);
+            --cp-panel: rgba(255, 255, 255, 0.95);
             --cp-ink: #0b1120; --cp-muted: #475569;
             --cp-line: rgba(180, 83, 9, 0.28);
             --cp-yellow: #b45309; --cp-tp: #059669; --cp-sl: #e11d48;
@@ -332,7 +330,7 @@ auto_light_css = """
         @media (prefers-color-scheme: light) {
             .stApp {
                 --cp-bg: linear-gradient(180deg, #f3f6fb 0%, #e7edf6 100%);
-                --cp-panel: rgba(255, 255, 255, 0.94);
+                --cp-panel: rgba(255, 255, 255, 0.95);
                 --cp-ink: #0b1120; --cp-muted: #475569;
                 --cp-line: rgba(180, 83, 9, 0.28);
                 --cp-yellow: #b45309; --cp-tp: #059669; --cp-sl: #e11d48;
@@ -351,17 +349,16 @@ st.markdown(
         .stApp {{
             --cp-bg: radial-gradient(circle at 8% 0%, rgba(252, 238, 10, 0.09) 0%, transparent 40%),
                      radial-gradient(circle at 92% 4%, rgba(252, 238, 10, 0.06) 0%, transparent 35%),
-                     repeating-linear-gradient(0deg, rgba(255,255,255,0.015) 0px, rgba(255,255,255,0.015) 1px, transparent 1px, transparent 3px),
                      linear-gradient(180deg, #070a12 0%, #04060b 100%);
-            --cp-panel: rgba(12, 17, 29, 0.92);
+            --cp-panel: rgba(12, 17, 29, 0.93);
             --cp-ink: #e6edf7; --cp-muted: #8b9bb4;
-            --cp-line: rgba(252, 238, 10, 0.24);
+            --cp-line: rgba(252, 238, 10, 0.22);
             --cp-yellow: #fcee0a; --cp-tp: #00e5a0; --cp-sl: #ff2a6d;
             background: var(--cp-bg); color: var(--cp-ink);
             font-family: 'Inter', sans-serif; font-variant-numeric: tabular-nums;
         }}
         {mode_css}
-        .block-container {{ max-width: 720px; padding: 0.45rem 0.7rem 4.4rem 0.7rem; }}
+        .block-container {{ max-width: 720px; padding: 0.45rem 0.7rem 4.2rem 0.7rem; }}
         .cp-hdr {{
             display:flex; justify-content:space-between; align-items:center;
             background: var(--cp-panel); border-left:4px solid var(--cp-yellow);
@@ -371,12 +368,12 @@ st.markdown(
         .cp-hdr-r {{ display:flex; align-items:center; gap:6px; }}
         .cp-ver-pill {{ font-family:'JetBrains Mono',monospace; font-size:0.58rem; color:var(--cp-muted); border:1px solid var(--cp-line); padding:2px 6px; }}
         .cp-gap-down {{ height: 6px; margin-bottom: 4px; }}
-        .cp-brand {{ font-family:'Orbitron',sans-serif; font-size:0.96rem; font-weight:900; letter-spacing:0.06em; }}
-        .cp-live {{ font-family:'JetBrains Mono',monospace; font-size:0.6rem; font-weight:700; color:var(--cp-yellow); border:1px solid var(--cp-yellow); padding:2px 7px; letter-spacing:0.08em; }}
-        .cp-sess {{ display:flex; justify-content:space-between; align-items:center; background:var(--cp-panel); border:1px solid var(--cp-line); padding:5px 10px; margin-bottom:6px; font-family:'JetBrains Mono',monospace; font-size:0.63rem; color:var(--cp-muted); }}
+        .cp-brand {{ font-family:'Orbitron',sans-serif; font-size:0.92rem; font-weight:900; letter-spacing:0.05em; }}
+        .cp-live {{ font-family:'JetBrains Mono',monospace; font-size:0.58rem; font-weight:700; color:var(--cp-yellow); border:1px solid var(--cp-yellow); padding:2px 7px; letter-spacing:0.08em; }}
+        .cp-sess {{ display:flex; justify-content:space-between; align-items:center; background:var(--cp-panel); border:1px solid var(--cp-line); padding:5px 10px; margin-bottom:6px; font-family:'JetBrains Mono',monospace; font-size:0.62rem; color:var(--cp-muted); }}
         .cp-sec {{ display:flex; align-items:baseline; gap:7px; margin:11px 0 4px 0; }}
-        .cp-code {{ font-family:'JetBrains Mono',monospace; font-size:0.6rem; font-weight:700; color:var(--cp-yellow); }}
-        .cp-title {{ font-family:'Orbitron',sans-serif; font-size:0.65rem; font-weight:800; letter-spacing:0.1em; text-transform:uppercase; }}
+        .cp-code {{ font-family:'JetBrains Mono',monospace; font-size:0.58rem; font-weight:700; color:var(--cp-yellow); }}
+        .cp-title {{ font-family:'Orbitron',sans-serif; font-size:0.63rem; font-weight:800; letter-spacing:0.1em; text-transform:uppercase; }}
         .cp-meta {{ margin-left:auto; font-family:'JetBrains Mono',monospace; font-size:0.56rem; color:var(--cp-muted); }}
         .cp-sig {{
             display:flex; justify-content:space-between; align-items:center; gap:10px;
@@ -385,36 +382,36 @@ st.markdown(
             padding:10px 12px; margin:3px 0 4px 0;
             clip-path: polygon(0 0, 100% 0, 100% calc(100% - 10px), calc(100% - 10px) 100%, 0 100%);
         }}
-        .cp-ai-strip {{ display:flex; justify-content:space-between; flex-wrap:wrap; gap:6px; font-family:'JetBrains Mono',monospace; font-size:0.6rem; color:var(--cp-muted); padding:2px 2px 4px 2px; }}
+        .cp-ai-strip {{ display:flex; justify-content:space-between; flex-wrap:wrap; gap:6px; font-family:'JetBrains Mono',monospace; font-size:0.58rem; color:var(--cp-muted); padding:2px 2px 4px 2px; }}
         .cp-golden {{
             display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:8px;
-            background:rgba(252,238,10,0.08); border:1px solid var(--cp-yellow);
-            padding:7px 11px; margin:4px 0 5px 0; font-family:'JetBrains Mono',monospace; font-size:0.64rem;
+            background:rgba(252,238,10,0.07); border:1px solid var(--cp-yellow);
+            padding:7px 11px; margin:4px 0 5px 0; font-family:'JetBrains Mono',monospace; font-size:0.63rem;
         }}
         .cp-levels {{ display:grid; grid-template-columns:repeat(6,1fr); gap:5px; margin:4px 0 8px 0; }}
         @media (max-width:640px) {{ .cp-levels {{ grid-template-columns:repeat(2,1fr); }} }}
         .cp-lvl {{ background:var(--cp-panel); border:1px solid var(--cp-line); padding:6px 5px; text-align:center; }}
-        .cp-lvl-exec {{ border:1px solid var(--cp-yellow); background:rgba(252,238,10,0.09); }}
+        .cp-lvl-exec {{ border:1px solid var(--cp-yellow); background:rgba(252,238,10,0.08); }}
         .cp-lvl-tp {{ border-color:rgba(0,229,160,0.35); }}
         .cp-lvl-sl {{ border-color:rgba(255,42,109,0.35); }}
-        .cp-lvl-k {{ font-family:'JetBrains Mono',monospace; font-size:0.54rem; color:var(--cp-muted); letter-spacing:0.08em; }}
+        .cp-lvl-k {{ font-family:'JetBrains Mono',monospace; font-size:0.53rem; color:var(--cp-muted); letter-spacing:0.08em; }}
         .cp-lvl-v {{ font-family:'JetBrains Mono',monospace; font-size:0.84rem; font-weight:700; margin-top:1px; }}
-        .cp-lvl-s {{ font-family:'JetBrains Mono',monospace; font-size:0.54rem; color:var(--cp-muted); }}
+        .cp-lvl-s {{ font-family:'JetBrains Mono',monospace; font-size:0.53rem; color:var(--cp-muted); }}
         .cp-perf {{ display:grid; grid-template-columns:repeat(6,1fr); gap:5px; margin:3px 0 8px 0; }}
         @media (max-width:560px) {{ .cp-perf {{ grid-template-columns:repeat(3,1fr); }} }}
         .cp-cell {{ background:var(--cp-panel); border:1px solid var(--cp-line); padding:6px 4px; text-align:center; font-family:'JetBrains Mono',monospace; }}
-        .cp-cell-k {{ font-size:0.54rem; color:var(--cp-muted); letter-spacing:0.08em; }}
+        .cp-cell-k {{ font-size:0.53rem; color:var(--cp-muted); letter-spacing:0.08em; }}
         .cp-cell-v {{ font-size:0.86rem; font-weight:700; margin-top:1px; }}
-        .cp-trend {{ background:var(--cp-panel); border-left:3px solid var(--cp-yellow); border-top:1px solid var(--cp-line); border-right:1px solid var(--cp-line); border-bottom:1px solid var(--cp-line); padding:6px 10px; margin:4px 0 6px 0; font-family:'JetBrains Mono',monospace; font-size:0.62rem; color:var(--cp-muted); }}
+        .cp-trend {{ background:var(--cp-panel); border-left:3px solid var(--cp-yellow); border-top:1px solid var(--cp-line); border-right:1px solid var(--cp-line); border-bottom:1px solid var(--cp-line); padding:6px 10px; margin:4px 0 6px 0; font-family:'JetBrains Mono',monospace; font-size:0.61rem; color:var(--cp-muted); }}
         .cp-conds {{ display:grid; grid-template-columns:repeat(3,1fr); gap:5px; margin-bottom:8px; }}
         @media (max-width:560px) {{ .cp-conds {{ grid-template-columns:repeat(2,1fr); }} }}
         .cp-cond {{ background:var(--cp-panel); border:1px solid var(--cp-line); padding:7px 9px; }}
-        .cp-cond-k {{ font-family:'JetBrains Mono',monospace; font-size:0.55rem; color:var(--cp-muted); letter-spacing:0.08em; }}
+        .cp-cond-k {{ font-family:'JetBrains Mono',monospace; font-size:0.54rem; color:var(--cp-muted); letter-spacing:0.08em; }}
         .cp-cond-v {{ font-family:'JetBrains Mono',monospace; font-size:0.84rem; font-weight:700; margin-top:1px; }}
-        .cp-cond-s {{ font-size:0.59rem; color:var(--cp-muted); margin-top:1px; }}
+        .cp-cond-s {{ font-size:0.58rem; color:var(--cp-muted); margin-top:1px; }}
         .cp-order {{ display:flex; justify-content:space-between; align-items:center; gap:8px; background:var(--cp-panel); border:1px solid var(--cp-line); padding:7px 10px; margin-bottom:5px; }}
-        .cp-badge {{ font-family:'JetBrains Mono',monospace; font-size:0.58rem; font-weight:700; padding:2px 6px; border:1px solid currentColor; }}
-        .cp-foot {{ text-align:center; font-family:'JetBrains Mono',monospace; font-size:0.56rem; color:var(--cp-muted); margin:12px 0 4px 0; letter-spacing:0.06em; }}
+        .cp-badge {{ font-family:'JetBrains Mono',monospace; font-size:0.56rem; font-weight:700; padding:2px 6px; border:1px solid currentColor; }}
+        .cp-foot {{ text-align:center; font-family:'JetBrains Mono',monospace; font-size:0.55rem; color:var(--cp-muted); margin:12px 0 4px 0; letter-spacing:0.08em; }}
         div[data-testid="stSegmentedControl"] button {{ border-radius:0 !important; font-family:'JetBrains Mono',monospace !important; font-size:0.68rem !important; border-color: var(--cp-line) !important; padding: 0.28rem 0.5rem !important; }}
         div[data-testid="stSegmentedControl"] button[aria-checked="true"],
         div[data-testid="stSegmentedControl"] button[aria-pressed="true"] {{
@@ -428,7 +425,7 @@ st.markdown(
             width:auto !important; padding:7px 14px !important; border-radius:0 !important;
             background:{c_yellow} !important; color:#070a12 !important;
             border:1px solid {c_yellow} !important; font-family:'Orbitron',sans-serif !important;
-            font-size:0.68rem !important; font-weight:900 !important; letter-spacing:0.08em !important;
+            font-size:0.66rem !important; font-weight:900 !important; letter-spacing:0.08em !important;
             clip-path: polygon(0 0, calc(100% - 10px) 0, 100% 10px, 100% 100%, 0 100%);
         }}
     </style>
@@ -442,7 +439,7 @@ def fetch_candles(key: str, tf: str) -> tuple[pd.DataFrame, str]:
     cfg = ASSETS[key]
     interval, rng, _, _ = TF_CFG[tf]
     rows = []
-    source_tag = "MT5 FEED"
+    source_tag = "FEED"
     try:
         if cfg["crypto"]:
             b_tf = {"1m": "1m", "5m": "5m", "15m": "15m", "1h": "1h", "1d": "1d"}[tf]
@@ -556,10 +553,10 @@ def classify_trend(df: pd.DataFrame) -> tuple[str, str, str]:
     adx = float(last["ADX"])
     c = float(last["Close"])
     if c > e9 > e21 and e21 >= e50 * 0.998:
-        return "BULLISH", c_tp, f"ADX {adx:.0f} · EMA stack ascending; pullbacks favored."
+        return "BULLISH", c_tp, f"ADX {adx:.0f} · EMA up"
     if c < e9 < e21 and e21 <= e50 * 1.002:
-        return "BEARISH", c_sl, f"ADX {adx:.0f} · EMA stack descending; rallies favored."
-    return "RANGE", c_yellow, f"ADX {adx:.0f} · Chop/transition; wait for confluence."
+        return "BEARISH", c_sl, f"ADX {adx:.0f} · EMA down"
+    return "RANGE", c_yellow, f"ADX {adx:.0f} · Chop"
 
 
 def _strategy_bias_series(df: pd.DataFrame, strat: str) -> np.ndarray:
@@ -814,7 +811,7 @@ def build_all_tf_risk_orders(asset_key: str, close_sig: tuple):
 
 def render_tradingview(sym, interval, tv_theme_mode: str):
     html = f"""
-    <div style="height:340px;width:100%;border:1px solid rgba(252,238,10,0.28);overflow:hidden;">
+    <div style="height:340px;width:100%;border:1px solid rgba(252,238,10,0.24);overflow:hidden;">
       <div id="tv_pro" style="height:340px;width:100%;"></div>
       <script src="https://s3.tradingview.com/tv.js"></script>
       <script>
@@ -827,14 +824,14 @@ def render_tradingview(sym, interval, tv_theme_mode: str):
       </script>
     </div>
     """
-    components.html(html, height=350)
+    components.html(html, height=348)
 
 
-# --- Header (with Version Number) ---
+# --- Header ---
 st.markdown(
     f"""
     <div class="cp-hdr">
-        <div class="cp-brand">J.A.T // <span style="color:var(--cp-yellow);">Multi-Market Signal</span></div>
+        <div class="cp-brand">J.A.T // <span style="color:var(--cp-yellow);">Ai Signal [Beta]</span></div>
         <div class="cp-hdr-r">
             <span class="cp-ver-pill">{APP_VERSION}</span>
             <div class="cp-live">● LIVE</div>
@@ -858,7 +855,7 @@ st.markdown(
     unsafe_allow_html=True,
 )
 
-# --- Separated Selector Sections ---
+# --- Selectors ---
 hud_label("01", "Market")
 asset_key = st.segmented_control(
     "Market", list(ASSETS.keys()), default="GOLD", key="market_selector",
@@ -872,16 +869,16 @@ timeframe = st.segmented_control(
     width="stretch", label_visibility="collapsed",
 ) or "1m"
 
-hud_label("03", "Risk Level")
+hud_label("03", "Risk")
 risk_profile = st.segmented_control(
-    "Risk Level", ["Low", "Mid", "High", "Scalper"], default="Scalper", key="risk_selector",
+    "Risk", ["Low", "Mid", "High", "Scalper"], default="Mid", key="risk_selector",
     format_func=lambda x: f"{'🟢' if x == 'Low' else ('🟡' if x == 'Mid' else ('🔴' if x == 'High' else '⚡'))} {x}",
     width="stretch", label_visibility="collapsed",
-) or "Scalper"
+) or "Mid"
 
-hud_label("04", "Account Mode")
+hud_label("04", "Account")
 account_mode = st.segmented_control(
-    "Account Mode", ["USD $", "USC ¢"], default="USD $", key="acc_mode_selector",
+    "Account", ["USD $", "USC ¢"], default="USD $", key="acc_mode_selector",
     width="stretch", label_visibility="collapsed",
 ) or "USD $"
 
@@ -897,7 +894,7 @@ _, atr_sl_mult, risk_reward, conf_threshold, _, pullback_mult = (
 )
 _, _, tv_interval, bar_secs = TF_CFG[timeframe]
 
-# --- Data & 30-Minute Dual-Account AI Engine ---
+# --- Data & AI ---
 now_epoch = int(time.time())
 epoch_30m = now_epoch // LEARNING_TTL
 next_learn_mins = max(1, int(((epoch_30m + 1) * LEARNING_TTL - now_epoch) // 60))
@@ -1003,7 +1000,7 @@ def compute_current_signal_state():
     }
 
 
-# --- 05: Live Feed (Bid Tick + Countdown Bar Only) ---
+# --- 05: Live Feed ---
 hud_label("05", "Live Feed")
 render_live_bid_feed(
     bid_price, asset_cfg["accent"], mt5_symbol, asset_cfg["ws_stream"],
@@ -1014,28 +1011,28 @@ render_live_bid_feed(
 @st.fragment(run_every=run_every_val)
 def signal_section():
     sig = compute_current_signal_state()
-    hud_label("06", "Signal", f"MT5 {mt5_symbol} · {sig['quote_side']} FEED")
+    hud_label("06", "Signal", f"{sig['quote_side']}")
 
     st.markdown(
         f"""
         <div class="cp-sig">
             <div>
-                <div style="font-family:'JetBrains Mono',monospace; font-size:0.58rem; color:var(--cp-muted);">{mt5_symbol} · {sig['quote_side']} · {risk_profile.upper()}</div>
+                <div style="font-family:'JetBrains Mono',monospace; font-size:0.56rem; color:var(--cp-muted);">{mt5_symbol} · {risk_profile.upper()}</div>
                 <div style="font-family:'Orbitron',sans-serif; font-size:1.3rem; font-weight:900; color:var(--cp-yellow); line-height:1.1;">{sig['signal']}</div>
             </div>
             <div style="text-align:right; font-family:'JetBrains Mono',monospace;">
-                <div style="font-size:0.74rem; font-weight:700; color:var(--cp-yellow);">{sig['confidence']:.1f}% · ENTRY {golden_score:.0f}/100</div>
-                <div style="font-size:0.6rem; color:var(--cp-ink);">{strategy_name}</div>
-                <div style="font-size:0.55rem; color:var(--cp-muted);">{sig['now_myt'].strftime('%I:%M:%S %p')} MYT</div>
+                <div style="font-size:0.74rem; font-weight:700; color:var(--cp-yellow);">{sig['confidence']:.1f}% · {golden_score:.0f}/100</div>
+                <div style="font-size:0.58rem; color:var(--cp-ink);">{strategy_name}</div>
+                <div style="font-size:0.54rem; color:var(--cp-muted);">{sig['now_myt'].strftime('%H:%M:%S')}</div>
             </div>
         </div>
         <div class="cp-golden">
-            <span>★ GOLDEN ({sig['quote_side']}): {fmt_mt5_mobile(sig['golden_entry'], mt5_digits, c_yellow, 0.96)} · NORMAL: {fmt_mt5_mobile(sig['normal_entry'], mt5_digits, c_yellow, 0.96)}</span>
-            <span style="color:var(--cp-yellow); font-weight:700;">SL {sig['sl_pts']} pts · TP3 {sig['tp3_pts']} pts</span>
+            <span>★ {fmt_mt5_mobile(sig['golden_entry'], mt5_digits, c_yellow, 0.96)} · MKT {fmt_mt5_mobile(sig['normal_entry'], mt5_digits, c_yellow, 0.96)}</span>
+            <span style="color:var(--cp-yellow); font-weight:700;">SL {sig['sl_pts']}p · TP3 {sig['tp3_pts']}p</span>
         </div>
         <div class="cp-ai-strip">
-            <span>BID {fmt_mt5(bid_price, mt5_digits)} / ASK {fmt_mt5(ask_price, mt5_digits)} · SPR {mt5_spread_pts} pts</span>
-            <span>30M AI: next in {next_learn_mins}m · IND {best_entry_ind} · CV {cv_acc:.1f}%</span>
+            <span>{fmt_mt5(bid_price, mt5_digits)} / {fmt_mt5(ask_price, mt5_digits)} · {mt5_spread_pts}p</span>
+            <span>AI {next_learn_mins}m · {best_entry_ind} · CV {cv_acc:.1f}%</span>
         </div>
         """,
         unsafe_allow_html=True,
@@ -1047,24 +1044,24 @@ def signal_section():
         st.markdown(
             f"""
             <div class="cp-levels">
-                <div class="cp-lvl cp-lvl-exec"><div class="cp-lvl-k">GOLDEN</div><div class="cp-lvl-v">{fmt_mt5_mobile(sig['golden_entry'], mt5_digits, c_yellow, 0.98)}</div><div class="cp-lvl-s">MT5 {sig['quote_side']}</div></div>
-                <div class="cp-lvl cp-lvl-exec"><div class="cp-lvl-k">NORMAL</div><div class="cp-lvl-v">{fmt_mt5_mobile(sig['normal_entry'], mt5_digits, c_yellow, 0.98)}</div><div class="cp-lvl-s">MKT {sig['quote_side']}</div></div>
-                <div class="cp-lvl cp-lvl-sl"><div class="cp-lvl-k">SMART SL</div><div class="cp-lvl-v">{fmt_mt5_mobile(sig['sl'], mt5_digits, c_sl, 0.98)}</div><div class="cp-lvl-s">{sl_side} · {sig['sl_pts']}p</div></div>
-                <div class="cp-lvl cp-lvl-tp"><div class="cp-lvl-k">TP1</div><div class="cp-lvl-v">{fmt_mt5_mobile(sig['tp1'], mt5_digits, c_tp, 0.98)}</div><div class="cp-lvl-s">{sig['quote_side']} · 0.5R</div></div>
-                <div class="cp-lvl cp-lvl-tp"><div class="cp-lvl-k">TP2</div><div class="cp-lvl-v">{fmt_mt5_mobile(sig['tp2'], mt5_digits, c_tp, 0.98)}</div><div class="cp-lvl-s">{sig['quote_side']} · {risk_reward}R</div></div>
-                <div class="cp-lvl cp-lvl-tp"><div class="cp-lvl-k">TP3</div><div class="cp-lvl-v">{fmt_mt5_mobile(sig['tp3'], mt5_digits, c_tp, 0.98)}</div><div class="cp-lvl-s">{sig['quote_side']} · {sig['tp3_pts']}p</div></div>
+                <div class="cp-lvl cp-lvl-exec"><div class="cp-lvl-k">GOLDEN</div><div class="cp-lvl-v">{fmt_mt5_mobile(sig['golden_entry'], mt5_digits, c_yellow, 0.98)}</div><div class="cp-lvl-s">{sig['quote_side']}</div></div>
+                <div class="cp-lvl cp-lvl-exec"><div class="cp-lvl-k">NORMAL</div><div class="cp-lvl-v">{fmt_mt5_mobile(sig['normal_entry'], mt5_digits, c_yellow, 0.98)}</div><div class="cp-lvl-s">{sig['quote_side']}</div></div>
+                <div class="cp-lvl cp-lvl-sl"><div class="cp-lvl-k">SL</div><div class="cp-lvl-v">{fmt_mt5_mobile(sig['sl'], mt5_digits, c_sl, 0.98)}</div><div class="cp-lvl-s">{sl_side} · {sig['sl_pts']}p</div></div>
+                <div class="cp-lvl cp-lvl-tp"><div class="cp-lvl-k">TP1</div><div class="cp-lvl-v">{fmt_mt5_mobile(sig['tp1'], mt5_digits, c_tp, 0.98)}</div><div class="cp-lvl-s">0.5R</div></div>
+                <div class="cp-lvl cp-lvl-tp"><div class="cp-lvl-k">TP2</div><div class="cp-lvl-v">{fmt_mt5_mobile(sig['tp2'], mt5_digits, c_tp, 0.98)}</div><div class="cp-lvl-s">{risk_reward}R</div></div>
+                <div class="cp-lvl cp-lvl-tp"><div class="cp-lvl-k">TP3</div><div class="cp-lvl-v">{fmt_mt5_mobile(sig['tp3'], mt5_digits, c_tp, 0.98)}</div><div class="cp-lvl-s">{sig['tp3_pts']}p</div></div>
             </div>
             """,
             unsafe_allow_html=True,
         )
     else:
-        st.caption(f"MT5 BID **{fmt_mt5(bid_price, mt5_digits)}** / ASK **{fmt_mt5(ask_price, mt5_digits)}** · Golden **{fmt_mt5(sig['golden_entry'], mt5_digits)}**")
+        st.caption(f"{fmt_mt5(bid_price, mt5_digits)} / {fmt_mt5(ask_price, mt5_digits)} · ★ {fmt_mt5(sig['golden_entry'], mt5_digits)}")
 
 
 signal_section()
 
-# --- 07: Performance History ---
-hud_label("07", "Performance History", f"{mt5_symbol} · {timeframe.upper()} · {risk_profile.upper()}")
+# --- 07: Performance ---
+hud_label("07", "Performance", f"{mt5_symbol} · {timeframe.upper()}")
 win_cnt = int((orders_df["Status"] == "TP HIT").sum())
 sl_cnt = int((orders_df["Status"] == "SL HIT").sum())
 open_cnt = int(orders_df["Status"].isin(["OPEN", "TP1 HIT"]).sum())
@@ -1087,8 +1084,8 @@ st.markdown(
     unsafe_allow_html=True,
 )
 
-# --- 08: Live TradingView & Market Conditions ---
-hud_label("08", "Live TradingView", f"{asset_cfg['tv_symbol']} · {timeframe.upper()}")
+# --- 08: Chart & Indicators ---
+hud_label("08", "Chart", f"{asset_cfg['tv_symbol']} · {timeframe.upper()}")
 render_tradingview(asset_cfg["tv_symbol"], tv_interval, tv_theme)
 
 rsi_val = float(latest_row["RSI"])
@@ -1096,7 +1093,7 @@ macd_val = float(latest_row["MACD_Hist"])
 bb_pct_val = float(latest_row["BB_PctB"]) * 100.0
 bb_w_val = float(latest_row["BB_Width"])
 bb_med_val = float(df["BB_Width"].tail(40).median())
-squeeze_txt = "SQUEEZE" if bb_w_val < bb_med_val * 0.78 else "EXPANDED"
+squeeze_txt = "SQUEEZE" if bb_w_val < bb_med_val * 0.78 else "OPEN"
 adx_val = float(latest_row["ADX"])
 stoch_val = float(latest_row["Stoch_K"])
 
@@ -1106,23 +1103,23 @@ st.markdown(
         <b style="color:{trend_color};">{trend_label}</b> · {trend_note}
     </div>
     <div class="cp-conds">
-        <div class="cp-cond"><div class="cp-cond-k">RSI (14)</div><div class="cp-cond-v">{rsi_val:.1f}</div><div class="cp-cond-s">{"Overbought" if rsi_val >= 70 else ("Oversold" if rsi_val <= 30 else "Neutral")}</div></div>
-        <div class="cp-cond"><div class="cp-cond-k">MACD HIST</div><div class="cp-cond-v" style="color:{'var(--cp-tp)' if macd_val >= 0 else 'var(--cp-sl)'};">{macd_val:+.2f}</div><div class="cp-cond-s">{"Bullish" if macd_val >= 0 else "Bearish"}</div></div>
-        <div class="cp-cond"><div class="cp-cond-k">ADX</div><div class="cp-cond-v">{adx_val:.1f}</div><div class="cp-cond-s">{"Trending" if adx_val >= 25 else "Range"}</div></div>
+        <div class="cp-cond"><div class="cp-cond-k">RSI</div><div class="cp-cond-v">{rsi_val:.1f}</div><div class="cp-cond-s">{"OB" if rsi_val >= 70 else ("OS" if rsi_val <= 30 else "MID")}</div></div>
+        <div class="cp-cond"><div class="cp-cond-k">MACD</div><div class="cp-cond-v" style="color:{'var(--cp-tp)' if macd_val >= 0 else 'var(--cp-sl)'};">{macd_val:+.2f}</div><div class="cp-cond-s">{"UP" if macd_val >= 0 else "DN"}</div></div>
+        <div class="cp-cond"><div class="cp-cond-k">ADX</div><div class="cp-cond-v">{adx_val:.1f}</div><div class="cp-cond-s">{"TREND" if adx_val >= 25 else "RANGE"}</div></div>
         <div class="cp-cond"><div class="cp-cond-k">BB %B</div><div class="cp-cond-v">{bb_pct_val:.0f}%</div><div class="cp-cond-s">{squeeze_txt}</div></div>
-        <div class="cp-cond"><div class="cp-cond-k">STOCH %K</div><div class="cp-cond-v">{stoch_val:.0f}</div><div class="cp-cond-s">ATR {fmt_mt5(cur_atr, mt5_digits)}</div></div>
-        <div class="cp-cond"><div class="cp-cond-k">HIT EDGE</div><div class="cp-cond-v" style="color:var(--cp-yellow);">{best_hit_rate:.1f}%</div><div class="cp-cond-s">{strategy_name}</div></div>
+        <div class="cp-cond"><div class="cp-cond-k">STOCH</div><div class="cp-cond-v">{stoch_val:.0f}</div><div class="cp-cond-s">ATR {fmt_mt5(cur_atr, mt5_digits)}</div></div>
+        <div class="cp-cond"><div class="cp-cond-k">HIT</div><div class="cp-cond-v" style="color:var(--cp-yellow);">{best_hit_rate:.1f}%</div><div class="cp-cond-s">{strategy_name}</div></div>
     </div>
     """,
     unsafe_allow_html=True,
 )
 
-# --- 09: Order History ---
-hud_label("09", "Order History", "TP HIT / SL HIT")
+# --- 09: Orders ---
+hud_label("09", "Orders", "TP / SL")
 closed_orders_df = orders_df[orders_df["Status"].isin(["TP HIT", "SL HIT"])].copy()
 
 if closed_orders_df.empty:
-    st.caption("No closed TP HIT or SL HIT orders in this lookback window.")
+    st.caption("—")
 else:
     for _, o in closed_orders_df.iterrows():
         is_tp = o["Status"] == "TP HIT"
@@ -1135,7 +1132,7 @@ else:
                     <div style="font-family:'JetBrains Mono',monospace; font-size:0.7rem; font-weight:700;">
                         <span style="color:{side_col};">{o['Side']}</span> // {o['Asset']} · {o['TF']} · {o['Risk']}
                     </div>
-                    <div style="font-family:'JetBrains Mono',monospace; font-size:0.6rem; color:var(--cp-muted);">
+                    <div style="font-family:'JetBrains Mono',monospace; font-size:0.59rem; color:var(--cp-muted);">
                         E {fmt_mt5(o['Entry'], mt5_digits)} · SL {fmt_mt5(o['SL'], mt5_digits)} · TP1 {fmt_mt5(o['TP1'], mt5_digits)} · TP2 {fmt_mt5(o['TP2'], mt5_digits)} · TP3 {fmt_mt5(o['TP3'], mt5_digits)} · {o['Timestamp']}
                     </div>
                 </div>
@@ -1149,7 +1146,7 @@ else:
         )
 
 st.markdown(
-    f'<div class="cp-foot">J.A.T // Multi-Market Signal {APP_VERSION} — EDUCATIONAL ANALYSIS ONLY</div>',
+    f'<div class="cp-foot">J.A.T // Ai Signal [Beta] · {APP_VERSION}</div>',
     unsafe_allow_html=True,
 )
 
