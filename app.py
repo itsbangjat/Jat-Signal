@@ -10,7 +10,7 @@ import requests
 import streamlit as st
 import streamlit.components.v1 as components
 
-APP_VERSION = "v2.38-alpha"
+APP_VERSION = "v2.39-alpha"
 MYT = timezone(timedelta(hours=8))
 FIXED_RELEARN_WINDOW = 160
 SIGNAL_TTL = 600
@@ -201,9 +201,14 @@ def render_top_wx_clock(wx_label: str, wx_cond: str, accent_color: str):
         body {{ margin:0; background:transparent; font-family:'JetBrains Mono',monospace; font-variant-numeric:tabular-nums; }}
         .wx {{
           display:flex; justify-content:space-between; align-items:center; gap:8px;
-          background:rgba(10,13,20,0.94); border-left:4px solid {accent_color};
-          border-top:1px solid rgba(252,238,10,0.28); border-right:1px solid rgba(252,238,10,0.14); border-bottom:1px solid rgba(252,238,10,0.20);
-          clip-path:polygon(0 0, calc(100% - 14px) 0, 100% 14px, 100% 100%, 0 100%);
+          background:
+            radial-gradient(ellipse 90% 60% at 15% 0%, rgba(252,238,10,0.14), transparent 60%),
+            repeating-linear-gradient(0deg, rgba(252,238,10,0.025) 0px, rgba(252,238,10,0.025) 1px, transparent 1px, transparent 4px),
+            linear-gradient(180deg, #090c12 0%, #020305 60%, #000000 100%);
+          border-left:4px solid {accent_color};
+          border-top:1px solid rgba(252,238,10,0.42); border-right:1px solid rgba(252,238,10,0.16); border-bottom:1px solid rgba(252,238,10,0.22);
+          clip-path:polygon(0 0, calc(100% - 14px) 0, 100% 14px, 100% 100%, 10px 100%, 0 calc(100% - 10px));
+          box-shadow:inset 0 1px 0 rgba(252,238,10,0.14);
           padding:7px 12px; color:#e6edf7;
         }}
         .wx-l {{ display:flex; align-items:center; gap:7px; font-size:0.68rem; font-weight:700; white-space:nowrap; }}
@@ -247,7 +252,6 @@ def fetch_seed_bid(key: str, fallback_bid: float) -> tuple[float, str]:
 
 def render_live_bid_feed(seed_bid, accent, mt5_symbol, ws_stream, digits, tf_str, bar_secs):
     seed_str = fmt_mt5(seed_bid, digits)
-    ws_badge = "WS // LIVE" if ws_stream else "REST // SYNC"
     html = f"""
     <!DOCTYPE html><html><head>
       <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@500;700&family=Orbitron:wght@700;900&display=swap" rel="stylesheet">
@@ -277,15 +281,9 @@ def render_live_bid_feed(seed_bid, accent, mt5_symbol, ws_stream, digits, tf_str
           box-shadow:inset 0 1px 0 rgba(255,23,68,0.24);
         }}
         .top-row {{ display:flex; justify-content:space-between; align-items:flex-start; gap:10px; }}
-        .meta-line {{ display:flex; align-items:center; gap:7px; }}
         .sym {{
           font-family:'Orbitron',sans-serif; font-size:0.72rem; font-weight:800;
           letter-spacing:0.12em; color:{CP_YELLOW};
-        }}
-        .src-chip {{
-          font-size:0.52rem; font-weight:700; letter-spacing:0.08em;
-          color:#9fb0c8; border:1px solid rgba(252,238,10,0.26);
-          background:rgba(0,0,0,0.65); padding:1px 6px;
         }}
         .price-line {{ display:flex; align-items:baseline; gap:10px; margin-top:4px; }}
         .bid {{
@@ -334,13 +332,10 @@ def render_live_bid_feed(seed_bid, accent, mt5_symbol, ws_stream, digits, tf_str
       <div id="feed_box" class="cp-feed">
         <div class="top-row">
           <div>
-            <div class="meta-line">
-              <span class="sym">{mt5_symbol}</span>
-              <span class="src-chip">{ws_badge}</span>
-            </div>
+            <div class="sym">{mt5_symbol}</div>
             <div class="price-line">
               <span id="bid_val" class="bid">{seed_str}</span>
-              <span id="bid_delta" class="delta">BID // READY</span>
+              <span id="bid_delta" class="delta">= FLAT</span>
             </div>
           </div>
           <span id="cd_txt" class="cd-pill">00:00</span>
@@ -406,10 +401,15 @@ def render_signal_card_and_timer(symbol, signal, confidence, strategy, issued_ep
         body {{ margin:0; background:transparent; font-family:'JetBrains Mono',monospace; font-variant-numeric:tabular-nums; }}
         .sig {{
           display:flex; justify-content:space-between; align-items:center; gap:10px;
-          background:rgba(10,13,20,0.95); border-left:4px solid {label_color};
+          background:
+            radial-gradient(ellipse 90% 60% at 15% 0%, rgba(252,238,10,0.14), transparent 60%),
+            repeating-linear-gradient(0deg, rgba(252,238,10,0.025) 0px, rgba(252,238,10,0.025) 1px, transparent 1px, transparent 4px),
+            linear-gradient(180deg, #090c12 0%, #020305 60%, #000000 100%);
+          border-left:4px solid {label_color};
           border-top:1px solid {label_color}; border-right:1px solid rgba(252,238,10,0.20); border-bottom:1px solid rgba(252,238,10,0.20);
+          box-shadow:inset 0 1px 0 rgba(252,238,10,0.14);
           padding:8px 12px;
-          clip-path:polygon(0 0, 100% 0, 100% calc(100% - 10px), calc(100% - 10px) 100%, 0 100%);
+          clip-path:polygon(0 0, calc(100% - 14px) 0, 100% 14px, 100% calc(100% - 10px), calc(100% - 10px) 100%, 0 100%);
         }}
         .sym {{ font-size:0.56rem; color:#8b9bb4; }}
         .dir {{ font-family:'Orbitron',sans-serif; font-size:1.28rem; font-weight:900; color:{label_color}; line-height:1.1; }}
@@ -419,8 +419,12 @@ def render_signal_card_and_timer(symbol, signal, confidence, strategy, issued_ep
         .clk {{ font-size:0.54rem; color:#8b9bb4; }}
         .strip {{
           display:flex; justify-content:space-between; align-items:center;
-          background:rgba(10,13,20,0.95); border-left:2px solid {label_color};
+          background:
+            repeating-linear-gradient(0deg, rgba(252,238,10,0.02) 0px, rgba(252,238,10,0.02) 1px, transparent 1px, transparent 4px),
+            linear-gradient(180deg, #090c12 0%, #000000 100%);
+          border-left:2px solid {label_color};
           border-top:1px solid rgba(252,238,10,0.16); border-right:1px solid rgba(252,238,10,0.12); border-bottom:1px solid rgba(252,238,10,0.12);
+          clip-path:polygon(0 0, 100% 0, 100% 100%, 8px 100%, 0 calc(100% - 8px));
           padding:3px 10px; margin-top:2px; margin-bottom:0; font-size:0.58rem; color:#8b9bb4;
         }}
         .val {{ color:{label_color}; font-weight:700; letter-spacing:0.05em; }}
@@ -471,9 +475,13 @@ st.markdown(
         .stApp, [data-testid="stAppViewContainer"] {{
             --cp-bg: radial-gradient(ellipse 95% 32% at 50% 0%, rgba(252, 238, 10, 0.12) 0%, rgba(252, 238, 10, 0.03) 38%, rgba(0, 0, 0, 0) 72%),
                      linear-gradient(180deg, #070600 0%, #020202 28%, #000000 100%);
+            --cp-hud-surface:
+                radial-gradient(ellipse 90% 60% at 15% 0%, rgba(252,238,10,0.14), transparent 60%),
+                repeating-linear-gradient(0deg, rgba(252,238,10,0.025) 0px, rgba(252,238,10,0.025) 1px, transparent 1px, transparent 4px),
+                linear-gradient(180deg, #090c12 0%, #020305 60%, #000000 100%);
             --cp-panel: rgba(10, 13, 20, 0.95);
             --cp-ink: #e6edf7; --cp-muted: #8b9bb4;
-            --cp-line: rgba(252, 238, 10, 0.22);
+            --cp-line: rgba(252, 238, 10, 0.24);
             --cp-yellow: {CP_YELLOW}; --cp-teal: {CP_TEAL}; --cp-tp: {CP_TP}; --cp-sl: {CP_SL};
             background: var(--cp-bg) !important; color: var(--cp-ink);
             font-family: 'Inter', sans-serif; font-variant-numeric: tabular-nums;
@@ -481,8 +489,9 @@ st.markdown(
         .block-container {{ max-width: 700px; padding: 0.55rem 0.65rem 4rem 0.65rem; }}
         .cp-hdr {{
             display:flex; justify-content:space-between; align-items:center;
-            background: linear-gradient(90deg, rgba(252,238,10,0.12) 0%, var(--cp-panel) 40%, var(--cp-panel) 100%);
-            border-left:4px solid var(--cp-yellow); border-top:1px solid rgba(252,238,10,0.35); border-bottom:2px solid var(--cp-yellow);
+            background: var(--cp-hud-surface);
+            border-left:4px solid var(--cp-yellow); border-top:1px solid rgba(252,238,10,0.42); border-bottom:2px solid var(--cp-yellow);
+            box-shadow:inset 0 1px 0 rgba(252,238,10,0.14);
             padding:10px 13px; margin-top:14px;
             clip-path:polygon(0 0, calc(100% - 18px) 0, 100% 18px, 100% 100%, 10px 100%, 0 calc(100% - 10px));
         }}
@@ -490,8 +499,11 @@ st.markdown(
         .cp-brand {{ font-family:'Orbitron',sans-serif; font-size:0.9rem; font-weight:900; letter-spacing:0.06em; }}
         .cp-sess {{
             display:flex; justify-content:space-between; align-items:center;
-            background:var(--cp-panel); border-left:4px solid var(--cp-yellow);
+            background: var(--cp-hud-surface);
+            border-left:4px solid var(--cp-yellow);
             border-top:1px solid var(--cp-line); border-right:1px solid var(--cp-line); border-bottom:1px solid var(--cp-line);
+            box-shadow:inset 0 1px 0 rgba(252,238,10,0.14);
+            clip-path:polygon(0 0, calc(100% - 14px) 0, 100% 14px, 100% 100%, 10px 100%, 0 calc(100% - 10px));
             padding:9px 13px; margin:6px 0 6px 0;
             font-family:'Orbitron',sans-serif; font-size:0.82rem; font-weight:800;
         }}
@@ -507,33 +519,50 @@ st.markdown(
         .cp-meta {{ margin-left:auto; font-family:'JetBrains Mono',monospace; font-size:0.56rem; color:var(--cp-muted); white-space:nowrap; }}
         .cp-levels {{ display:grid; grid-template-columns:repeat(6,1fr); gap:3px; margin:-12px 0 4px 0; position:relative; z-index:2; }}
         @media (max-width:640px) {{ .cp-levels {{ grid-template-columns:repeat(3,1fr); }} }}
-        .cp-lvl {{ background:var(--cp-panel); border:1px solid var(--cp-line); padding:6px 3px; text-align:center; }}
+        .cp-lvl {{
+            background: var(--cp-hud-surface); border:1px solid var(--cp-line);
+            box-shadow:inset 0 1px 0 rgba(252,238,10,0.12);
+            clip-path:polygon(0 0, calc(100% - 8px) 0, 100% 8px, 100% 100%, 0 100%);
+            padding:6px 3px; text-align:center;
+        }}
         .cp-lvl-exec {{ border-color:var(--cp-yellow); }}
-        .cp-lvl-entry {{ border-color:var(--cp-teal); background:rgba(45,212,191,0.09); }}
-        .cp-lvl-tp {{ border-color:{CP_TP}; background:rgba(0,168,255,0.14); }}
-        .cp-lvl-sl {{ border-color:{CP_SL}; background:rgba(255,23,68,0.16); }}
+        .cp-lvl-entry {{ border-color:var(--cp-teal); box-shadow:inset 0 1px 0 rgba(45,212,191,0.18); }}
+        .cp-lvl-tp {{ border-color:{CP_TP}; box-shadow:inset 0 1px 0 rgba(0,168,255,0.20); }}
+        .cp-lvl-sl {{ border-color:{CP_SL}; box-shadow:inset 0 1px 0 rgba(255,23,68,0.22); }}
         .cp-lvl-k {{ font-family:'JetBrains Mono',monospace; font-size:0.5rem; color:var(--cp-muted); letter-spacing:0.05em; }}
         .cp-lvl-v {{ font-family:'JetBrains Mono',monospace; font-size:0.8rem; font-weight:700; margin-top:1px; }}
         .cp-wk-grid {{ display:grid; grid-template-columns:repeat(7,1fr); gap:4px; margin:6px 0 8px 0; }}
         @media (max-width:600px) {{ .cp-wk-grid {{ grid-template-columns:repeat(4,1fr); }} }}
-        .cp-wk-box {{ background:var(--cp-panel); border:1px solid var(--cp-line); padding:6px 3px; text-align:center; font-family:'JetBrains Mono',monospace; }}
-        .cp-wk-today {{ border-color:var(--cp-yellow); background:rgba(252,238,10,0.08); }}
+        .cp-wk-box {{
+            background: var(--cp-hud-surface); border:1px solid var(--cp-line);
+            box-shadow:inset 0 1px 0 rgba(252,238,10,0.12);
+            clip-path:polygon(0 0, calc(100% - 8px) 0, 100% 8px, 100% 100%, 0 100%);
+            padding:6px 3px; text-align:center; font-family:'JetBrains Mono',monospace;
+        }}
+        .cp-wk-today {{ border-color:var(--cp-yellow); }}
         .cp-wk-d {{ font-size:0.52rem; color:var(--cp-muted); }}
         .cp-wk-v {{ font-size:0.74rem; font-weight:700; margin-top:1px; }}
         .cp-wk-sub {{ font-size:0.49rem; color:var(--cp-muted); }}
         .cp-today-grid {{ display:grid; grid-template-columns:repeat(4,1fr); gap:4px; margin:6px 0 8px 0; }}
-        .cp-today-box {{ background:var(--cp-panel); border:1px solid var(--cp-line); padding:7px 6px; text-align:center; font-family:'JetBrains Mono',monospace; }}
+        .cp-today-box {{
+            background: var(--cp-hud-surface); border:1px solid var(--cp-line);
+            box-shadow:inset 0 1px 0 rgba(252,238,10,0.12);
+            clip-path:polygon(0 0, calc(100% - 8px) 0, 100% 8px, 100% 100%, 0 100%);
+            padding:7px 6px; text-align:center; font-family:'JetBrains Mono',monospace;
+        }}
         .cp-today-k {{ font-size:0.52rem; color:var(--cp-muted); }}
         .cp-today-v {{ font-size:0.88rem; font-weight:700; margin-top:1px; }}
         .cp-summary {{
-            background:var(--cp-panel); border-left:3px solid var(--cp-yellow);
-            border-top:1px solid var(--cp-line); border-right:1px solid var(--cp-line); border-bottom:1px solid var(--cp-line);
+            background: var(--cp-hud-surface); border-left:4px solid var(--cp-yellow);
+            border-top:1px solid rgba(252,238,10,0.42); border-right:1px solid var(--cp-line); border-bottom:1px solid var(--cp-line);
+            box-shadow:inset 0 1px 0 rgba(252,238,10,0.14);
+            clip-path:polygon(0 0, calc(100% - 16px) 0, 100% 16px, 100% 100%, 14px 100%, 0 calc(100% - 14px));
             padding:10px 12px; margin:4px 0 8px 0; font-family:'Inter',sans-serif; font-size:0.71rem; line-height:1.45;
         }}
         .cp-summary-meta {{ font-family:'JetBrains Mono',monospace; font-size:0.58rem; font-weight:700; color:var(--cp-yellow); margin-bottom:5px; }}
         .cp-summary-grid {{ display:grid; grid-template-columns:repeat(3,1fr); gap:4px; margin:7px 0; font-family:'JetBrains Mono',monospace; font-size:0.56rem; }}
         @media (max-width:560px) {{ .cp-summary-grid {{ grid-template-columns:repeat(2,1fr); }} }}
-        .cp-sum-cell {{ background:rgba(255,255,255,0.03); border:1px solid var(--cp-line); padding:4px 6px; }}
+        .cp-sum-cell {{ background:rgba(0,0,0,0.55); border:1px solid var(--cp-line); padding:4px 6px; }}
         .cp-sum-k {{ color:var(--cp-muted); font-size:0.49rem; }}
         .cp-sum-v {{ font-weight:700; color:var(--cp-ink); }}
         .cp-summary-quote {{
@@ -547,13 +576,21 @@ st.markdown(
         .cp-summary-rec {{ margin-top:6px; padding-top:6px; border-top:1px solid var(--cp-line); font-family:'JetBrains Mono',monospace; font-size:0.6rem; }}
         .cp-train-c {{ display:grid; grid-template-columns:repeat(2,1fr); gap:5px; margin:4px 0 8px 0; font-family:'JetBrains Mono',monospace; }}
         @media (max-width:560px) {{ .cp-train-c {{ grid-template-columns:1fr; }} }}
-        .cp-train-box {{ background:var(--cp-panel); border:1px solid var(--cp-line); padding:8px 10px; }}
+        .cp-train-box {{
+            background: var(--cp-hud-surface); border:1px solid var(--cp-line);
+            box-shadow:inset 0 1px 0 rgba(252,238,10,0.12);
+            clip-path:polygon(0 0, calc(100% - 10px) 0, 100% 10px, 100% 100%, 0 100%);
+            padding:8px 10px;
+        }}
         .cp-train-k {{ font-size:0.52rem; color:var(--cp-muted); text-transform:uppercase; }}
         .cp-train-v {{ font-size:0.72rem; font-weight:700; color:var(--cp-ink); margin-top:2px; }}
         div[data-testid="stSegmentedControl"] {{ margin-bottom: 2px; }}
         div[data-testid="stSegmentedControl"] button {{
             border-radius:0 !important; font-family:'JetBrains Mono',monospace !important;
-            font-size:0.64rem !important; border-color:var(--cp-line) !important; padding:0.25rem 0.42rem !important;
+            font-size:0.64rem !important;
+            background: var(--cp-hud-surface) !important;
+            border-color:var(--cp-line) !important; padding:0.25rem 0.42rem !important;
+            clip-path:polygon(0 0, calc(100% - 6px) 0, 100% 6px, 100% 100%, 0 100%) !important;
             transition: background-color 0.15s ease, color 0.15s ease;
         }}
         div[data-testid="stSegmentedControl"] button:hover {{
@@ -957,12 +994,25 @@ def render_slim_chart(df: pd.DataFrame, digits: int, tf_sec: int):
     html = f"""
     <!DOCTYPE html><html><head>
       <script src="https://unpkg.com/lightweight-charts@4.1.1/dist/lightweight-charts.standalone.production.js"></script>
-      <style>body{{margin:0;background:transparent;}}#lw_wrap{{height:212px;width:100%;border:1px solid rgba(252,238,10,0.22);background:#090d16;}}</style>
+      <style>
+        body{{margin:0;background:transparent;}}
+        .lw-hud{{
+          height:212px;width:100%;
+          border-left:4px solid {CP_YELLOW};
+          border-top:1px solid rgba(252,238,10,0.42);
+          border-right:1px solid rgba(252,238,10,0.18);
+          border-bottom:1px solid rgba(252,238,10,0.22);
+          box-shadow:inset 0 1px 0 rgba(252,238,10,0.14);
+          clip-path:polygon(0 0, calc(100% - 16px) 0, 100% 16px, 100% 100%, 14px 100%, 0 calc(100% - 14px));
+          background:#04060a;overflow:hidden;
+        }}
+        #lw_wrap{{height:100%;width:100%;}}
+      </style>
     </head><body>
-      <div id="lw_wrap"></div>
+      <div class="lw-hud"><div id="lw_wrap"></div></div>
       <script>
         const el=document.getElementById('lw_wrap');
-        const chart=LightweightCharts.createChart(el,{{width:el.clientWidth,height:212,layout:{{background:{{type:'solid',color:'#090d16'}},textColor:'#8b9bb4',fontSize:10}},grid:{{vertLines:{{color:'rgba(252,238,10,0.07)'}},horzLines:{{color:'rgba(252,238,10,0.07)'}}}},rightPriceScale:{{borderVisible:false}},timeScale:{{borderVisible:false,timeVisible:true,secondsVisible:false}},crosshair:{{mode:0}}}});
+        const chart=LightweightCharts.createChart(el,{{width:el.clientWidth,height:212,layout:{{background:{{type:'solid',color:'#04060a'}},textColor:'#8b9bb4',fontSize:10}},grid:{{vertLines:{{color:'rgba(252,238,10,0.07)'}},horzLines:{{color:'rgba(252,238,10,0.07)'}}}},rightPriceScale:{{borderVisible:false}},timeScale:{{borderVisible:false,timeVisible:true,secondsVisible:false}},crosshair:{{mode:0}}}});
         const cs=chart.addCandlestickSeries({{upColor:'{CP_TEAL}',downColor:'{CP_SL}',borderUpColor:'{CP_TEAL}',borderDownColor:'{CP_SL}',wickUpColor:'{CP_TEAL}',wickDownColor:'{CP_SL}'}});
         cs.setData({json.dumps(candles)});
         chart.addLineSeries({{color:'{CP_YELLOW}',lineWidth:1.5,priceLineVisible:false}}).setData({json.dumps(ema9)});
