@@ -10,7 +10,7 @@ import requests
 import streamlit as st
 import streamlit.components.v1 as components
 
-APP_VERSION = "v2.30-alpha"
+APP_VERSION = "v2.31-alpha"
 MYT = timezone(timedelta(hours=8))
 FIXED_RELEARN_WINDOW = 160
 SIGNAL_TTL = 600
@@ -23,8 +23,8 @@ MUAR_LON = 102.5689
 
 CP_YELLOW = "#fcee0a"
 CP_TEAL = "#2dd4bf"
-CP_TP = "#00e5a0"
-CP_SL = "#ff2a6d"
+CP_TP = "#00a8ff"   # Bright blue for TP boxes
+CP_SL = "#ff1744"   # Bright red for SL box
 
 st.set_page_config(
     page_title=f"J.A.T // Ai Signal · {APP_VERSION}",
@@ -40,6 +40,10 @@ ASSETS = {
         "mt5_digits": 2, "mt5_point": 0.01, "mt5_spread_pts": 33,
         "accent": CP_YELLOW, "icon": "🥇", "session_mode": "futures_cme",
         "base": 3658.03, "crypto": False,
+        "macro_bias": "Rate-Pressure Pullback / Thin Holiday Liquidity",
+        "key_levels": "Sup 3590–3610 · Res 3870–3912",
+        "quote_text": "XAU/USD approaches pivotal support as U.S. inflation data loom, with buyers under pressure to prevent another test of the yearly lows.",
+        "quote_src": "FOREX.com · Dec 19, 2026",
     },
     "BITCOIN": {
         "label": "Bitcoin", "ticker": "BTC-USD", "mt5_symbol": "BTCUSD",
@@ -47,6 +51,10 @@ ASSETS = {
         "mt5_digits": 2, "mt5_point": 0.01, "mt5_spread_pts": 2976,
         "accent": CP_YELLOW, "icon": "₿", "session_mode": "crypto_24_7",
         "base": 46425.72, "crypto": True,
+        "macro_bias": "Bearish Weekly Trend / ETF Outflow Headwinds",
+        "key_levels": "Sup 40,800 / 37,500 · Res 50,000",
+        "quote_text": "Bitcoin could remain between $40,000 and $50,000 through the end of the year amid weak institutional demand and limited market liquidity.",
+        "quote_src": "Jeff Ko (ViaBTC) via Economic Times · Dec 2026",
     },
     "OIL": {
         "label": "Oil", "ticker": "CL=F", "mt5_symbol": "USOIL",
@@ -54,6 +62,10 @@ ASSETS = {
         "mt5_digits": 2, "mt5_point": 0.01, "mt5_spread_pts": 5,
         "accent": CP_YELLOW, "icon": "🛢️", "session_mode": "futures_cme",
         "base": 71.40, "crypto": False,
+        "macro_bias": "Counter-Trend Rebound vs. Surplus Risk",
+        "key_levels": "Sup 75.00–76.00 · Res 82.00+",
+        "quote_text": "The 9% rebound across WTI and Brent last week has not yet changed the broader bearish bias; both remain more than 20% below October highs.",
+        "quote_src": "FOREX.com · Dec 20, 2026",
     },
 }
 
@@ -414,8 +426,8 @@ st.markdown(
         .cp-lvl {{ background:var(--cp-panel); border:1px solid var(--cp-line); padding:5px 2px; text-align:center; }}
         .cp-lvl-exec {{ border-color:var(--cp-yellow); }}
         .cp-lvl-entry {{ border-color:var(--cp-teal); background:rgba(45,212,191,0.08); }}
-        .cp-lvl-tp {{ border-color:rgba(0,229,160,0.35); }}
-        .cp-lvl-sl {{ border-color:rgba(255,42,109,0.35); }}
+        .cp-lvl-tp {{ border-color:{CP_TP}; background:rgba(0,168,255,0.12); }}
+        .cp-lvl-sl {{ border-color:{CP_SL}; background:rgba(255,23,68,0.14); }}
         .cp-lvl-k {{ font-family:'JetBrains Mono',monospace; font-size:0.5rem; color:var(--cp-muted); }}
         .cp-lvl-v {{ font-family:'JetBrains Mono',monospace; font-size:0.8rem; font-weight:700; margin-top:1px; }}
         .cp-wk-grid {{ display:grid; grid-template-columns:repeat(7,1fr); gap:4px; margin:6px 0 8px 0; }}
@@ -440,6 +452,14 @@ st.markdown(
         .cp-sum-cell {{ background:rgba(255,255,255,0.03); border:1px solid var(--cp-line); padding:4px 6px; }}
         .cp-sum-k {{ color:var(--cp-muted); font-size:0.49rem; }}
         .cp-sum-v {{ font-weight:700; color:var(--cp-ink); }}
+        .cp-summary-quote {{
+            margin-top:7px; padding:7px 9px;
+            background:rgba(252,238,10,0.05); border-left:2px solid var(--cp-yellow);
+            font-family:'Inter',sans-serif; font-size:0.65rem; color:var(--cp-ink);
+        }}
+        .cp-summary-quote-src {{
+            margin-top:3px; font-family:'JetBrains Mono',monospace; font-size:0.52rem; color:var(--cp-yellow);
+        }}
         .cp-summary-rec {{ margin-top:6px; padding-top:6px; border-top:1px solid var(--cp-line); font-family:'JetBrains Mono',monospace; font-size:0.6rem; }}
         .cp-train-c {{ display:grid; grid-template-columns:repeat(2,1fr); gap:5px; margin:4px 0 8px 0; font-family:'JetBrains Mono',monospace; }}
         @media (max-width:560px) {{ .cp-train-c {{ grid-template-columns:1fr; }} }}
@@ -447,10 +467,19 @@ st.markdown(
         .cp-train-k {{ font-size:0.52rem; color:var(--cp-muted); text-transform:uppercase; }}
         .cp-train-v {{ font-size:0.72rem; font-weight:700; color:var(--cp-ink); margin-top:2px; }}
         div[data-testid="stSegmentedControl"] {{ margin-bottom: 2px; }}
-        div[data-testid="stSegmentedControl"] button {{ border-radius:0 !important; font-family:'JetBrains Mono',monospace !important; font-size:0.64rem !important; border-color:var(--cp-line) !important; padding:0.25rem 0.42rem !important; }}
+        div[data-testid="stSegmentedControl"] button {{
+            border-radius:0 !important; font-family:'JetBrains Mono',monospace !important;
+            font-size:0.64rem !important; border-color:var(--cp-line) !important; padding:0.25rem 0.42rem !important;
+        }}
         div[data-testid="stSegmentedControl"] button[aria-checked="true"],
-        div[data-testid="stSegmentedControl"] button[aria-pressed="true"] {{
+        div[data-testid="stSegmentedControl"] button[aria-pressed="true"],
+        div[data-testid="stSegmentedControl"] button[data-selected="true"] {{
             background:{CP_YELLOW} !important; border:1px solid {CP_YELLOW} !important; color:#070a12 !important; font-weight:800 !important;
+        }}
+        div[data-testid="stSegmentedControl"] button[aria-checked="true"] *,
+        div[data-testid="stSegmentedControl"] button[aria-pressed="true"] *,
+        div[data-testid="stSegmentedControl"] button[data-selected="true"] * {{
+            color:#070a12 !important;
         }}
         .st-key-floating_refresh_btn {{ position:fixed; bottom:16px; left:16px; z-index:9999; width:auto !important; }}
         .st-key-floating_refresh_btn button {{
@@ -786,7 +815,8 @@ def evaluate_10m_signal_pack(
 
 @st.cache_data(ttl=SUMMARY_TTL, show_spinner=False)
 def build_ai_market_summary(asset_key: str, tf: str, strategy_name: str, news_bias_val: float, ml_up: float, mtf_align: float, epoch_5m: int) -> dict:
-    digits = ASSETS[asset_key]["mt5_digits"]
+    cfg = ASSETS[asset_key]
+    digits = cfg["mt5_digits"]
     c_now, _ = fetch_candles(asset_key, tf)
     d = compute_indicators(c_now)
     last = d.iloc[-1]
@@ -815,6 +845,10 @@ def build_ai_market_summary(asset_key: str, tf: str, strategy_name: str, news_bi
 
     return {
         "trend_24_48": trend_24_48, "thought": thought, "rec": rec,
+        "macro_bias": cfg["macro_bias"],
+        "key_levels": cfg["key_levels"],
+        "quote_text": cfg["quote_text"],
+        "quote_src": cfg["quote_src"],
         "rsi": f"{rsi_v:.1f}", "adx": f"{adx_v:.1f}", "macd": f"{macd_v:+.3f}",
         "bb": f"{bb_v*100:.0f}%", "stoch": f"{sk_v:.0f}",
         "vol": f"{rng_pct:.2f}% ATR",
@@ -1011,12 +1045,15 @@ st.markdown(
     f"<div class='cp-summary-meta'>{summary_data['trend_24_48']} · {strategy_name.upper()}</div>"
     f"<div>{summary_data['thought']}</div>"
     f"<div class='cp-summary-grid'>"
+    f"<div class='cp-sum-cell'><div class='cp-sum-k'>MACRO TREND</div><div class='cp-sum-v'>{summary_data['macro_bias']}</div></div>"
+    f"<div class='cp-sum-cell'><div class='cp-sum-k'>KEY LEVELS</div><div class='cp-sum-v'>{summary_data['key_levels']}</div></div>"
+    f"<div class='cp-sum-cell'><div class='cp-sum-k'>MTF ALIGN</div><div class='cp-sum-v'>{mtf_align:+.2f}</div></div>"
     f"<div class='cp-sum-cell'><div class='cp-sum-k'>RSI / STOCH</div><div class='cp-sum-v'>{summary_data['rsi']} / {summary_data['stoch']}</div></div>"
     f"<div class='cp-sum-cell'><div class='cp-sum-k'>ADX / BB%</div><div class='cp-sum-v'>{summary_data['adx']} / {summary_data['bb']}</div></div>"
-    f"<div class='cp-sum-cell'><div class='cp-sum-k'>MACD HIST</div><div class='cp-sum-v'>{summary_data['macd']}</div></div>"
-    f"<div class='cp-sum-cell'><div class='cp-sum-k'>VOLATILITY</div><div class='cp-sum-v'>{summary_data['vol']}</div></div>"
-    f"<div class='cp-sum-cell' style='grid-column:span 2;'><div class='cp-sum-k'>KEY SUPPORT / RESISTANCE</div><div class='cp-sum-v'>{summary_data['sr']}</div></div>"
+    f"<div class='cp-sum-cell'><div class='cp-sum-k'>MACD / VOL</div><div class='cp-sum-v'>{summary_data['macd']} · {summary_data['vol']}</div></div>"
+    f"<div class='cp-sum-cell' style='grid-column:1 / -1;'><div class='cp-sum-k'>DONCHIAN SUPPORT / RESISTANCE</div><div class='cp-sum-v'>{summary_data['sr']}</div></div>"
     f"</div>"
+    f"<div class='cp-summary-quote'>“{summary_data['quote_text']}”<div class='cp-summary-quote-src'>— {summary_data['quote_src']}</div></div>"
     f"<div class='cp-summary-rec'>REC · {summary_data['rec']}</div>"
     f"</div>",
     unsafe_allow_html=True,
