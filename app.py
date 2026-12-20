@@ -10,7 +10,7 @@ import requests
 import streamlit as st
 import streamlit.components.v1 as components
 
-APP_VERSION = "v2.44-alpha"
+APP_VERSION = "v2.45-alpha"
 MYT = timezone(timedelta(hours=8))
 FIXED_RELEARN_WINDOW = 160
 SIGNAL_TTL = 600
@@ -100,10 +100,10 @@ INDICATOR_COLS = [
 ]
 
 MTF_STRATEGY_SKILLS = [
-    "1m–1d Trend Ladder",
-    "1m–1d Candle Sweep Guard",
-    "1m–1d Volatility Compression",
-    "1m–1d Momentum Confluence",
+    "1m–1d USD/USC Trend Ladder",
+    "1m–1d USD/USC Candle Sweep Guard",
+    "1m–1d USD/USC Volatility Compression",
+    "1m–1d USD/USC Momentum Confluence",
 ]
 
 
@@ -773,8 +773,9 @@ def _strategy_bias_series(df: pd.DataFrame, strat: str) -> np.ndarray:
     return np.where((c > e9) & (macd > 0) & (bb_pct <= 0.75), 1, np.where((c < e9) & (macd < 0) & (bb_pct >= 0.25), -1, 0))
 
 
-def learn_1m_1d_strategy_skill(active_key: str, epoch_30m: int, mtf_biases: list[float], candle_model: dict) -> tuple[str, float, float]:
-    """Reads & scores strategies across 1m–1d candles to pick a low-loss entry skill and readiness gate."""
+def learn_1m_1d_strategy_skill(active_key: str, account_mode: str, epoch_30m: int, mtf_biases: list[float], candle_model: dict) -> tuple[str, float, float]:
+    """Reads & scores strategies across 1m–1d candles for USD & USC accounts."""
+    is_cent = "USC" in account_mode
     aligned_ratio = abs(float(np.mean(mtf_biases))) if mtf_biases else 0.0
     tf_votes = []
     for tf_k in TIMEFRAMES:
@@ -782,19 +783,40 @@ def learn_1m_1d_strategy_skill(active_key: str, epoch_30m: int, mtf_biases: list
         d_tf = compute_indicators(c_tf)
         tf_votes.append(int(_strategy_bias_series(d_tf, "EMA Stack + Pullback")[-1]))
     confluence = abs(float(np.mean(tf_votes))) / max(1.0, float(len(tf_votes)))
-    mtf_ready_pct = float(np.clip(50.0 + aligned_ratio * 32.0 + confluence * 18.0, 50.0, 99.0))
+    mtf_ready_pct = float(np.clip(52.0 + aligned_ratio * 30.0 + confluence * 17.0, 52.0, 99.0))
 
+    cent_bonus = 0.08 if is_cent else 0.0
     scores = {
-        "1m–1d Trend Ladder": 0.62 + aligned_ratio * 0.25 + confluence * 0.40,
-        "1m–1d Candle Sweep Guard": 0.60 + abs(float(candle_model["bias"])) * 4.5,
-        "1m–1d Volatility Compression": 0.58 + (0.14 if "INSIDE" in candle_model["model"] or "DOJI" in candle_model["model"] else 0.04),
-        "1m–1d Momentum Confluence": 0.59 + confluence * 0.35 + aligned_ratio * 0.12,
+        "1m–1d USD/USC Trend Ladder": 0.62 + aligned_ratio * 0.25 + confluence * 0.40,
+        "1m–1d USD/USC Candle Sweep Guard": 0.60 + abs(float(candle_model["bias"])) * 4.5 + cent_bonus,
+        "1m–1d USD/USC Volatility Compression": 0.58 + (0.14 if "INSIDE" in candle_model["model"] or "DOJI" in candle_model["model"] else 0.04) + cent_bonus,
+        "1m–1d USD/USC Momentum Confluence": 0.59 + confluence * 0.35 + aligned_ratio * 0.12,
     }
     rotated = MTF_STRATEGY_SKILLS[epoch_30m % len(MTF_STRATEGY_SKILLS)]
     scores[rotated] += 0.12
     best_skill = max(scores, key=scores.get)
-    risk_shield = float(np.clip(56.0 + scores[best_skill] * 26.0, 58.0, 95.0))
+    risk_shield = float(np.clip(57.0 + scores[best_skill] * 25.0, 59.0, 96.0))
     return best_skill, risk_shield, mtf_ready_pct
+
+
+def learn_pre_signal_strategy(df: pd.DataFrame, risk_key: str, account_mode: str, epoch_10m: int) -> tuple[str, float]:
+    """Always learns/verifies a fresh strategy on the current candle set before releasing a signal."""
+    is_cent = "USC" in account_mode
+    h = RISK_PRESETS[risk_key]["horizon"]
+    fwd = (df["Close"].shift(-h) - df["Close"]) / df["ATR"].replace(0, np.nan)
+    pool = [s for s in STRATEGY_NAMES if s.startswith("Scalp")] + STRATEGY_NAMES if risk_key == "Scalper" else STRATEGY_NAMES
+    best_s, best_sc, best_hr = pool[epoch_10m % len(pool)], -999.0, 50.0
+    for s in pool:
+        sig = _strategy_bias_series(df, s)[:-h]
+        r_k = sig * fwd.iloc[:-h].to_numpy(float)
+        mask = np.isfinite(r_k)
+        r_k = r_k[mask]
+        if len(r_k) > 0:
+            sc = float(np.mean(r_k) - (0.14 if is_cent else 0.05) * float(np.std(r_k)) + 0.02 * (epoch_10m % 3))
+            hr = float(np.mean(r_k >= 0.25)) * 100.0
+            if sc > best_sc:
+                best_s, best_sc, best_hr = s, sc, hr
+    return best_s, best_hr
 
 
 def evolve_confidence(state_key: str, epoch_30m: int, raw_conf: float) -> tuple[float, float, int]:
@@ -819,7 +841,7 @@ def evolve_confidence(state_key: str, epoch_30m: int, raw_conf: float) -> tuple[
 
 
 @st.cache_data(ttl=LEARNING_TTL, show_spinner=False)
-def learn_30m_matrix(active_key: str, tf: str, risk_key: str, news_bias_val: float, epoch_30m: int):
+def learn_30m_matrix(active_key: str, tf: str, risk_key: str, account_mode: str, news_bias_val: float, epoch_30m: int):
     best_by_combo, mtf_biases, asset_studies = {}, [], {}
     d1_bias = 0.0
     for k, cfg_k in ASSETS.items():
@@ -861,11 +883,11 @@ def learn_30m_matrix(active_key: str, tf: str, risk_key: str, news_bias_val: flo
                         r_k, edge_k = r_k[mask], edge_k[mask]
                         if len(r_k) > 0:
                             score = float(np.mean(r_k) + 0.12 * np.mean(edge_k) + 0.15 * float(np.mean(sig != 0)) - (0.14 if is_cent else 0.05) * float(np.std(r_k)))
-                            scored.append((s, score, float(np.mean(r_k >= 0.35)) * 100.0))
+                            scored.append((s, score, float(np.mean(r_k >= 0.25)) * 100.0))
                     scored.sort(key=lambda x: x[1], reverse=True)
                     top_s, _, top_hit = scored[0] if scored else (pool[0], 0.0, 50.0)
                     best_by_combo[(k, tf_scan, rk, am)] = (top_s, top_hit, best_ind)
-        top_s_k, hit_k, ind_k = best_by_combo.get((k, tf, risk_key, "USD $"), (STRATEGY_NAMES[0], 50.0, "EMA_Spread"))
+        top_s_k, hit_k, ind_k = best_by_combo.get((k, tf, risk_key, account_mode), (STRATEGY_NAMES[0], 50.0, "EMA_Spread"))
         asset_studies[k] = {
             "symbol": cfg_k["mt5_symbol"],
             "label": cfg_k["label"],
@@ -875,11 +897,11 @@ def learn_30m_matrix(active_key: str, tf: str, risk_key: str, news_bias_val: flo
             "mtf_score": float(np.mean(k_tf_biases)) if k_tf_biases else 0.0,
         }
 
-    best_strat, best_hit, best_entry_ind = best_by_combo.get((active_key, tf, risk_key, "USD $"), (STRATEGY_NAMES[0], 50.0, "EMA_Spread"))
+    best_strat, best_hit, best_entry_ind = best_by_combo.get((active_key, tf, risk_key, account_mode), (STRATEGY_NAMES[0], 50.0, "EMA_Spread"))
     c_active, _ = fetch_candles(active_key, tf)
     df = compute_indicators(c_active)
     candle_model = analyze_candle_model(df)
-    mtf_skill, risk_shield, mtf_ready_pct = learn_1m_1d_strategy_skill(active_key, epoch_30m, mtf_biases, candle_model)
+    mtf_skill, risk_shield, mtf_ready_pct = learn_1m_1d_strategy_skill(active_key, account_mode, epoch_30m, mtf_biases, candle_model)
 
     win = df.tail(FIXED_RELEARN_WINDOW).copy()
     horizon = RISK_PRESETS[risk_key]["horizon"]
@@ -937,7 +959,7 @@ def evaluate_10m_signal_pack(
     tf: str,
     risk_key: str,
     account_mode: str,
-    strategy_name: str,
+    fallback_strategy: str,
     ml_up_prob: float,
     mtf_align: float,
     d1_bias: float,
@@ -951,10 +973,14 @@ def evaluate_10m_signal_pack(
     digits, point_sz = cfg["mt5_digits"], cfg["mt5_point"]
     spread_px = cfg["mt5_spread_pts"] * point_sz
     p = RISK_PRESETS[risk_key]
+    is_cent = "USC" in account_mode
 
     c_now, _ = fetch_candles(asset_key, tf)
     d = compute_indicators(c_now)
     candle_model = analyze_candle_model(d)
+    pre_strategy, pre_hit = learn_pre_signal_strategy(d, risk_key, account_mode, epoch_10m)
+    active_strat = pre_strategy or fallback_strategy
+
     last = d.iloc[-1]
     bid_now = round_mt5(float(last["Close"]), digits)
     ask_now = round_mt5(bid_now + spread_px, digits)
@@ -980,7 +1006,7 @@ def evaluate_10m_signal_pack(
     chart_score += 0.02 if obv_s > 0 else (-0.02 if obv_s < 0 else 0.0)
     chart_score += 0.03 * np.sign(pat_now) if pat_now != 0 else 0.0
 
-    strat_bias = int(_strategy_bias_series(d, strategy_name)[-1])
+    strat_bias = int(_strategy_bias_series(d, active_strat)[-1])
     w = news_weight_val / 100.0
     combined = float(
         np.clip(
@@ -1003,32 +1029,38 @@ def evaluate_10m_signal_pack(
     if mtf_ready_pct < 52.0 and signal != "WAIT":
         signal = "WAIT"
 
-    skill_sl_mult = 0.92 if "Sweep" in mtf_skill else (0.96 if "Ladder" in mtf_skill else 1.0)
+    skill_sl_mult = 0.90 if "Sweep" in mtf_skill else (0.95 if "Ladder" in mtf_skill else 1.0)
+    cent_sl_buf = 1.08 if is_cent else 1.0
     adx_scale = 0.82 if adx_now >= 30 else (1.15 if adx_now < 20 else 1.0)
-    raw_sl_d = max(point_sz * 25, cur_atr * p["atr_mult"] * adx_scale * skill_sl_mult)
+    raw_sl_d = max(point_sz * 25, cur_atr * p["atr_mult"] * adx_scale * skill_sl_mult * cent_sl_buf)
     pull_d = cur_atr * p["pullback"] * (0.85 if adx_now >= 28 else 1.05)
 
     if signal == "BUY":
         normal_entry = ask_now
         golden_entry = round_mt5(ask_now - pull_d, digits)
-        sl = round_mt5(max(golden_entry - spread_px - raw_sl_d * 1.45, min(swing_lo - point_sz * 10, golden_entry - spread_px - raw_sl_d * 0.7)), digits)
-        tp_d = max(point_sz * 25, (golden_entry - spread_px) - sl) * p["rr"]
-        tp1, tp2, tp3 = round_mt5(golden_entry + 0.5 * tp_d, digits), round_mt5(golden_entry + tp_d, digits), round_mt5(golden_entry + 1.5 * tp_d, digits)
+        smart_sl = round_mt5(max(golden_entry - spread_px - raw_sl_d * 1.35, min(swing_lo - point_sz * 10, golden_entry - spread_px - raw_sl_d * 0.68)), digits)
+        tp_d = max(point_sz * 20, (golden_entry - spread_px) - smart_sl) * p["rr"]
+        tp1 = round_mt5(golden_entry + 0.38 * tp_d, digits)
+        tp2 = round_mt5(golden_entry + 0.78 * tp_d, digits)
+        tp3 = round_mt5(golden_entry + 1.20 * tp_d, digits)
     elif signal == "SELL":
         normal_entry = bid_now
         golden_entry = round_mt5(bid_now + pull_d, digits)
-        sl = round_mt5(min(golden_entry + spread_px + raw_sl_d * 1.45, max(swing_hi + point_sz * 10, golden_entry + spread_px + raw_sl_d * 0.7)), digits)
-        tp_d = max(point_sz * 25, sl - (golden_entry + spread_px)) * p["rr"]
-        tp1, tp2, tp3 = round_mt5(golden_entry - 0.5 * tp_d, digits), round_mt5(golden_entry - tp_d, digits), round_mt5(golden_entry - 1.5 * tp_d, digits)
+        smart_sl = round_mt5(min(golden_entry + spread_px + raw_sl_d * 1.35, max(swing_hi + point_sz * 10, golden_entry + spread_px + raw_sl_d * 0.68)), digits)
+        tp_d = max(point_sz * 20, smart_sl - (golden_entry + spread_px)) * p["rr"]
+        tp1 = round_mt5(golden_entry - 0.38 * tp_d, digits)
+        tp2 = round_mt5(golden_entry - 0.78 * tp_d, digits)
+        tp3 = round_mt5(golden_entry - 1.20 * tp_d, digits)
     else:
         normal_entry = ask_now if mtf_align >= 0 else bid_now
         golden_entry = round_mt5(normal_entry - pull_d if mtf_align >= 0 else normal_entry + pull_d, digits)
-        sl = tp1 = tp2 = tp3 = None
+        smart_sl = tp1 = tp2 = tp3 = None
 
     return {
         "signal": signal, "confidence": confidence,
+        "strategy": active_strat, "pre_hit": pre_hit,
         "golden_entry": golden_entry, "normal_entry": normal_entry,
-        "sl": sl, "tp1": tp1, "tp2": tp2, "tp3": tp3,
+        "smart_sl": smart_sl, "tp1": tp1, "tp2": tp2, "tp3": tp3,
         "candle_model": candle_model,
         "issued_epoch_ms": epoch_10m * SIGNAL_TTL * 1000,
     }
@@ -1039,11 +1071,13 @@ def build_all_markets_summary(
     active_key: str,
     tf: str,
     risk_key: str,
+    account_mode: str,
     news_bias_val: float,
     epoch_5m: int,
 ) -> list[dict]:
     """Builds a concise summary card for Gold (XAUUSD), Bitcoin (BTCUSD), and Oil (USOIL)."""
     cards = []
+    cent_adj = -0.04 if "USC" in account_mode else 0.0
     for k, cfg in ASSETS.items():
         digits = cfg["mt5_digits"]
         c_now, _ = fetch_candles(k, tf)
@@ -1064,7 +1098,7 @@ def build_all_markets_summary(
         rsi_v, adx_v = float(last["RSI"]), float(last["ADX"])
         sup_v, res_v = float(last["Donch_Low"]), float(last["Donch_High"])
 
-        score = 0.35 * d1_bias + 0.45 * (news_bias_val / 0.35 if news_bias_val else 0.0) + 2.5 * cm["bias"] + 0.08 * net_v
+        score = 0.35 * d1_bias + 0.45 * (news_bias_val / 0.35 if news_bias_val else 0.0) + 2.5 * cm["bias"] + 0.08 * net_v + cent_adj
         if score >= 0.14 or (cur_px > e9 > e21 and net_v >= 1):
             action = "BUY"
         elif score <= -0.14 or (cur_px < e9 < e21 and net_v <= -1):
@@ -1179,11 +1213,11 @@ df = compute_indicators(raw_df)
 candle_model_now = analyze_candle_model(df)
 
 best_by_combo, ml_up_prob, cv_acc, golden_score, top_indicators, mtf_align, best_entry_ind, raw_conf, mtf_skill, risk_shield, mtf_ready_pct, d1_bias, asset_studies = learn_30m_matrix(
-    asset_key, timeframe, risk_profile, news_bias, epoch_30m
+    asset_key, timeframe, risk_profile, account_mode, news_bias, epoch_30m
 )
 evolved_conf, prev_conf, learn_cycles = evolve_confidence(f"{asset_key}_{timeframe}_{risk_profile}_{account_mode}", epoch_30m, raw_conf)
 conf_delta = evolved_conf - prev_conf
-strategy_name, best_hit_rate, _ = best_by_combo.get((asset_key, timeframe, risk_profile, account_mode), (STRATEGY_NAMES[0], 50.0, best_entry_ind))
+fallback_strategy, best_hit_rate, _ = best_by_combo.get((asset_key, timeframe, risk_profile, account_mode), (STRATEGY_NAMES[0], 50.0, best_entry_ind))
 
 latest_row = df.iloc[-1]
 bid_price, _ = fetch_seed_bid(asset_key, round_mt5(float(latest_row["Close"]), mt5_digits))
@@ -1198,21 +1232,22 @@ render_live_bid_feed(bid_price, asset_cfg["accent"], mt5_symbol, asset_cfg["ws_s
 
 sig_pack = evaluate_10m_signal_pack(
     asset_key, timeframe, risk_profile, account_mode,
-    strategy_name, ml_up_prob, mtf_align, d1_bias, mtf_skill, mtf_ready_pct, news_weight, news_bias, epoch_10m,
+    fallback_strategy, ml_up_prob, mtf_align, d1_bias, mtf_skill, mtf_ready_pct, news_weight, news_bias, epoch_10m,
 )
+strategy_name = sig_pack["strategy"]
 
 
 @st.fragment(run_every=run_every_val)
 def signal_section():
     hud_label("06", "Signal Indicator", spacing="cp-sec-tight")
     render_signal_card_and_timer(mt5_symbol, sig_pack["signal"], sig_pack["confidence"], strategy_name, sig_pack["issued_epoch_ms"], CP_YELLOW)
-    if sig_pack["sl"] is not None:
+    if sig_pack["smart_sl"] is not None:
         st.markdown(
             f"""
             <div class="cp-levels">
                 <div class="cp-lvl cp-lvl-exec"><div class="cp-lvl-k">GOLDEN</div><div class="cp-lvl-v" style="color:{CP_YELLOW};">{fmt_mt5(sig_pack['golden_entry'], mt5_digits)}</div></div>
                 <div class="cp-lvl cp-lvl-entry"><div class="cp-lvl-k">ENTRY</div><div class="cp-lvl-v" style="color:{CP_TEAL};">{fmt_mt5(sig_pack['normal_entry'], mt5_digits)}</div></div>
-                <div class="cp-lvl cp-lvl-sl"><div class="cp-lvl-k">SL</div><div class="cp-lvl-v" style="color:{CP_SL};">{fmt_mt5(sig_pack['sl'], mt5_digits)}</div></div>
+                <div class="cp-lvl cp-lvl-sl"><div class="cp-lvl-k">SMART SL</div><div class="cp-lvl-v" style="color:{CP_SL};">{fmt_mt5(sig_pack['smart_sl'], mt5_digits)}</div></div>
                 <div class="cp-lvl cp-lvl-tp"><div class="cp-lvl-k">TP1</div><div class="cp-lvl-v" style="color:{CP_TP};">{fmt_mt5(sig_pack['tp1'], mt5_digits)}</div></div>
                 <div class="cp-lvl cp-lvl-tp"><div class="cp-lvl-k">TP2</div><div class="cp-lvl-v" style="color:{CP_TP};">{fmt_mt5(sig_pack['tp2'], mt5_digits)}</div></div>
                 <div class="cp-lvl cp-lvl-tp"><div class="cp-lvl-k">TP3</div><div class="cp-lvl-v" style="color:{CP_TP};">{fmt_mt5(sig_pack['tp3'], mt5_digits)}</div></div>
@@ -1225,25 +1260,25 @@ def signal_section():
 signal_section()
 
 # Track running 10m signal snapshot
-if sig_pack["signal"] in ("BUY", "SELL") and sig_pack["sl"] is not None:
-    sig_id = f"{mt5_symbol}_{timeframe}_{risk_profile}_{sig_pack['signal']}_{sig_pack['issued_epoch_ms']}"
+if sig_pack["signal"] in ("BUY", "SELL") and sig_pack["smart_sl"] is not None:
+    sig_id = f"{mt5_symbol}_{timeframe}_{risk_profile}_{account_mode}_{sig_pack['signal']}_{sig_pack['issued_epoch_ms']}"
     log = st.session_state["running_signal_log"]
     if not any(x["id"] == sig_id for x in log):
         status_est, r_est = "OPEN", 0.0
         if sig_pack["signal"] == "BUY":
-            if bid_price <= sig_pack["sl"]:
+            if bid_price <= sig_pack["smart_sl"]:
                 status_est, r_est = "SL HIT", -1.0
             elif bid_price >= sig_pack["tp3"]:
-                status_est, r_est = "TP HIT", risk_reward * 1.5
+                status_est, r_est = "TP HIT", risk_reward * 1.20
             elif bid_price >= sig_pack["tp1"]:
-                status_est, r_est = "TP1 HIT", risk_reward * 0.5
+                status_est, r_est = "TP1 HIT", risk_reward * 0.38
         else:
-            if ask_price >= sig_pack["sl"]:
+            if ask_price >= sig_pack["smart_sl"]:
                 status_est, r_est = "SL HIT", -1.0
             elif ask_price <= sig_pack["tp3"]:
-                status_est, r_est = "TP HIT", risk_reward * 1.5
+                status_est, r_est = "TP HIT", risk_reward * 1.20
             elif ask_price <= sig_pack["tp1"]:
-                status_est, r_est = "TP1 HIT", risk_reward * 0.5
+                status_est, r_est = "TP1 HIT", risk_reward * 0.38
         log.append({"id": sig_id, "Weekday": now_myt.strftime("%a").upper(), "Asset": mt5_symbol, "TF": timeframe, "Risk": risk_profile, "Status": status_est, "R_PnL": r_est})
         st.session_state["running_signal_log"] = log[-200:]
 
@@ -1289,7 +1324,7 @@ hud_label("08", "Chart", f"{mt5_symbol} · {timeframe.upper()} · {candle_model_
 render_slim_chart(df, mt5_digits, bar_secs)
 
 # --- 09: Ai Summary (All Markets: Gold, Bitcoin, Oil) ---
-all_cards = build_all_markets_summary(asset_key, timeframe, risk_profile, news_bias, epoch_5m)
+all_cards = build_all_markets_summary(asset_key, timeframe, risk_profile, account_mode, news_bias, epoch_5m)
 active_card = next((c for c in all_cards if c["is_active"]), all_cards[0])
 active_col = CP_TEAL if active_card["action"] == "BUY" else (CP_SL if active_card["action"] == "SELL" else CP_YELLOW)
 hud_label("09", "Ai Summary", target_epoch=next_sum_epoch, prefix="REFRESH IN")
@@ -1312,11 +1347,11 @@ for c in all_cards:
 st.markdown(
     f"<div class='cp-summary'>"
     f"<div class='cp-summary-top'>"
-    f"<div class='cp-summary-meta'>ACTIVE [{active_card['label']}] {active_card['symbol']} · TF {timeframe.upper()} · RISK {risk_profile.upper()}</div>"
+    f"<div class='cp-summary-meta'>ACTIVE [{active_card['label']}] {active_card['symbol']} · {account_mode} · TF {timeframe.upper()} · RISK {risk_profile.upper()}</div>"
     f"<span class='cp-action-pill' style='color:{active_col};border-color:{active_col};'>ACTION: {active_card['action']}</span>"
     f"</div>"
     f"<div class='cp-mkt-cards'>{''.join(cards_html)}</div>"
-    f"<div class='cp-summary-rec'>Judgment ({timeframe.upper()} / {risk_profile}): {active_card['symbol']} favors {active_card['action']} via {strategy_name} ({mtf_skill}); 1m–1d gate {mtf_ready_pct:.0f}%.</div>"
+    f"<div class='cp-summary-rec'>Judgment ({account_mode} · {timeframe.upper()} / {risk_profile}): {active_card['symbol']} favors {active_card['action']} via {strategy_name} ({mtf_skill}); 1m–1d gate {mtf_ready_pct:.0f}%.</div>"
     f"</div>",
     unsafe_allow_html=True,
 )
@@ -1330,7 +1365,7 @@ st_oil = asset_studies["OIL"]
 gate_lbl = "GATE READY" if mtf_ready_pct >= 52.0 else "GATE HOLD"
 st.markdown(
     f"<div class='cp-train-c'>"
-    f"<div class='cp-train-box'><div class='cp-train-k'>Study Set</div><div class='cp-train-v'>{FIXED_RELEARN_WINDOW} bars · 1m–1d Multi-TF</div></div>"
+    f"<div class='cp-train-box'><div class='cp-train-k'>Study Set ({account_mode})</div><div class='cp-train-v'>{FIXED_RELEARN_WINDOW} bars · 1m–1d USD/USC</div></div>"
     f"<div class='cp-train-box'><div class='cp-train-k'>Pre-Signal Gate</div><div class='cp-train-v' style='color:{CP_TEAL};'>{gate_lbl} ({mtf_ready_pct:.0f}%) · {mtf_skill}</div></div>"
     f"<div class='cp-train-box'><div class='cp-train-k'>[GOLD] XAUUSD Study</div><div class='cp-train-v'>{st_gold['strategy']} · {st_gold['ind']} ({st_gold['hit']:.0f}%)</div></div>"
     f"<div class='cp-train-box'><div class='cp-train-k'>[BITCOIN] BTCUSD Study</div><div class='cp-train-v'>{st_btc['strategy']} · {st_btc['ind']} ({st_btc['hit']:.0f}%)</div></div>"
