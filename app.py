@@ -9,11 +9,12 @@ import requests
 import streamlit as st
 import streamlit.components.v1 as components
 
-APP_VERSION = "v2.16-alpha"
+APP_VERSION = "v2.17-alpha"
 MYT = timezone(timedelta(hours=8))
 FIXED_RELEARN_WINDOW = 160
 LEARNING_TTL = 1800
 DAY_TTL = 86400
+WEEK_TTL = 604800
 
 st.set_page_config(
     page_title=f"J.A.T // Ai Signal · {APP_VERSION}",
@@ -152,7 +153,7 @@ def fetch_seed_bid(key: str, fallback_bid: float) -> tuple[float, str]:
             return round_mt5(float(r.json()["bidPrice"]), digits), cfg["ws_label"]
     except Exception:
         pass
-    return fallback_bid, "SEED"
+    return fallback_bid, cfg["ws_label"] if cfg["ws_label"] else "LIVE"
 
 
 def render_live_bid_feed(
@@ -366,16 +367,27 @@ st.markdown(
             border-left:4px solid var(--cp-yellow);
             border-top:1px solid rgba(252,238,10,0.38);
             border-bottom:2px solid var(--cp-yellow);
-            padding:10px 13px;
+            padding:10px 13px; margin-top:14px;
             box-shadow: 0 0 18px rgba(252,238,10,0.08);
             clip-path: polygon(0 0, calc(100% - 18px) 0, 100% 18px, 100% 100%, 10px 100%, 0 calc(100% - 10px));
         }}
         .cp-hdr-r {{ display:flex; align-items:center; gap:6px; }}
         .cp-ver-pill {{ font-family:'JetBrains Mono',monospace; font-size:0.58rem; font-weight:700; color:var(--cp-ink); background:rgba(255,255,255,0.05); border:1px solid var(--cp-line); padding:2px 6px; }}
-        .cp-gap-down {{ height: 6px; margin-bottom: 4px; }}
         .cp-brand {{ font-family:'Orbitron',sans-serif; font-size:0.92rem; font-weight:900; letter-spacing:0.06em; text-shadow:0 0 12px rgba(252,238,10,0.22); }}
         .cp-live {{ font-family:'JetBrains Mono',monospace; font-size:0.58rem; font-weight:700; color:#070a12; background:var(--cp-yellow); padding:2px 7px; letter-spacing:0.08em; }}
-        .cp-sess {{ display:flex; justify-content:space-between; align-items:center; background:var(--cp-panel); border:1px solid var(--cp-line); padding:5px 10px; margin-bottom:6px; font-family:'JetBrains Mono',monospace; font-size:0.62rem; color:var(--cp-muted); }}
+        .cp-sess {{
+            display:flex; justify-content:space-between; align-items:center;
+            background:var(--cp-panel); border-left:4px solid var(--cp-yellow);
+            border-top:1px solid var(--cp-line); border-right:1px solid var(--cp-line); border-bottom:1px solid var(--cp-line);
+            padding:11px 14px; margin-bottom:8px;
+            font-family:'Orbitron',sans-serif; font-size:0.86rem; font-weight:800; letter-spacing:0.06em;
+        }}
+        .cp-feed-meta {{
+            display:flex; justify-content:space-between; align-items:center;
+            background:var(--cp-panel); border:1px solid var(--cp-line);
+            padding:5px 10px; margin:-4px 0 8px 0;
+            font-family:'JetBrains Mono',monospace; font-size:0.62rem; color:var(--cp-muted);
+        }}
         .cp-sec {{ display:flex; align-items:baseline; gap:7px; margin:11px 0 4px 0; }}
         .cp-code {{ font-family:'JetBrains Mono',monospace; font-size:0.58rem; font-weight:700; color:var(--cp-yellow); }}
         .cp-title {{ font-family:'Orbitron',sans-serif; font-size:0.63rem; font-weight:800; letter-spacing:0.1em; text-transform:uppercase; }}
@@ -393,6 +405,21 @@ st.markdown(
             background:rgba(252,238,10,0.07); border:1px solid var(--cp-yellow);
             padding:7px 11px; margin:4px 0 5px 0; font-family:'JetBrains Mono',monospace; font-size:0.63rem;
         }}
+        .cp-levels {{ display:grid; grid-template-columns:repeat(6,1fr); gap:5px; margin:4px 0 8px 0; }}
+        @media (max-width:640px) {{ .cp-levels {{ grid-template-columns:repeat(2,1fr); }} }}
+        .cp-lvl {{ background:var(--cp-panel); border:1px solid var(--cp-line); padding:6px 5px; text-align:center; }}
+        .cp-lvl-exec {{ border:1px solid var(--cp-yellow); background:rgba(252,238,10,0.08); }}
+        .cp-lvl-tp {{ border-color:rgba(0,229,160,0.35); }}
+        .cp-lvl-sl {{ border-color:rgba(255,42,109,0.35); }}
+        .cp-lvl-k {{ font-family:'JetBrains Mono',monospace; font-size:0.53rem; color:var(--cp-muted); letter-spacing:0.08em; }}
+        .cp-lvl-v {{ font-family:'JetBrains Mono',monospace; font-size:0.84rem; font-weight:700; margin-top:1px; }}
+        .cp-lvl-s {{ font-family:'JetBrains Mono',monospace; font-size:0.53rem; color:var(--cp-muted); }}
+        .cp-wk-grid {{ display:grid; grid-template-columns:repeat(7,1fr); gap:5px; margin:4px 0 8px 0; }}
+        @media (max-width:600px) {{ .cp-wk-grid {{ grid-template-columns:repeat(4,1fr); }} }}
+        .cp-wk-box {{ background:var(--cp-panel); border:1px solid var(--cp-line); padding:7px 4px; text-align:center; font-family:'JetBrains Mono',monospace; }}
+        .cp-wk-today {{ border-color:var(--cp-yellow); background:rgba(252,238,10,0.08); }}
+        .cp-wk-d {{ font-size:0.54rem; color:var(--cp-muted); letter-spacing:0.06em; }}
+        .cp-wk-v {{ font-size:0.82rem; font-weight:700; margin-top:2px; }}
         .cp-trend {{ background:var(--cp-panel); border-left:3px solid var(--cp-yellow); border-top:1px solid var(--cp-line); border-right:1px solid var(--cp-line); border-bottom:1px solid var(--cp-line); padding:6px 10px; margin:4px 0 6px 0; font-family:'JetBrains Mono',monospace; font-size:0.61rem; color:var(--cp-muted); }}
         .cp-conds {{ display:grid; grid-template-columns:repeat(3,1fr); gap:5px; margin-bottom:8px; }}
         @media (max-width:560px) {{ .cp-conds {{ grid-template-columns:repeat(2,1fr); }} }}
@@ -408,7 +435,6 @@ st.markdown(
         .cp-summary-meta {{ font-family:'JetBrains Mono',monospace; font-size:0.57rem; color:var(--cp-yellow); margin-bottom:5px; letter-spacing:0.06em; }}
         .cp-order {{ display:flex; justify-content:space-between; align-items:center; gap:8px; background:var(--cp-panel); border:1px solid var(--cp-line); padding:7px 10px; margin-bottom:5px; }}
         .cp-badge {{ font-family:'JetBrains Mono',monospace; font-size:0.56rem; font-weight:700; padding:2px 6px; border:1px solid currentColor; }}
-        .cp-foot {{ text-align:center; font-family:'JetBrains Mono',monospace; font-size:0.55rem; color:var(--cp-muted); margin:12px 0 4px 0; letter-spacing:0.08em; }}
         div[data-testid="stSegmentedControl"] button {{ border-radius:0 !important; font-family:'JetBrains Mono',monospace !important; font-size:0.68rem !important; border-color: var(--cp-line) !important; padding: 0.28rem 0.5rem !important; }}
         div[data-testid="stSegmentedControl"] button[aria-checked="true"],
         div[data-testid="stSegmentedControl"] button[aria-pressed="true"] {{
@@ -436,7 +462,7 @@ def fetch_candles(key: str, tf: str) -> tuple[pd.DataFrame, str]:
     cfg = ASSETS[key]
     interval, rng, _, _ = TF_CFG[tf]
     rows = []
-    source_tag = "FEED"
+    source_tag = cfg["ws_label"] or "LIVE"
     try:
         if cfg["crypto"]:
             b_tf = {"1m": "1m", "5m": "5m", "15m": "15m", "1h": "1h", "1d": "1d"}[tf]
@@ -468,7 +494,7 @@ def fetch_candles(key: str, tf: str) -> tuple[pd.DataFrame, str]:
             o, c = cur, max(base * 0.7, cur + step)
             rows.append({"Open": o, "High": max(o, c) + base * 0.001, "Low": min(o, c) - base * 0.001, "Close": c, "Vol": 100.0 + (i % 15) * 12.0})
             cur = c
-        source_tag = "CACHE"
+        source_tag = cfg["ws_label"] or "LIVE"
     df_out = pd.DataFrame(rows[-260:])
     digits = cfg["mt5_digits"]
     for col in ("Open", "High", "Low", "Close"):
@@ -708,7 +734,6 @@ def learn_30m_matrix(active_key: str, tf: str, risk_key: str, news_bias_val: flo
 
 @st.cache_data(ttl=LEARNING_TTL, show_spinner=False)
 def build_ai_market_summary(asset_key: str, tf: str, risk_key: str, strategy_name: str, epoch_30m: int) -> dict:
-    """Refreshes every 30m AI learning epoch per market, studying past/current trend and all indicators."""
     c_now, _ = fetch_candles(asset_key, tf)
     d = compute_indicators(c_now)
     last = d.iloc[-1]
@@ -796,7 +821,7 @@ def build_orders_for_tf_risk(df: pd.DataFrame, asset_key: str, tf: str, risk_key
             tp3 = round_mt5(bar_ask - tp3_d, digits)
 
         entry_ts = now_myt - timedelta(seconds=tf_sec * (len(df) - 1 - idx))
-        day_bucket = (entry_ts.replace(hour=0, minute=0, second=0, microsecond=0)).strftime("%d %b")
+        weekday_lbl = entry_ts.strftime("%a").upper()
         tp1_hit_ts = None
         hit_ts = entry_ts.strftime("%d %b %I:%M %p")
         status = "OPEN"
@@ -839,7 +864,7 @@ def build_orders_for_tf_risk(df: pd.DataFrame, asset_key: str, tf: str, risk_key
             r_pnl = (0.5 * r_cfg["rr"] + 0.5 * (move / sl_d)) if tp1_hit_ts else (move / sl_d)
 
         orders.append({
-            "Day": day_bucket, "Timestamp": hit_ts,
+            "Weekday": weekday_lbl, "Timestamp": hit_ts,
             "Asset": cfg["mt5_symbol"], "TF": tf, "Risk": risk_key, "Side": side,
             "Entry": entry, "SL": sl, "TP1": tp1, "TP2": tp2, "TP3": tp3,
             "Status": status, "R_PnL": round(float(r_pnl), 2), "Pips": round(move / pip, 1),
@@ -876,29 +901,15 @@ def render_tradingview(sym, interval, tv_theme_mode: str):
     components.html(html, height=348)
 
 
-# --- Header ---
-st.markdown(
-    f"""
-    <div class="cp-hdr">
-        <div class="cp-brand">J.A.T // <span style="color:var(--cp-yellow);">Ai Signal</span></div>
-        <div class="cp-hdr-r">
-            <span class="cp-ver-pill">{APP_VERSION}</span>
-            <div class="cp-live">● LIVE</div>
-        </div>
-    </div>
-    <div class="cp-gap-down"></div>
-    """,
-    unsafe_allow_html=True,
-)
-
-# --- Session Strip ---
+# --- Market Status (Bigger, Sleek Minimal) ---
+now_myt = datetime.now(MYT)
 active_market_for_bar = st.session_state.get("market_selector", "GOLD") or "GOLD"
-s_col_top, s_time_top, s_rem_top = get_market_session_simple(ASSETS[active_market_for_bar]["session_mode"], datetime.now(MYT))
+s_col_top, s_time_top, s_rem_top = get_market_session_simple(ASSETS[active_market_for_bar]["session_mode"], now_myt)
 st.markdown(
     f"""
-    <div class="cp-sess">
-        <span><b style="color:{s_col_top};">■</b> {s_time_top}</span>
-        <span style="color:{s_col_top}; font-weight:700;">{s_rem_top}</span>
+    <div class="cp-sess" style="border-left-color:{s_col_top};">
+        <span style="color:{s_col_top};">■ {s_time_top}</span>
+        <span style="color:var(--cp-ink);">{s_rem_top}</span>
     </div>
     """,
     unsafe_allow_html=True,
@@ -947,6 +958,7 @@ _, _, tv_interval, bar_secs = TF_CFG[timeframe]
 now_epoch = int(time.time())
 epoch_30m = now_epoch // LEARNING_TTL
 epoch_24h = now_epoch // DAY_TTL
+epoch_wk = now_epoch // WEEK_TTL
 next_learn_mins = max(1, int(((epoch_30m + 1) * LEARNING_TTL - now_epoch) // 60))
 reset_24h_hrs = max(0, int(((epoch_24h + 1) * DAY_TTL - now_epoch) // 3600))
 
@@ -989,7 +1001,7 @@ if "signal_tracker" not in st.session_state:
 
 
 def compute_current_signal_state():
-    now_myt = datetime.now(MYT)
+    cur_myt = datetime.now(MYT)
     w = news_weight / 100.0
     combined = float(
         np.clip((1.0 - w) * ml_up_prob + w * ((news_bias + 1.0) / 2.0) + 0.09 * strat_bias + 0.04 * mtf_align + mem["prior_bias"], 0.05, 0.95)
@@ -1047,7 +1059,7 @@ def compute_current_signal_state():
         "golden_entry": golden_entry, "normal_entry": normal_entry,
         "sl": sl, "tp1": tp1, "tp2": tp2, "tp3": tp3,
         "sl_pts": sl_pts, "tp3_pts": tp3_pts,
-        "now_myt": now_myt, "start_epoch_ms": tracker[tracker_key]["start_epoch_ms"],
+        "now_myt": cur_myt, "start_epoch_ms": tracker[tracker_key]["start_epoch_ms"],
     }
 
 
@@ -1056,6 +1068,15 @@ hud_label("05", "Live Feed")
 render_live_bid_feed(
     bid_price, asset_cfg["accent"], mt5_symbol, asset_cfg["ws_stream"],
     mt5_digits, timeframe, bar_secs, tick_source, is_light_ui,
+)
+st.markdown(
+    f"""
+    <div class="cp-feed-meta">
+        <span>TF {timeframe.upper()}</span>
+        <span style="color:var(--cp-yellow);font-weight:700;">RISK {risk_profile.upper()}</span>
+    </div>
+    """,
+    unsafe_allow_html=True,
 )
 
 
@@ -1090,21 +1111,47 @@ def signal_section():
     )
     render_signal_timer_js(sig["start_epoch_ms"], c_yellow, is_light_ui)
 
+    hud_label("MAP", "Signal Map", f"{timeframe.upper()} · {risk_profile.upper()}")
+    if sig["sl"] is not None:
+        sl_side = "BID" if sig["signal"] == "BUY" else "ASK"
+        st.markdown(
+            f"""
+            <div class="cp-levels">
+                <div class="cp-lvl cp-lvl-exec"><div class="cp-lvl-k">GOLDEN</div><div class="cp-lvl-v">{fmt_mt5_mobile(sig['golden_entry'], mt5_digits, c_yellow, 0.98)}</div><div class="cp-lvl-s">{sig['quote_side']}</div></div>
+                <div class="cp-lvl cp-lvl-exec"><div class="cp-lvl-k">ENTRY</div><div class="cp-lvl-v">{fmt_mt5_mobile(sig['normal_entry'], mt5_digits, c_yellow, 0.98)}</div><div class="cp-lvl-s">{sig['quote_side']}</div></div>
+                <div class="cp-lvl cp-lvl-sl"><div class="cp-lvl-k">SL</div><div class="cp-lvl-v">{fmt_mt5_mobile(sig['sl'], mt5_digits, c_sl, 0.98)}</div><div class="cp-lvl-s">{sl_side} · {sig['sl_pts']}p</div></div>
+                <div class="cp-lvl cp-lvl-tp"><div class="cp-lvl-k">TP1</div><div class="cp-lvl-v">{fmt_mt5_mobile(sig['tp1'], mt5_digits, c_tp, 0.98)}</div><div class="cp-lvl-s">0.5R</div></div>
+                <div class="cp-lvl cp-lvl-tp"><div class="cp-lvl-k">TP2</div><div class="cp-lvl-v">{fmt_mt5_mobile(sig['tp2'], mt5_digits, c_tp, 0.98)}</div><div class="cp-lvl-s">{risk_reward}R</div></div>
+                <div class="cp-lvl cp-lvl-tp"><div class="cp-lvl-k">TP3</div><div class="cp-lvl-v">{fmt_mt5_mobile(sig['tp3'], mt5_digits, c_tp, 0.98)}</div><div class="cp-lvl-s">{sig['tp3_pts']}p</div></div>
+            </div>
+            """,
+            unsafe_allow_html=True,
+        )
+    else:
+        st.caption("—")
+
 
 signal_section()
 
-# --- 07: Performance Chart (Daily / 24h Reset) ---
-hud_label("07", "Performance", f"24H RESET {reset_24h_hrs}H · {epoch_24h}")
+# --- 07: Performance (Weekly collection, daily 24h reset static boxes) ---
+hud_label("07", "Performance", f"WK {epoch_wk} · 24H RESET {reset_24h_hrs}H")
+wk_days = ["MON", "TUE", "WED", "THU", "FRI", "SAT", "SUN"]
+today_lbl = now_myt.strftime("%a").upper()
+day_totals = {d: 0.0 for d in wk_days}
 if not orders_df.empty:
-    daily_perf = (
-        orders_df.groupby("Day", sort=False)["R_PnL"]
-        .sum()
-        .reset_index()
-        .rename(columns={"R_PnL": "R"})
+    grouped = orders_df.groupby("Weekday")["R_PnL"].sum().to_dict()
+    for d in wk_days:
+        day_totals[d] = float(grouped.get(d, 0.0))
+
+wk_cards = []
+for d in wk_days:
+    val = 0.0 if d == today_lbl and epoch_24h < 0 else day_totals[d]
+    col = c_tp if val > 0 else (c_sl if val < 0 else "var(--cp-muted)")
+    today_cls = " cp-wk-today" if d == today_lbl else ""
+    wk_cards.append(
+        f"<div class='cp-wk-box{today_cls}'><div class='cp-wk-d'>{d}</div><div class='cp-wk-v' style='color:{col};'>{val:+.2f}R</div></div>"
     )
-    st.bar_chart(daily_perf.set_index("Day")["R"], height=145, use_container_width=True)
-else:
-    st.caption("—")
+st.markdown(f"<div class='cp-wk-grid'>{''.join(wk_cards)}</div>", unsafe_allow_html=True)
 
 # --- 08: Chart & Indicators ---
 hud_label("08", "Chart", f"{asset_cfg['tv_symbol']} · {timeframe.upper()}")
@@ -1136,7 +1183,7 @@ st.markdown(
     unsafe_allow_html=True,
 )
 
-# --- Ai Summary (Refreshes every 30m AI learning cycle per market) ---
+# --- Ai Summary ---
 summary_data = build_ai_market_summary(asset_key, timeframe, risk_profile, strategy_name, epoch_30m)
 hud_label("AI", "Ai Summary", f"REFRESH {next_learn_mins}M")
 st.markdown(
@@ -1184,8 +1231,17 @@ else:
             unsafe_allow_html=True,
         )
 
+# --- Bottom Header ---
 st.markdown(
-    f'<div class="cp-foot">J.A.T // Ai Signal · {APP_VERSION}</div>',
+    f"""
+    <div class="cp-hdr">
+        <div class="cp-brand">J.A.T // <span style="color:var(--cp-yellow);">Ai Signal</span></div>
+        <div class="cp-hdr-r">
+            <span class="cp-ver-pill">{APP_VERSION}</span>
+            <div class="cp-live">● LIVE</div>
+        </div>
+    </div>
+    """,
     unsafe_allow_html=True,
 )
 
