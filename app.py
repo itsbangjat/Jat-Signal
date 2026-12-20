@@ -10,7 +10,7 @@ import requests
 import streamlit as st
 import streamlit.components.v1 as components
 
-APP_VERSION = "v2.37-alpha"
+APP_VERSION = "v2.38-alpha"
 MYT = timezone(timedelta(hours=8))
 FIXED_RELEARN_WINDOW = 160
 SIGNAL_TTL = 600
@@ -201,7 +201,7 @@ def render_top_wx_clock(wx_label: str, wx_cond: str, accent_color: str):
         body {{ margin:0; background:transparent; font-family:'JetBrains Mono',monospace; font-variant-numeric:tabular-nums; }}
         .wx {{
           display:flex; justify-content:space-between; align-items:center; gap:8px;
-          background:rgba(12,17,29,0.96); border-left:4px solid {accent_color};
+          background:rgba(10,13,20,0.94); border-left:4px solid {accent_color};
           border-top:1px solid rgba(252,238,10,0.28); border-right:1px solid rgba(252,238,10,0.14); border-bottom:1px solid rgba(252,238,10,0.20);
           clip-path:polygon(0 0, calc(100% - 14px) 0, 100% 14px, 100% 100%, 0 100%);
           padding:7px 12px; color:#e6edf7;
@@ -247,35 +247,83 @@ def fetch_seed_bid(key: str, fallback_bid: float) -> tuple[float, str]:
 
 def render_live_bid_feed(seed_bid, accent, mt5_symbol, ws_stream, digits, tf_str, bar_secs):
     seed_str = fmt_mt5(seed_bid, digits)
+    ws_badge = "WS // LIVE" if ws_stream else "REST // SYNC"
     html = f"""
     <!DOCTYPE html><html><head>
-      <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@600;700&display=swap" rel="stylesheet">
+      <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@500;700&family=Orbitron:wght@700;900&display=swap" rel="stylesheet">
       <style>
-        body {{ margin:0; background:transparent; font-family:'JetBrains Mono',monospace; color:#e6edf7; font-variant-numeric:tabular-nums; }}
-        .box {{
-          background:linear-gradient(180deg, rgba(252,238,10,0.16) 0%, rgba(4,5,8,0.99) 34%, #000000 100%);
-          border-left:4px solid #e6edf7;
-          border-top:1px solid rgba(252,238,10,0.34); border-right:1px solid rgba(252,238,10,0.14); border-bottom:1px solid rgba(252,238,10,0.16);
-          clip-path:polygon(0 0, calc(100% - 12px) 0, 100% 12px, 100% 100%, 12px 100%, 0 calc(100% - 12px));
-          padding:11px 14px;
-          transition:border-left-color 0.15s ease;
+        body {{ margin:0; background:transparent; font-family:'JetBrains Mono',monospace; color:#eef3fa; font-variant-numeric:tabular-nums; }}
+        .cp-feed {{
+          position:relative;
+          background:
+            radial-gradient(ellipse 90% 60% at 15% 0%, rgba(252,238,10,0.14), transparent 60%),
+            repeating-linear-gradient(0deg, rgba(252,238,10,0.025) 0px, rgba(252,238,10,0.025) 1px, transparent 1px, transparent 4px),
+            linear-gradient(180deg, #090c12 0%, #020305 55%, #000000 100%);
+          border-left:4px solid {CP_YELLOW};
+          border-top:1px solid rgba(252,238,10,0.45);
+          border-right:1px solid rgba(252,238,10,0.16);
+          border-bottom:1px solid rgba(252,238,10,0.22);
+          clip-path:polygon(0 0, calc(100% - 16px) 0, 100% 16px, 100% 100%, 14px 100%, 0 calc(100% - 14px));
+          padding:11px 14px 12px 14px;
+          box-shadow:inset 0 1px 0 rgba(252,238,10,0.14);
+          transition:border-left-color 0.16s ease, box-shadow 0.16s ease;
         }}
-        .row {{ display:flex; justify-content:space-between; align-items:center; gap:10px; }}
-        .lbl {{ font-size:0.66rem; color:#e6edf7; letter-spacing:0.1em; font-weight:700; transition:color 0.15s ease; }}
-        .bid {{ font-size:1.96rem; font-weight:700; line-height:1.12; color:#e6edf7; transition:color 0.15s ease; }}
-        .delta {{ font-size:0.86rem; font-weight:700; color:{CP_TEAL}; transition:color 0.15s ease; }}
-        .cd {{
-          font-size:0.78rem; font-weight:700; color:#e6edf7;
-          background:rgba(0,0,0,0.92); border:1px solid rgba(230,237,247,0.30);
-          padding:4px 10px; letter-spacing:0.04em;
-          transition:color 0.15s ease, border-color 0.15s ease;
+        .cp-feed.is-up {{
+          border-left-color:{CP_TEAL};
+          box-shadow:inset 0 1px 0 rgba(45,212,191,0.22);
         }}
-        .bar {{
-          margin-top:9px; display:flex; align-items:center; gap:9px; font-size:0.68rem; font-weight:700; color:#e6edf7;
-          background:rgba(0,0,0,0.78); border:1px solid rgba(252,238,10,0.18); padding:5px 9px;
-          transition:color 0.15s ease;
+        .cp-feed.is-dn {{
+          border-left-color:{CP_SL};
+          box-shadow:inset 0 1px 0 rgba(255,23,68,0.24);
         }}
-        .track {{ flex:1; height:7px; background:rgba(15,23,42,0.95); overflow:hidden; }}
+        .top-row {{ display:flex; justify-content:space-between; align-items:flex-start; gap:10px; }}
+        .meta-line {{ display:flex; align-items:center; gap:7px; }}
+        .sym {{
+          font-family:'Orbitron',sans-serif; font-size:0.72rem; font-weight:800;
+          letter-spacing:0.12em; color:{CP_YELLOW};
+        }}
+        .src-chip {{
+          font-size:0.52rem; font-weight:700; letter-spacing:0.08em;
+          color:#9fb0c8; border:1px solid rgba(252,238,10,0.26);
+          background:rgba(0,0,0,0.65); padding:1px 6px;
+        }}
+        .price-line {{ display:flex; align-items:baseline; gap:10px; margin-top:4px; }}
+        .bid {{
+          font-family:'Orbitron',sans-serif; font-size:1.88rem; font-weight:900;
+          line-height:1.08; color:#f4f7fb; letter-spacing:0.02em;
+          transition:color 0.16s ease;
+        }}
+        .cp-feed.is-up .bid {{ color:{CP_TEAL}; }}
+        .cp-feed.is-dn .bid {{ color:{CP_SL}; }}
+        .delta {{
+          font-size:0.72rem; font-weight:700; letter-spacing:0.05em;
+          padding:2px 7px; border:1px solid rgba(252,238,10,0.32);
+          color:{CP_YELLOW}; background:rgba(252,238,10,0.07);
+          transition:all 0.16s ease;
+        }}
+        .cp-feed.is-up .delta {{
+          color:{CP_TEAL}; border-color:rgba(45,212,191,0.45); background:rgba(45,212,191,0.10);
+        }}
+        .cp-feed.is-dn .delta {{
+          color:{CP_SL}; border-color:rgba(255,23,68,0.48); background:rgba(255,23,68,0.12);
+        }}
+        .cd-pill {{
+          font-family:'JetBrains Mono',monospace; font-size:0.78rem; font-weight:700;
+          color:{CP_YELLOW}; background:rgba(0,0,0,0.88);
+          border:1px solid rgba(252,238,10,0.42); padding:5px 10px;
+          clip-path:polygon(0 0, calc(100% - 7px) 0, 100% 7px, 100% 100%, 0 100%);
+          white-space:nowrap;
+        }}
+        .bar-wrap {{
+          margin-top:10px; display:flex; align-items:center; gap:9px;
+          background:rgba(0,0,0,0.72); border:1px solid rgba(252,238,10,0.18);
+          padding:5px 9px;
+        }}
+        .bar-lbl {{
+          font-size:0.62rem; font-weight:700; letter-spacing:0.08em;
+          color:#cbd5e1; white-space:nowrap;
+        }}
+        .track {{ flex:1; height:6px; background:rgba(15,23,42,0.95); overflow:hidden; }}
         .fill {{
           height:100%; width:0%;
           background:linear-gradient(90deg, {CP_YELLOW} 0%, {CP_EMBER} 100%);
@@ -283,19 +331,22 @@ def render_live_bid_feed(seed_bid, accent, mt5_symbol, ws_stream, digits, tf_str
         }}
       </style>
     </head><body>
-      <div id="feed_box" class="box">
-        <div class="row">
+      <div id="feed_box" class="cp-feed">
+        <div class="top-row">
           <div>
-            <div id="feed_lbl" class="lbl">{mt5_symbol}</div>
-            <div style="display:flex; align-items:baseline; gap:9px; margin-top:3px;">
+            <div class="meta-line">
+              <span class="sym">{mt5_symbol}</span>
+              <span class="src-chip">{ws_badge}</span>
+            </div>
+            <div class="price-line">
               <span id="bid_val" class="bid">{seed_str}</span>
-              <span id="bid_delta" class="delta">BUY BID</span>
+              <span id="bid_delta" class="delta">BID // READY</span>
             </div>
           </div>
-          <span id="cd_txt" class="cd">00:00</span>
+          <span id="cd_txt" class="cd-pill">00:00</span>
         </div>
-        <div id="feed_bar_wrap" class="bar">
-          <span>{tf_str.upper()} CLOSE</span>
+        <div class="bar-wrap">
+          <span class="bar-lbl">{tf_str.upper()} CLOSE</span>
           <div class="track"><div id="bar" class="fill"></div></div>
         </div>
       </div>
@@ -303,38 +354,22 @@ def render_live_bid_feed(seed_bid, accent, mt5_symbol, ws_stream, digits, tf_str
         const digits={digits}, barSec={bar_secs}, wsStream="{ws_stream}";
         let lastBid=parseFloat("{seed_str}");
         const boxEl=document.getElementById("feed_box");
-        const lblEl=document.getElementById("feed_lbl");
         const bidEl=document.getElementById("bid_val");
         const deltaEl=document.getElementById("bid_delta");
         const cdEl=document.getElementById("cd_txt");
-        const barWrapEl=document.getElementById("feed_bar_wrap");
         function applyBid(nextBid){{
           if(!Number.isFinite(nextBid)) return;
           const diff=nextBid-lastBid;
           bidEl.textContent=nextBid.toFixed(digits);
+          boxEl.classList.remove("is-up","is-dn");
           if(diff>0){{
-            boxEl.style.borderLeftColor="{CP_TEAL}";
-            lblEl.style.color="{CP_TEAL}";
-            bidEl.style.color="{CP_TEAL}";
-            deltaEl.style.color="{CP_TEAL}";
-            cdEl.style.color="{CP_TEAL}";
-            cdEl.style.borderColor="rgba(45,212,191,0.38)";
+            boxEl.classList.add("is-up");
             deltaEl.textContent="▲ +"+Math.abs(diff).toFixed(digits);
           }} else if(diff<0){{
-            boxEl.style.borderLeftColor="{CP_SL}";
-            lblEl.style.color="{CP_SL}";
-            bidEl.style.color="{CP_SL}";
-            deltaEl.style.color="{CP_SL}";
-            cdEl.style.color="{CP_SL}";
-            cdEl.style.borderColor="rgba(255,23,68,0.42)";
+            boxEl.classList.add("is-dn");
             deltaEl.textContent="▼ -"+Math.abs(diff).toFixed(digits);
           }} else {{
-            boxEl.style.borderLeftColor="#e6edf7";
-            lblEl.style.color="#e6edf7";
-            bidEl.style.color="#e6edf7";
-            deltaEl.style.color="{CP_TEAL}";
-            cdEl.style.color="#e6edf7";
-            cdEl.style.borderColor="rgba(230,237,247,0.30)";
+            deltaEl.textContent="= FLAT";
           }}
           lastBid=nextBid;
         }}
@@ -360,7 +395,7 @@ def render_live_bid_feed(seed_bid, accent, mt5_symbol, ws_stream, digits, tf_str
       </script>
     </body></html>
     """
-    components.html(html, height=112)
+    components.html(html, height=114)
 
 
 def render_signal_card_and_timer(symbol, signal, confidence, strategy, issued_epoch_ms, label_color):
@@ -371,7 +406,7 @@ def render_signal_card_and_timer(symbol, signal, confidence, strategy, issued_ep
         body {{ margin:0; background:transparent; font-family:'JetBrains Mono',monospace; font-variant-numeric:tabular-nums; }}
         .sig {{
           display:flex; justify-content:space-between; align-items:center; gap:10px;
-          background:rgba(12,17,29,0.95); border-left:4px solid {label_color};
+          background:rgba(10,13,20,0.95); border-left:4px solid {label_color};
           border-top:1px solid {label_color}; border-right:1px solid rgba(252,238,10,0.20); border-bottom:1px solid rgba(252,238,10,0.20);
           padding:8px 12px;
           clip-path:polygon(0 0, 100% 0, 100% calc(100% - 10px), calc(100% - 10px) 100%, 0 100%);
@@ -384,7 +419,7 @@ def render_signal_card_and_timer(symbol, signal, confidence, strategy, issued_ep
         .clk {{ font-size:0.54rem; color:#8b9bb4; }}
         .strip {{
           display:flex; justify-content:space-between; align-items:center;
-          background:rgba(12,17,29,0.95); border-left:2px solid {label_color};
+          background:rgba(10,13,20,0.95); border-left:2px solid {label_color};
           border-top:1px solid rgba(252,238,10,0.16); border-right:1px solid rgba(252,238,10,0.12); border-bottom:1px solid rgba(252,238,10,0.12);
           padding:3px 10px; margin-top:2px; margin-bottom:0; font-size:0.58rem; color:#8b9bb4;
         }}
@@ -433,14 +468,14 @@ st.markdown(
     f"""
     <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;600;700&family=Orbitron:wght@600;800;900&family=JetBrains+Mono:wght@500;700&display=swap" rel="stylesheet">
     <style>
-        .stApp {{
-            --cp-bg: radial-gradient(circle at 8% 0%, rgba(252, 238, 10, 0.08) 0%, transparent 40%),
-                     linear-gradient(180deg, #070a12 0%, #04060b 100%);
-            --cp-panel: rgba(12, 17, 29, 0.95);
+        .stApp, [data-testid="stAppViewContainer"] {{
+            --cp-bg: radial-gradient(ellipse 95% 32% at 50% 0%, rgba(252, 238, 10, 0.12) 0%, rgba(252, 238, 10, 0.03) 38%, rgba(0, 0, 0, 0) 72%),
+                     linear-gradient(180deg, #070600 0%, #020202 28%, #000000 100%);
+            --cp-panel: rgba(10, 13, 20, 0.95);
             --cp-ink: #e6edf7; --cp-muted: #8b9bb4;
             --cp-line: rgba(252, 238, 10, 0.22);
             --cp-yellow: {CP_YELLOW}; --cp-teal: {CP_TEAL}; --cp-tp: {CP_TP}; --cp-sl: {CP_SL};
-            background: var(--cp-bg); color: var(--cp-ink);
+            background: var(--cp-bg) !important; color: var(--cp-ink);
             font-family: 'Inter', sans-serif; font-variant-numeric: tabular-nums;
         }}
         .block-container {{ max-width: 700px; padding: 0.55rem 0.65rem 4rem 0.65rem; }}
