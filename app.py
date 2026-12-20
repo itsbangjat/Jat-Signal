@@ -10,7 +10,7 @@ import requests
 import streamlit as st
 import streamlit.components.v1 as components
 
-APP_VERSION = "v2.56-alpha"
+APP_VERSION = "v2.57-alpha"
 MYT = timezone(timedelta(hours=8))
 FIXED_RELEARN_WINDOW = 160
 SIGNAL_TTL = 600
@@ -29,11 +29,11 @@ CP_TP = "#00a8ff"
 CP_SL = "#ff1744"
 
 ECON_CALENDAR_EVENTS = [
-    {"day": "Mon 21 Dec", "code": "CN/US", "event": "PBOC LPR & Thin Holiday Liquidity", "impact": "LOW-MED", "risk_mult": 0.92},
-    {"day": "Tue 22 Dec", "code": "GB/US", "event": "UK Final Q3 GDP & US Conf. Board", "impact": "MED", "risk_mult": 0.88},
-    {"day": "Wed 23 Dec", "code": "US", "event": "US Final Q3 GDP, Durables & Core PCE", "impact": "HIGH", "risk_mult": 0.72},
-    {"day": "Thu 24 Dec", "code": "US/EU", "event": "Christmas Eve Early Close & Claims", "impact": "MED-HIGH", "risk_mult": 0.78},
-    {"day": "Fri 25 Dec", "code": "GLOBAL", "event": "Christmas Holiday Liquidity Freeze", "impact": "HIGH", "risk_mult": 0.65},
+    {"day": "Mon 21 Dec", "code": "CN/US", "event": "PBOC LPR & Holiday Liquidity", "impact": "LOW-MED", "risk_mult": 0.92},
+    {"day": "Tue 22 Dec", "code": "GB/US", "event": "UK Q3 GDP & US Conf. Board", "impact": "MED", "risk_mult": 0.88},
+    {"day": "Wed 23 Dec", "code": "US", "event": "US Final Q3 GDP & Core PCE", "impact": "HIGH", "risk_mult": 0.72},
+    {"day": "Thu 24 Dec", "code": "US/EU", "event": "Christmas Eve Early Close", "impact": "MED-HIGH", "risk_mult": 0.78},
+    {"day": "Fri 25 Dec", "code": "GLOBAL", "event": "Christmas Market Closure", "impact": "HIGH", "risk_mult": 0.65},
 ]
 
 st.set_page_config(
@@ -162,10 +162,18 @@ def get_active_calendar_guard(now_myt: datetime) -> dict:
     return {**ev, "shock_flag": ev["impact"] in ("HIGH", "MED-HIGH")}
 
 
-def hud_label(code: str, title: str, meta: str = "", target_epoch: int | None = None, prefix: str = ""):
+def _fmt_countdown(target_epoch: int, now_epoch: int, prefix: str) -> str:
+    rem = max(0, target_epoch - now_epoch)
+    h, m_rem = divmod(rem, 3600)
+    m, s = divmod(m_rem, 60)
+    txt = f"{h:02d}:{m:02d}:{s:02d}" if h > 0 else f"{m:02d}:{s:02d}"
+    return f"{prefix} {txt}"
+
+
+def hud_label(code: str, title: str, meta: str = "", target_epoch: int | None = None, prefix: str = "", now_epoch: int = 0):
     if target_epoch is not None:
-        uid = f"cd_{code}_{target_epoch}"
-        meta_html = f"<span id='{uid}' class='cp-meta' data-target='{target_epoch}' data-prefix='{prefix}'>{prefix} --:--</span>"
+        meta_txt = _fmt_countdown(target_epoch, now_epoch, prefix)
+        meta_html = f"<span class='cp-meta'>{meta_txt}</span>"
     else:
         meta_html = f"<span class='cp-meta'>{meta}</span>" if meta else ""
     st.markdown(
@@ -199,9 +207,9 @@ def fetch_muar_weather() -> tuple[str, str]:
         }
         icon, cond = mapping.get(code, ("☁", "WX"))
         temp_str = f"{float(temp):.0f}°C" if temp is not None else "—"
-        return f"{icon} MUAR, JOHOR {temp_str}", cond
+        return f"{icon} MUAR {temp_str}", cond
     except Exception:
-        return "☁ MUAR, JOHOR —", "WX"
+        return "☁ MUAR —", "WX"
 
 
 def render_top_wx_clock(wx_label: str, wx_cond: str, accent_color: str):
@@ -211,18 +219,14 @@ def render_top_wx_clock(wx_label: str, wx_cond: str, accent_color: str):
       <style>
         body {{ margin:0; background:transparent; font-family:'JetBrains Mono',monospace; font-variant-numeric:tabular-nums; }}
         .wx {{
-          display:flex; justify-content:space-between; align-items:center; gap:8px;
-          background:
-            radial-gradient(ellipse 90% 60% at 15% 0%, rgba(252,238,10,0.14), transparent 60%),
-            repeating-linear-gradient(0deg, rgba(252,238,10,0.025) 0px, rgba(252,238,10,0.025) 1px, transparent 1px, transparent 4px),
-            linear-gradient(180deg, #090c12 0%, #020305 60%, #000000 100%);
-          border-left:4px solid {accent_color};
-          border-top:1px solid rgba(252,238,10,0.42); border-right:1px solid rgba(252,238,10,0.16); border-bottom:1px solid rgba(252,238,10,0.22);
-          border-radius:4px; padding:7px 12px; color:#e6edf7;
+          display:flex; justify-content:space-between; align-items:center; gap:6px;
+          background:linear-gradient(180deg, #090c12 0%, #020305 60%, #000000 100%);
+          border-left:4px solid {accent_color}; border:1px solid rgba(252,238,10,0.22);
+          border-radius:4px; padding:7px 11px; color:#e6edf7;
         }}
-        .wx-l {{ display:flex; align-items:center; gap:7px; font-size:0.68rem; font-weight:700; white-space:nowrap; }}
-        .wx-tag {{ font-size:0.54rem; color:#8b9bb4; border:1px solid rgba(252,238,10,0.25); padding:1px 5px; }}
-        .wx-clk {{ font-family:'Orbitron',sans-serif; font-size:0.78rem; font-weight:800; color:{accent_color}; white-space:nowrap; }}
+        .wx-l {{ display:flex; align-items:center; gap:6px; font-size:clamp(0.60rem, 2.2vw, 0.70rem); font-weight:700; white-space:nowrap; }}
+        .wx-tag {{ font-size:0.52rem; color:#8b9bb4; border:1px solid rgba(252,238,10,0.25); padding:1px 5px; }}
+        .wx-clk {{ font-family:'Orbitron',sans-serif; font-size:clamp(0.68rem, 2.5vw, 0.80rem); font-weight:800; color:{accent_color}; white-space:nowrap; }}
       </style>
     </head><body>
       <div class="wx">
@@ -259,7 +263,7 @@ def fetch_seed_bid(key: str, fallback_bid: float) -> tuple[float, str]:
     return fallback_bid, cfg["ws_label"] or "REST"
 
 
-def render_live_bid_feed(seed_bid, accent, mt5_symbol, ws_stream, digits, tf_str, bar_secs):
+def render_live_bid_feed(seed_bid, mt5_symbol, ws_stream, digits, tf_str, bar_secs):
     seed_str = fmt_mt5(seed_bid, digits)
     html = f"""
     <!DOCTYPE html><html><head>
@@ -267,30 +271,27 @@ def render_live_bid_feed(seed_bid, accent, mt5_symbol, ws_stream, digits, tf_str
       <style>
         body {{ margin:0; background:transparent; font-family:'JetBrains Mono',monospace; color:#eef3fa; font-variant-numeric:tabular-nums; }}
         .cp-feed {{
-          background:
-            repeating-linear-gradient(0deg, rgba(255,255,255,0.02) 0px, rgba(255,255,255,0.02) 1px, transparent 1px, transparent 4px),
-            linear-gradient(180deg, #090c12 0%, #020305 55%, #000000 100%);
-          border-left:4px solid {CP_TEAL};
-          border-top:1px solid rgba(255,255,255,0.12); border-right:1px solid rgba(255,255,255,0.08); border-bottom:1px solid rgba(255,255,255,0.10);
-          border-radius:4px; padding:11px 13px; transition:border-left-color 0.14s ease;
+          background:linear-gradient(180deg, #090c12 0%, #020305 55%, #000000 100%);
+          border-left:4px solid {CP_TEAL}; border:1px solid rgba(255,255,255,0.12);
+          border-radius:4px; padding:10px 12px; transition:border-left-color 0.14s ease;
         }}
         .cp-feed.is-up {{ border-left-color:{CP_TEAL}; }}
         .cp-feed.is-dn {{ border-left-color:{CP_SL}; }}
-        .top-row {{ display:flex; justify-content:space-between; align-items:flex-start; gap:10px; }}
-        .sym {{ font-family:'Orbitron',sans-serif; font-size:0.70rem; font-weight:800; letter-spacing:0.12em; color:#eef3fa; }}
-        .price-line {{ display:flex; align-items:baseline; gap:10px; margin-top:3px; }}
-        .bid {{ font-family:'Orbitron',sans-serif; font-size:1.78rem; font-weight:900; line-height:1.06; color:{CP_TEAL}; }}
+        .top-row {{ display:flex; justify-content:space-between; align-items:flex-start; gap:8px; }}
+        .sym {{ font-family:'Orbitron',sans-serif; font-size:0.68rem; font-weight:800; letter-spacing:0.10em; color:#eef3fa; }}
+        .price-line {{ display:flex; align-items:baseline; gap:8px; margin-top:2px; flex-wrap:wrap; }}
+        .bid {{ font-family:'Orbitron',sans-serif; font-size:clamp(1.32rem, 5.2vw, 1.76rem); font-weight:900; line-height:1.08; color:{CP_TEAL}; }}
         .cp-feed.is-up .bid {{ color:{CP_TEAL}; }}
         .cp-feed.is-dn .bid {{ color:{CP_SL}; }}
-        .delta {{ display:none; font-size:0.74rem; font-weight:700; }}
+        .delta {{ display:none; font-size:0.70rem; font-weight:700; }}
         .cp-feed.is-up .delta {{ display:inline; color:{CP_TEAL}; }}
         .cp-feed.is-dn .delta {{ display:inline; color:{CP_SL}; }}
         .cd-pill {{
-          font-family:'JetBrains Mono',monospace; font-size:0.74rem; font-weight:700; color:#eef3fa;
-          background:rgba(0,0,0,0.88); border:1px solid rgba(255,255,255,0.22); padding:4px 9px; border-radius:3px; white-space:nowrap;
+          font-family:'JetBrains Mono',monospace; font-size:0.72rem; font-weight:700; color:#eef3fa;
+          background:rgba(0,0,0,0.88); border:1px solid rgba(255,255,255,0.22); padding:3px 8px; border-radius:3px; white-space:nowrap;
         }}
-        .bar-wrap {{ margin-top:8px; display:flex; align-items:center; gap:9px; background:rgba(0,0,0,0.72); border:1px solid rgba(255,255,255,0.10); padding:4px 8px; }}
-        .bar-lbl {{ font-size:0.60rem; font-weight:700; letter-spacing:0.08em; color:#eef3fa; white-space:nowrap; }}
+        .bar-wrap {{ margin-top:8px; display:flex; align-items:center; gap:8px; background:rgba(0,0,0,0.72); border:1px solid rgba(255,255,255,0.10); padding:4px 8px; }}
+        .bar-lbl {{ font-size:0.58rem; font-weight:700; letter-spacing:0.06em; color:#eef3fa; white-space:nowrap; }}
         .track {{ flex:1; height:5px; background:rgba(15,23,42,0.95); overflow:hidden; }}
         .fill {{ height:100%; width:0%; background:linear-gradient(90deg, {CP_TEAL} 0%, {CP_SL} 100%); transition:width 0.3s linear; }}
       </style>
@@ -353,26 +354,21 @@ def render_signal_card_and_timer(symbol, signal, confidence, strategy, issued_ep
       <style>
         body {{ margin:0; background:transparent; font-family:'JetBrains Mono',monospace; font-variant-numeric:tabular-nums; }}
         .sig {{
-          display:flex; justify-content:space-between; align-items:center; gap:10px;
-          background:
-            radial-gradient(ellipse 90% 60% at 15% 0%, rgba(252,238,10,0.14), transparent 60%),
-            repeating-linear-gradient(0deg, rgba(252,238,10,0.025) 0px, rgba(252,238,10,0.025) 1px, transparent 1px, transparent 4px),
-            linear-gradient(180deg, #090c12 0%, #020305 60%, #000000 100%);
-          border-left:4px solid {label_color};
-          border-top:1px solid {label_color}; border-right:1px solid rgba(252,238,10,0.20); border-bottom:1px solid rgba(252,238,10,0.20);
+          display:flex; justify-content:space-between; align-items:center; gap:8px;
+          background:linear-gradient(180deg, #090c12 0%, #020305 60%, #000000 100%);
+          border-left:4px solid {label_color}; border:1px solid rgba(252,238,10,0.20);
           border-radius:4px; padding:8px 12px;
         }}
-        .sym {{ font-size:0.58rem; color:#8b9bb4; }}
-        .dir {{ font-family:'Orbitron',sans-serif; font-size:1.24rem; font-weight:900; color:{label_color}; line-height:1.1; }}
-        .r {{ text-align:right; }}
-        .conf {{ font-size:0.74rem; font-weight:700; color:{label_color}; }}
-        .strat {{ font-size:0.58rem; color:#e6edf7; }}
-        .clk {{ font-size:0.54rem; color:#8b9bb4; }}
+        .sym {{ font-size:0.56rem; color:#8b9bb4; }}
+        .dir {{ font-family:'Orbitron',sans-serif; font-size:clamp(1.05rem, 4.4vw, 1.24rem); font-weight:900; color:{label_color}; line-height:1.1; }}
+        .r {{ text-align:right; min-width:0; }}
+        .conf {{ font-size:0.72rem; font-weight:700; color:{label_color}; }}
+        .strat {{ font-size:0.56rem; color:#e6edf7; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; max-width:190px; }}
+        .clk {{ font-size:0.52rem; color:#8b9bb4; }}
         .strip {{
           display:flex; justify-content:space-between; align-items:center;
           background:linear-gradient(180deg, #090c12 0%, #000000 100%);
-          border-left:2px solid {label_color}; border:1px solid rgba(252,238,10,0.14);
-          border-radius:3px; padding:4px 10px; margin-top:4px; font-size:0.56rem; color:#8b9bb4;
+          border:1px solid rgba(252,238,10,0.14); border-radius:3px; padding:4px 10px; margin-top:4px; font-size:0.55rem; color:#8b9bb4;
         }}
         .val {{ color:{label_color}; font-weight:700; letter-spacing:0.05em; }}
       </style>
@@ -412,7 +408,7 @@ news_bias = st.sidebar.selectbox(
 auto_refresh = st.sidebar.selectbox("Sync", ["Off", "30s", "1m", "5m"], index=1)
 run_every_val = None if auto_refresh == "Off" else auto_refresh
 
-# --- Theme Stylesheet (Clean Gaps, Zero Clipping, Balanced HUD) ---
+# --- Theme Stylesheet (Universal Mobile Fit & Consistent Gaps) ---
 st.markdown(
     f"""
     <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;600;700&family=Orbitron:wght@600;800;900&family=JetBrains+Mono:wght@500;700&display=swap" rel="stylesheet">
@@ -420,85 +416,83 @@ st.markdown(
         .stApp, [data-testid="stAppViewContainer"] {{
             --cp-bg: radial-gradient(ellipse 95% 32% at 50% 0%, rgba(252, 238, 10, 0.12) 0%, rgba(252, 238, 10, 0.03) 38%, rgba(0, 0, 0, 0) 72%),
                      linear-gradient(180deg, #070600 0%, #020202 28%, #000000 100%);
-            --cp-hud-surface:
-                radial-gradient(ellipse 90% 60% at 15% 0%, rgba(252,238,10,0.14), transparent 60%),
-                repeating-linear-gradient(0deg, rgba(252,238,10,0.025) 0px, rgba(252,238,10,0.025) 1px, transparent 1px, transparent 4px),
-                linear-gradient(180deg, #090c12 0%, #020305 60%, #000000 100%);
+            --cp-hud-surface: linear-gradient(180deg, #090c12 0%, #020305 60%, #000000 100%);
             --cp-ink: #e6edf7; --cp-muted: #8b9bb4;
             --cp-line: rgba(252, 238, 10, 0.24);
             --cp-yellow: {CP_YELLOW}; --cp-teal: {CP_TEAL}; --cp-tp: {CP_TP}; --cp-sl: {CP_SL};
             background: var(--cp-bg) !important; color: var(--cp-ink);
             font-family: 'Inter', sans-serif; font-variant-numeric: tabular-nums;
+            overflow-x: hidden;
         }}
-        .block-container {{ max-width: 720px; padding: 0.75rem 0.75rem 3.8rem 0.75rem; }}
-        [data-testid="stVerticalBlock"] {{ gap: 0.62rem !important; }}
-        [data-testid="stElementContainer"] {{ margin: 0 !important; }}
+        .block-container {{ max-width: 720px; width: 100%; padding: 0.65rem 0.6rem 4rem 0.6rem; overflow-x: hidden; }}
+        [data-testid="stVerticalBlock"] {{ gap: 0.55rem !important; }}
+        [data-testid="stElementContainer"] {{ margin: 0 !important; width: 100% !important; }}
         .cp-hdr {{
-            display:flex; justify-content:space-between; align-items:center;
+            display:flex; justify-content:space-between; align-items:center; gap:8px;
             background: var(--cp-hud-surface);
             border-left:4px solid var(--cp-yellow); border-top:1px solid rgba(252,238,10,0.42); border-bottom:2px solid var(--cp-yellow);
-            border-radius:4px; padding:10px 13px;
+            border-radius:4px; padding:10px 12px;
         }}
-        .cp-ver-pill {{ font-family:'JetBrains Mono',monospace; font-size:0.60rem; font-weight:700; color:var(--cp-ink); background:rgba(255,255,255,0.05); border:1px solid var(--cp-line); padding:2px 7px; }}
-        .cp-brand {{ font-family:'Orbitron',sans-serif; font-size:0.94rem; font-weight:900; letter-spacing:0.06em; }}
+        .cp-ver-pill {{ font-family:'JetBrains Mono',monospace; font-size:0.58rem; font-weight:700; color:var(--cp-ink); background:rgba(255,255,255,0.05); border:1px solid var(--cp-line); padding:2px 7px; white-space:nowrap; }}
+        .cp-brand {{ font-family:'Orbitron',sans-serif; font-size:clamp(0.78rem, 3.2vw, 0.94rem); font-weight:900; letter-spacing:0.05em; }}
         .cp-sess {{
-            display:flex; justify-content:space-between; align-items:center;
+            display:flex; justify-content:space-between; align-items:center; gap:8px;
             background: var(--cp-hud-surface);
             border-left:4px solid var(--cp-yellow); border:1px solid var(--cp-line);
-            border-radius:4px; padding:8px 13px;
-            font-family:'Orbitron',sans-serif; font-size:0.84rem; font-weight:800;
+            border-radius:4px; padding:8px 12px;
+            font-family:'Orbitron',sans-serif; font-size:clamp(0.70rem, 2.8vw, 0.84rem); font-weight:800;
         }}
         .cp-live-pill {{
             color:{CP_LIVE_RED}; border:1px solid rgba(255,23,68,0.45);
-            background:rgba(255,23,68,0.10); padding:2px 8px; font-size:0.66rem; letter-spacing:0.06em;
+            background:rgba(255,23,68,0.10); padding:2px 7px; font-size:0.62rem; letter-spacing:0.05em; white-space:nowrap;
         }}
-        .cp-sec {{ display:flex; align-items:center; gap:8px; padding-top:4px; width:100%; }}
-        .cp-code {{ font-family:'JetBrains Mono',monospace; font-size:0.68rem; font-weight:700; color:var(--cp-yellow); }}
-        .cp-title {{ font-family:'Orbitron',sans-serif; font-size:0.78rem; font-weight:800; letter-spacing:0.10em; text-transform:uppercase; }}
-        .cp-meta {{ margin-left:auto; font-family:'JetBrains Mono',monospace; font-size:0.60rem; color:var(--cp-muted); white-space:nowrap; }}
-        .cp-levels, .cp-perf-6 {{ display:grid; grid-template-columns:repeat(6,1fr); gap:6px; }}
+        .cp-sec {{ display:flex; align-items:center; gap:7px; padding-top:2px; width:100%; min-width:0; }}
+        .cp-code {{ font-family:'JetBrains Mono',monospace; font-size:0.66rem; font-weight:700; color:var(--cp-yellow); flex:0 0 auto; }}
+        .cp-title {{ font-family:'Orbitron',sans-serif; font-size:clamp(0.70rem, 2.6vw, 0.78rem); font-weight:800; letter-spacing:0.08em; text-transform:uppercase; white-space:nowrap; }}
+        .cp-meta {{ margin-left:auto; font-family:'JetBrains Mono',monospace; font-size:clamp(0.52rem, 1.9vw, 0.60rem); color:var(--cp-muted); white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }}
+        .cp-levels, .cp-perf-6 {{ display:grid; grid-template-columns:repeat(6, minmax(0, 1fr)); gap:5px; width:100%; }}
         @media (max-width:640px) {{
-            .cp-levels, .cp-perf-6 {{ grid-template-columns:repeat(3,1fr); }}
+            .cp-levels, .cp-perf-6 {{ grid-template-columns:repeat(3, minmax(0, 1fr)); }}
         }}
         .cp-lvl {{
             background: var(--cp-hud-surface); border:1px solid var(--cp-line);
-            border-radius:4px; padding:7px 5px; text-align:center;
+            border-radius:4px; padding:6px 4px; text-align:center; min-width:0;
         }}
         .cp-lvl-exec {{ border-color:var(--cp-yellow); }}
         .cp-lvl-entry {{ border-color:var(--cp-teal); }}
         .cp-lvl-tp {{ border-color:{CP_TP}; }}
         .cp-lvl-sl {{ border-color:{CP_SL}; }}
-        .cp-lvl-k {{ font-family:'JetBrains Mono',monospace; font-size:0.52rem; color:var(--cp-muted); letter-spacing:0.05em; }}
-        .cp-lvl-v {{ font-family:'JetBrains Mono',monospace; font-size:0.80rem; font-weight:700; margin-top:2px; }}
+        .cp-lvl-k {{ font-family:'JetBrains Mono',monospace; font-size:0.50rem; color:var(--cp-muted); letter-spacing:0.04em; white-space:nowrap; }}
+        .cp-lvl-v {{ font-family:'JetBrains Mono',monospace; font-size:clamp(0.68rem, 2.4vw, 0.80rem); font-weight:700; margin-top:2px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }}
         .cp-tab-panel {{
             background: var(--cp-hud-surface);
             border-left:4px solid var(--cp-teal);
-            border-top:1px solid rgba(45,212,191,0.22); border-right:1px solid rgba(252,238,10,0.12); border-bottom:1px solid rgba(252,238,10,0.14);
-            border-radius:4px; padding:11px 13px;
-            font-family:'JetBrains Mono',monospace; font-size:0.62rem; line-height:1.55;
+            border:1px solid rgba(45,212,191,0.20);
+            border-radius:4px; padding:10px 12px;
+            font-family:'JetBrains Mono',monospace; font-size:clamp(0.58rem, 2.1vw, 0.62rem); line-height:1.52;
         }}
-        .cp-tab-top {{ display:flex; justify-content:space-between; align-items:center; margin-bottom:7px; padding-bottom:6px; border-bottom:1px solid rgba(255,255,255,0.08); }}
-        .cp-tab-sym {{ font-family:'Orbitron',sans-serif; font-size:0.76rem; font-weight:800; color:var(--cp-yellow); }}
-        .cp-tab-act {{ font-family:'Orbitron',sans-serif; font-size:0.64rem; font-weight:900; padding:2px 8px; border:1px solid; border-radius:3px; }}
-        .cp-tab-row {{ margin-top:5px; }}
+        .cp-tab-top {{ display:flex; justify-content:space-between; align-items:center; gap:8px; margin-bottom:6px; padding-bottom:5px; border-bottom:1px solid rgba(255,255,255,0.08); }}
+        .cp-tab-sym {{ font-family:'Orbitron',sans-serif; font-size:0.72rem; font-weight:800; color:var(--cp-yellow); }}
+        .cp-tab-act {{ font-family:'Orbitron',sans-serif; font-size:0.60rem; font-weight:900; padding:2px 7px; border:1px solid; border-radius:3px; white-space:nowrap; }}
+        .cp-tab-row {{ margin-top:4px; word-break:break-word; }}
         .cp-tab-row b {{ color:var(--cp-teal); }}
-        .cp-train-grid {{ display:grid; grid-template-columns:repeat(2,1fr); gap:6px; font-family:'JetBrains Mono',monospace; }}
-        @media (max-width:560px) {{ .cp-train-grid {{ grid-template-columns:1fr; }} }}
+        .cp-train-grid {{ display:grid; grid-template-columns:repeat(2, minmax(0, 1fr)); gap:6px; font-family:'JetBrains Mono',monospace; }}
+        @media (max-width:560px) {{ .cp-train-grid {{ grid-template-columns:minmax(0, 1fr); }} }}
         .cp-train-box {{
             background: var(--cp-hud-surface); border:1px solid var(--cp-line);
-            border-radius:4px; padding:8px 10px;
+            border-radius:4px; padding:7px 10px; min-width:0;
         }}
-        .cp-train-k {{ font-size:0.54rem; color:var(--cp-muted); text-transform:uppercase; }}
-        .cp-train-v {{ font-size:0.69rem; font-weight:700; color:var(--cp-ink); margin-top:2px; }}
+        .cp-train-k {{ font-size:0.52rem; color:var(--cp-muted); text-transform:uppercase; }}
+        .cp-train-v {{ font-size:0.66rem; font-weight:700; color:var(--cp-ink); margin-top:2px; word-break:break-word; }}
         .cp-cal-box {{
             background:rgba(9,12,18,0.92); border-left:3px solid {CP_YELLOW};
-            border-top:1px solid rgba(252,238,10,0.18); border-radius:4px;
-            padding:9px 12px; font-family:'JetBrains Mono',monospace; font-size:0.60rem; line-height:1.5;
+            border:1px solid rgba(252,238,10,0.18); border-radius:4px;
+            padding:8px 11px; font-family:'JetBrains Mono',monospace; font-size:0.58rem; line-height:1.48; word-break:break-word;
         }}
         div[data-testid="stSegmentedControl"] button {{
             border-radius:4px !important; font-family:'JetBrains Mono',monospace !important;
-            font-size:0.64rem !important; background: var(--cp-hud-surface) !important;
-            border-color:var(--cp-line) !important; padding:0.28rem 0.42rem !important;
+            font-size:clamp(0.56rem, 2.0vw, 0.64rem) !important; background: var(--cp-hud-surface) !important;
+            border-color:var(--cp-line) !important; padding:0.26rem 0.30rem !important; min-width:0 !important;
         }}
         div[data-testid="stSegmentedControl"] button:hover {{ border-color:{CP_YELLOW} !important; }}
         div[data-testid="stSegmentedControl"] button[aria-checked="true"],
@@ -509,11 +503,11 @@ st.markdown(
         div[data-testid="stSegmentedControl"] button[aria-checked="true"] *,
         div[data-testid="stSegmentedControl"] button[aria-pressed="true"] *,
         div[data-testid="stSegmentedControl"] button[data-selected="true"] * {{ color:#070a12 !important; }}
-        .st-key-floating_refresh_btn {{ position:fixed; bottom:14px; left:14px; z-index:9999; width:auto !important; }}
+        .st-key-floating_refresh_btn {{ position:fixed; bottom:12px; left:12px; z-index:9999; width:auto !important; }}
         .st-key-floating_refresh_btn button {{
-            width:auto !important; padding:7px 14px !important; border-radius:4px !important;
+            width:auto !important; padding:7px 13px !important; border-radius:4px !important;
             background:{CP_YELLOW} !important; color:#070a12 !important; border:1px solid {CP_YELLOW} !important;
-            font-family:'Orbitron',sans-serif !important; font-size:0.66rem !important; font-weight:900 !important;
+            font-family:'Orbitron',sans-serif !important; font-size:0.64rem !important; font-weight:900 !important;
             box-shadow:0 6px 20px rgba(0,0,0,0.65);
         }}
     </style>
@@ -969,7 +963,7 @@ def build_market_tabs_data(tf: str, risk_key: str, account_mode: str, news_bias_
             "candle": cm["model"], "body_pct": cm["body_pct"], "candle_reading": cm["reading"],
             "strategy": top_strat, "hit_rate": f"{top_hr:.0f}%", "forecast": forecast_txt,
             "r1h": fmt_mt5(atr * 1.4, digits), "r24h": fmt_mt5(atr * 4.8, digits), "r48h": fmt_mt5(atr * 7.5, digits),
-            "thought": f"{cfg['mt5_symbol']} sits at {fmt_mt5(cur_px, digits)} with 1D {d1_txt} structure, RSI {rsi_v:.0f}, and ADX {adx_v:.0f}.",
+            "thought": f"{cfg['mt5_symbol']} at {fmt_mt5(cur_px, digits)} · 1D {d1_txt} · RSI {rsi_v:.0f} · ADX {adx_v:.0f}.",
         }
     return out
 
@@ -990,9 +984,8 @@ def render_slim_chart(df: pd.DataFrame, digits: int, tf_sec: int):
       <style>
         body{{margin:0;background:transparent;}}
         .lw-hud{{
-          height:208px;width:100%;
-          border-left:4px solid {CP_YELLOW}; border-top:1px solid rgba(252,238,10,0.42);
-          border-right:1px solid rgba(252,238,10,0.18); border-bottom:1px solid rgba(252,238,10,0.22);
+          height:204px;width:100%;
+          border-left:4px solid {CP_YELLOW}; border:1px solid rgba(252,238,10,0.22);
           border-radius:4px; background:#04060a;overflow:hidden;
         }}
         #lw_wrap{{height:100%;width:100%;}}
@@ -1001,7 +994,7 @@ def render_slim_chart(df: pd.DataFrame, digits: int, tf_sec: int):
       <div class="lw-hud"><div id="lw_wrap"></div></div>
       <script>
         const el=document.getElementById('lw_wrap');
-        const chart=LightweightCharts.createChart(el,{{width:el.clientWidth,height:208,layout:{{background:{{type:'solid',color:'#04060a'}},textColor:'#8b9bb4',fontSize:10}},grid:{{vertLines:{{color:'rgba(252,238,10,0.07)'}},horzLines:{{color:'rgba(252,238,10,0.07)'}}}},rightPriceScale:{{borderVisible:false}},timeScale:{{borderVisible:false,timeVisible:true,secondsVisible:false}},crosshair:{{mode:0}}}});
+        const chart=LightweightCharts.createChart(el,{{width:el.clientWidth,height:204,layout:{{background:{{type:'solid',color:'#04060a'}},textColor:'#8b9bb4',fontSize:10}},grid:{{vertLines:{{color:'rgba(252,238,10,0.07)'}},horzLines:{{color:'rgba(252,238,10,0.07)'}}}},rightPriceScale:{{borderVisible:false}},timeScale:{{borderVisible:false,timeVisible:true,secondsVisible:false}},crosshair:{{mode:0}}}});
         const cs=chart.addCandlestickSeries({{upColor:'{CP_TEAL}',downColor:'{CP_SL}',borderUpColor:'{CP_TEAL}',borderDownColor:'{CP_SL}',wickUpColor:'{CP_TEAL}',wickDownColor:'{CP_SL}'}});
         cs.setData({json.dumps(candles)});
         chart.addLineSeries({{color:'{CP_YELLOW}',lineWidth:1.5,priceLineVisible:false}}).setData({json.dumps(ema9)});
@@ -1011,11 +1004,12 @@ def render_slim_chart(df: pd.DataFrame, digits: int, tf_sec: int):
       </script>
     </body></html>
     """
-    components.html(html, height=216)
+    components.html(html, height=212)
 
 
 # --- Header Weather (Muar, Johor) + Clock ---
 now_myt = datetime.now(MYT)
+now_epoch = int(time.time())
 cal_guard = get_active_calendar_guard(now_myt)
 wx_lbl, wx_cond = fetch_muar_weather()
 render_top_wx_clock(wx_lbl, wx_cond, CP_YELLOW)
@@ -1046,7 +1040,6 @@ p = RISK_PRESETS[risk_profile]
 risk_reward = p["rr"]
 _, _, bar_secs = TF_CFG[timeframe]
 
-now_epoch = int(time.time())
 epoch_10m = now_epoch // SIGNAL_TTL
 epoch_30m = now_epoch // LEARNING_TTL
 epoch_5m = now_epoch // SUMMARY_TTL
@@ -1077,7 +1070,7 @@ if "running_signal_log" not in st.session_state:
 
 # --- 05: Live Feed ---
 hud_label("05", "Live Feed")
-render_live_bid_feed(bid_price, asset_cfg["accent"], mt5_symbol, asset_cfg["ws_stream"], mt5_digits, timeframe, bar_secs)
+render_live_bid_feed(bid_price, mt5_symbol, asset_cfg["ws_stream"], mt5_digits, timeframe, bar_secs)
 
 sig_pack = evaluate_10m_signal_pack(
     asset_key, timeframe, risk_profile, account_mode,
@@ -1103,14 +1096,15 @@ if sig_pack["smart_sl"] is not None:
         unsafe_allow_html=True,
     )
 
-# Record signals into append-only archive (7d post-close reset)
+# Register new 10m signals & re-evaluate open signals against live bid/ask
 log = st.session_state["running_signal_log"]
+by_id = {x["id"]: i for i, x in enumerate(log)}
+latest_logged_tag = "NONE"
+
 for k_m, cfg_m in ASSETS.items():
     sym_m = cfg_m["mt5_symbol"]
     if k_m == asset_key:
-        sig_m, sl_m, tp1_m, tp3_m, strat_m, issued_m = (
-            sig_pack["signal"], sig_pack["smart_sl"], sig_pack["tp1"], sig_pack["tp3"], strategy_name, sig_pack["issued_epoch_ms"],
-        )
+        pack_m = sig_pack
         bid_m, ask_m = bid_price, ask_price
     else:
         sp_m = cfg_m["mt5_spread_pts"] * cfg_m["mt5_point"]
@@ -1119,41 +1113,50 @@ for k_m, cfg_m in ASSETS.items():
             asset_studies.get(k_m, {}).get("strategy", STRATEGY_NAMES[0]),
             ml_up_prob, mtf_align, d1_bias, mtf_skill, mtf_ready_pct, news_weight, news_bias, cal_guard["risk_mult"], epoch_10m,
         )
-        sig_m, sl_m, tp1_m, tp3_m, strat_m, issued_m = (
-            pack_m["signal"], pack_m["smart_sl"], pack_m["tp1"], pack_m["tp3"], pack_m["strategy"], pack_m["issued_epoch_ms"],
-        )
         c_m, _ = fetch_candles(k_m, timeframe)
         bid_m, _ = fetch_seed_bid(k_m, round_mt5(float(c_m["Close"].iloc[-1]), cfg_m["mt5_digits"]))
         ask_m = round_mt5(bid_m + sp_m, cfg_m["mt5_digits"])
 
+    sig_m = pack_m["signal"]
+    sl_m, tp1_m, tp3_m = pack_m["smart_sl"], pack_m["tp1"], pack_m["tp3"]
     if sig_m in ("BUY", "SELL") and sl_m is not None:
-        sig_id = f"{sym_m}_{timeframe}_{risk_profile}_{account_mode}_{sig_m}_{issued_m}"
-        if not any(x["id"] == sig_id for x in log):
-            status_est, r_est = "BREAK EVEN", 0.0
-            if sig_m == "BUY":
-                if bid_m <= sl_m:
-                    status_est, r_est = "SL HIT", -1.0
-                elif tp3_m is not None and bid_m >= tp3_m:
-                    status_est, r_est = "TP HIT", risk_reward * 1.20
-                elif tp1_m is not None and bid_m >= tp1_m:
-                    status_est, r_est = "TP1 HIT", risk_reward * 0.38
-            else:
-                if ask_m >= sl_m:
-                    status_est, r_est = "SL HIT", -1.0
-                elif tp3_m is not None and ask_m <= tp3_m:
-                    status_est, r_est = "TP HIT", risk_reward * 1.20
-                elif tp1_m is not None and ask_m <= tp1_m:
-                    status_est, r_est = "TP1 HIT", risk_reward * 0.38
-            log.append({
-                "id": sig_id, "Epoch": now_epoch, "Timestamp": now_myt.strftime("%Y-%m-%d %H:%M"),
-                "Asset": sym_m, "TF": timeframe, "Risk": risk_profile, "Strategy": strat_m,
-                "Status": status_est, "R_PnL": r_est,
-            })
-st.session_state["running_signal_log"] = log
+        sig_id = f"{sym_m}_{timeframe}_{risk_profile}_{account_mode}_{sig_m}_{epoch_10m}"
+        status_est, r_est = "BREAK EVEN", 0.0
+        if sig_m == "BUY":
+            if bid_m <= sl_m:
+                status_est, r_est = "SL HIT", -1.0
+            elif tp3_m is not None and bid_m >= tp3_m:
+                status_est, r_est = "TP HIT", risk_reward * 1.20
+            elif tp1_m is not None and bid_m >= tp1_m:
+                status_est, r_est = "TP1 HIT", risk_reward * 0.38
+        else:
+            if ask_m >= sl_m:
+                status_est, r_est = "SL HIT", -1.0
+            elif tp3_m is not None and ask_m <= tp3_m:
+                status_est, r_est = "TP HIT", risk_reward * 1.20
+            elif tp1_m is not None and ask_m <= tp1_m:
+                status_est, r_est = "TP1 HIT", risk_reward * 0.38
+
+        entry_obj = {
+            "id": sig_id, "Epoch": now_epoch, "Timestamp": now_myt.strftime("%H:%M"),
+            "Asset": sym_m, "TF": timeframe, "Risk": risk_profile, "Side": sig_m,
+            "Strategy": pack_m["strategy"], "Status": status_est, "R_PnL": r_est,
+        }
+        if sig_id in by_id:
+            prev_obj = log[by_id[sig_id]]
+            if prev_obj.get("Status") != "SL HIT" and prev_obj.get("Status") != "TP HIT":
+                log[by_id[sig_id]] = entry_obj
+        else:
+            log.append(entry_obj)
+            by_id[sig_id] = len(log) - 1
+        if k_m == asset_key:
+            latest_logged_tag = f"{sig_m} #{epoch_10m % 1000}"
+
+st.session_state["running_signal_log"] = log[-400:]
 run_df = pd.DataFrame(st.session_state["running_signal_log"])
 
 # --- 07: Performance ---
-hud_label("07", "Performance", f"ACTIVE: {asset_cfg['icon']} {mt5_symbol}")
+hud_label("07", "Performance", f"{asset_cfg['icon']} {mt5_symbol} · {latest_logged_tag}")
 perf_window = st.segmented_control(
     "Performance Window", ["TODAY", "YESTERDAY", "7 DAYS"], default="TODAY",
     key="perf_window_selector", width="stretch", label_visibility="collapsed",
@@ -1172,11 +1175,11 @@ else:
         view_df = run_df[run_df["Epoch"] >= now_epoch - 7 * 86400]
 
 sub_m = view_df[view_df["Asset"] == mt5_symbol] if (not view_df.empty and "Asset" in view_df.columns) else pd.DataFrame()
-sig_m = int(len(sub_m)) if len(sub_m) else 0
-tp_hit_m = int(sub_m["Status"].isin(["TP HIT", "TP1 HIT"]).sum()) if sig_m else 0
-sl_hit_m = int((sub_m["Status"] == "SL HIT").sum()) if sig_m else 0
-be_m = int(sub_m["Status"].isin(["BREAK EVEN", "OPEN"]).sum()) if sig_m else 0
-pips_m = float(sub_m["R_PnL"].sum()) * float(asset_cfg["pip_scale"]) if sig_m else 0.0
+sig_cnt = int(len(sub_m)) if len(sub_m) else 0
+tp_hit_m = int(sub_m["Status"].isin(["TP HIT", "TP1 HIT"]).sum()) if sig_cnt else 0
+sl_hit_m = int((sub_m["Status"] == "SL HIT").sum()) if sig_cnt else 0
+be_m = int(sub_m["Status"].isin(["BREAK EVEN", "OPEN"]).sum()) if sig_cnt else 0
+pips_m = float(sub_m["R_PnL"].sum()) * float(asset_cfg["pip_scale"]) if sig_cnt else 0.0
 p_str = f"{pips_m:+.1f}" if pips_m != 0 else "0.0"
 p_col = CP_TEAL if pips_m > 0 else (CP_SL if pips_m < 0 else "#cbd5e1")
 has_closed = (tp_hit_m + sl_hit_m) > 0
@@ -1187,7 +1190,7 @@ st.markdown(
     <div class="cp-perf-6">
         <div class="cp-lvl cp-lvl-entry"><div class="cp-lvl-k">PIPS</div><div class="cp-lvl-v" style="color:{p_col};">{p_str}</div></div>
         <div class="cp-lvl cp-lvl-exec"><div class="cp-lvl-k">WIN</div><div class="cp-lvl-v" style="color:{CP_YELLOW};">{wr_txt}</div></div>
-        <div class="cp-lvl cp-lvl-tp"><div class="cp-lvl-k">SIGNAL</div><div class="cp-lvl-v" style="color:{CP_TP};">{sig_m}</div></div>
+        <div class="cp-lvl cp-lvl-tp"><div class="cp-lvl-k">SIGNAL</div><div class="cp-lvl-v" style="color:{CP_TP};">{sig_cnt}</div></div>
         <div class="cp-lvl" style="border-color:{CP_OPEN_GREEN};"><div class="cp-lvl-k">TP HIT</div><div class="cp-lvl-v" style="color:{CP_OPEN_GREEN};">{tp_hit_m}</div></div>
         <div class="cp-lvl cp-lvl-sl"><div class="cp-lvl-k">SL HIT</div><div class="cp-lvl-v" style="color:{CP_SL};">{sl_hit_m}</div></div>
         <div class="cp-lvl cp-lvl-entry"><div class="cp-lvl-k">BREAK EVEN</div><div class="cp-lvl-v" style="color:{CP_TEAL};">{be_m}</div></div>
@@ -1202,7 +1205,7 @@ render_slim_chart(df, mt5_digits, bar_secs)
 
 # --- 09: Ai Summary (Clickable Market Tabs) ---
 tabs_data = build_market_tabs_data(timeframe, risk_profile, account_mode, news_bias, epoch_5m)
-hud_label("09", "Ai Summary", target_epoch=next_sum_epoch, prefix="REFRESH IN")
+hud_label("09", "Ai Summary", target_epoch=next_sum_epoch, prefix="SYNC", now_epoch=now_epoch)
 
 tab_key = st.segmented_control(
     "Summary Market Tab",
@@ -1223,16 +1226,16 @@ st.markdown(
             <span class="cp-tab-sym">{td['icon']} {td['symbol']} · {td['price']}</span>
             <span class="cp-tab-act" style="color:{acol};border-color:{acol};">{td['action']}</span>
         </div>
-        <div class="cp-tab-row"><b>Thoughts:</b> {td['thought']} Calendar cap: {cal_guard['risk_mult']*100:.0f}% ({cal_guard['event']}).</div>
-        <div class="cp-tab-row"><b>Candle Reading &amp; Strategy:</b> {td['candle']} ({td['body_pct']}% body) — {td['candle_reading']}</div>
-        <div class="cp-tab-row"><b>1h–48h Forecast &amp; Strategy:</b> {td['forecast']} via <b>{td['strategy']}</b> (hit {td['hit_rate']}, votes {td['votes']}). Envelopes: 1h ±{td['r1h']} · 24h ±{td['r24h']} · 48h ±{td['r48h']}.</div>
+        <div class="cp-tab-row"><b>Thoughts:</b> {td['thought']} Risk cap {cal_guard['risk_mult']*100:.0f}% ({cal_guard['event']}).</div>
+        <div class="cp-tab-row"><b>Candle Reading:</b> {td['candle']} ({td['body_pct']}% body) — {td['candle_reading']}</div>
+        <div class="cp-tab-row"><b>1h–48h Forecast:</b> {td['forecast']} via <b>{td['strategy']}</b> (hit {td['hit_rate']}, {td['votes']}). Range: 1h ±{td['r1h']} · 24h ±{td['r24h']} · 48h ±{td['r48h']}.</div>
     </div>
     """,
     unsafe_allow_html=True,
 )
 
 # --- 10: Ai Training Data Set + Economic Calendar Guard ---
-hud_label("10", "Ai Training Data Set", target_epoch=next_learn_epoch, prefix="RE-LEARN IN")
+hud_label("10", "Ai Training Data Set", target_epoch=next_learn_epoch, prefix="LEARN", now_epoch=now_epoch)
 pred_bias = "BUY EDGE" if ml_up_prob >= 0.54 else ("SELL EDGE" if ml_up_prob <= 0.46 else "NEUTRAL")
 gate_lbl = "READY" if mtf_ready_pct >= 52.0 else "HOLD"
 cal_lines = " · ".join(f"{e['day']} [{e['impact']}]" for e in ECON_CALENDAR_EVENTS)
@@ -1242,51 +1245,15 @@ st.markdown(
     <div class="cp-train-grid">
         <div class="cp-train-box"><div class="cp-train-k">Study &amp; Gate</div><div class="cp-train-v" style="color:{CP_TEAL};">{FIXED_RELEARN_WINDOW} bars · {gate_lbl} {mtf_ready_pct:.0f}% · CV {cv_acc:.0f}%</div></div>
         <div class="cp-train-box"><div class="cp-train-k">Guarded Confidence</div><div class="cp-train-v" style="color:{CP_YELLOW};">{evolved_conf:.1f}% ({conf_delta:+.1f}%) · {pred_bias}</div></div>
-        <div class="cp-train-box"><div class="cp-train-k">Skill &amp; Top Drivers</div><div class="cp-train-v">{mtf_skill} · {', '.join(top_indicators[:2])}</div></div>
-        <div class="cp-train-box"><div class="cp-train-k">Shock Guard</div><div class="cp-train-v" style="color:{CP_SL if cal_guard['shock_flag'] else CP_TEAL};">{'ACTIVE' if cal_guard['shock_flag'] else 'STANDBY'} · {cal_guard['risk_mult']*100:.0f}% Risk Cap</div></div>
+        <div class="cp-train-box"><div class="cp-train-k">Skill &amp; Drivers</div><div class="cp-train-v">{mtf_skill} · {', '.join(top_indicators[:2])}</div></div>
+        <div class="cp-train-box"><div class="cp-train-k">Shock Guard</div><div class="cp-train-v" style="color:{CP_SL if cal_guard['shock_flag'] else CP_TEAL};">{'ACTIVE' if cal_guard['shock_flag'] else 'STANDBY'} · {cal_guard['risk_mult']*100:.0f}% Cap</div></div>
     </div>
     <div class="cp-cal-box">
         <b style="color:{CP_YELLOW};">Calendar Watch (Dec 21–25):</b> {cal_guard['day']} {cal_guard['code']} — {cal_guard['event']}.<br>
-        <span style="color:#8b9bb4;">Week Map: {cal_lines}</span>
+        <span style="color:#8b9bb4;">Week: {cal_lines}</span>
     </div>
     """,
     unsafe_allow_html=True,
-)
-
-# Countdown & localStorage archive sync (7d post-close reset)
-components.html(
-    f"""
-    <script>
-      (function(){{
-        const doc = window.parent.document;
-        function tickAll(){{
-          const now = Math.floor(Date.now()/1000);
-          doc.querySelectorAll('.cp-meta[data-target]').forEach(el=>{{
-            const rem = Math.max(0, parseInt(el.dataset.target, 10) - now);
-            const h = Math.floor(rem/3600), m = Math.floor((rem%3600)/60), s = rem%60;
-            const p = n => String(n).padStart(2,'0');
-            const txt = h>0 ? `${{p(h)}}:${{p(m)}}:${{p(s)}}` : `${{p(m)}}:${{p(s)}}`;
-            el.textContent = `${{el.dataset.prefix}} ${{txt}}`;
-          }});
-        }}
-        tickAll();
-        if (!window.parent.__jatCdTimer) window.parent.__jatCdTimer = setInterval(tickAll, 1000);
-        try {{
-          const key = "jat_perf_archive_v1", cycleKey = "jat_perf_cycle_v1";
-          const curCycle = {perf_reset_cycle}, incoming = {json.dumps(st.session_state["running_signal_log"])};
-          const savedCycle = parseInt(localStorage.getItem(cycleKey) || "-1", 10);
-          let prev = [];
-          if (savedCycle !== curCycle) localStorage.setItem(cycleKey, String(curCycle));
-          else {{ const r = localStorage.getItem(key); prev = r ? JSON.parse(r) : []; }}
-          const map = new Map();
-          for (const item of prev) {{ if (item && item.id) map.set(item.id, item); }}
-          for (const item of incoming) {{ if (item && item.id) map.set(item.id, item); }}
-          localStorage.setItem(key, JSON.stringify(Array.from(map.values())));
-        }} catch (e) {{}}
-      }})();
-    </script>
-    """,
-    height=12,
 )
 
 # --- Bottom Header ---
