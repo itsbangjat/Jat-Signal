@@ -10,7 +10,7 @@ import requests
 import streamlit as st
 import streamlit.components.v1 as components
 
-APP_VERSION = "v2.32-alpha"
+APP_VERSION = "v2.33-alpha"
 MYT = timezone(timedelta(hours=8))
 FIXED_RELEARN_WINDOW = 160
 SIGNAL_TTL = 600
@@ -25,6 +25,7 @@ CP_YELLOW = "#fcee0a"
 CP_TEAL = "#2dd4bf"
 CP_OPEN_GREEN = "#00e676"  # Green when market is open
 CP_LIVE_RED = "#ff1744"    # Red for LIVE label
+CP_EMBER = "#ff4500"       # Ember red for timeframe bar gradient end
 CP_TP = "#00a8ff"          # Bright blue for TP boxes
 CP_SL = "#ff1744"          # Bright red for SL box
 
@@ -257,22 +258,25 @@ def render_live_bid_feed(seed_bid, accent, mt5_symbol, ws_stream, digits, tf_str
           border-left:4px solid {accent};
           border-top:1px solid rgba(252,238,10,0.24); border-right:1px solid rgba(252,238,10,0.12); border-bottom:1px solid rgba(252,238,10,0.14);
           clip-path:polygon(0 0, calc(100% - 12px) 0, 100% 12px, 100% 100%, 12px 100%, 0 calc(100% - 12px));
-          padding:9px 13px;
+          padding:11px 14px;
         }}
-        .row {{ display:flex; justify-content:space-between; align-items:baseline; gap:10px; }}
-        .lbl {{ font-size:0.55rem; color:#8b9bb4; letter-spacing:0.1em; font-weight:700; }}
-        .lbl-live {{ color:{CP_LIVE_RED}; font-weight:800; }}
-        .bid {{ font-size:1.72rem; font-weight:700; line-height:1.1; color:{CP_TEAL}; }}
-        .delta {{ font-size:0.75rem; font-weight:700; }}
-        .cd {{ font-size:0.68rem; font-weight:700; color:#04100d; background:linear-gradient(90deg, {CP_TEAL}, {CP_YELLOW}); padding:2px 8px; }}
+        .row {{ display:flex; justify-content:space-between; align-items:center; gap:10px; }}
+        .lbl {{ font-size:0.66rem; color:#94a3b8; letter-spacing:0.1em; font-weight:700; }}
+        .bid {{ font-size:1.96rem; font-weight:700; line-height:1.12; color:#e6edf7; }}
+        .delta {{ font-size:0.86rem; font-weight:700; }}
+        .cd {{
+          font-size:0.78rem; font-weight:700; color:#e6edf7;
+          background:rgba(15,23,42,0.92); border:1px solid rgba(230,237,247,0.22);
+          padding:4px 10px; letter-spacing:0.04em;
+        }}
         .bar {{
-          margin-top:7px; display:flex; align-items:center; gap:8px; font-size:0.58rem; color:#cbd5e1;
-          background:rgba(255,255,255,0.02); border:1px solid rgba(252,238,10,0.14); padding:3px 7px;
+          margin-top:9px; display:flex; align-items:center; gap:9px; font-size:0.68rem; font-weight:700; color:#e6edf7;
+          background:rgba(255,255,255,0.025); border:1px solid rgba(252,238,10,0.16); padding:5px 9px;
         }}
-        .track {{ flex:1; height:5px; background:rgba(15,23,42,0.9); overflow:hidden; }}
+        .track {{ flex:1; height:7px; background:rgba(15,23,42,0.95); overflow:hidden; }}
         .fill {{
           height:100%; width:0%;
-          background:linear-gradient(90deg, {CP_TEAL} 0%, {CP_YELLOW} 62%, {CP_TP} 100%);
+          background:linear-gradient(90deg, {CP_TP} 0%, {CP_YELLOW} 58%, {CP_EMBER} 100%);
           transition:width 0.3s linear;
         }}
       </style>
@@ -281,7 +285,7 @@ def render_live_bid_feed(seed_bid, accent, mt5_symbol, ws_stream, digits, tf_str
         <div class="row">
           <div>
             <div class="lbl">{mt5_symbol} · <span style="color:{src_color};">{source_tag}</span></div>
-            <div style="display:flex; align-items:baseline; gap:8px; margin-top:2px;">
+            <div style="display:flex; align-items:baseline; gap:9px; margin-top:3px;">
               <span id="bid_val" class="bid">{seed_str}</span>
               <span id="bid_delta" class="delta" style="color:{CP_TEAL};">BUY BID</span>
             </div>
@@ -300,9 +304,9 @@ def render_live_bid_feed(seed_bid, accent, mt5_symbol, ws_stream, digits, tf_str
         function applyBid(nextBid){{
           if(!Number.isFinite(nextBid)) return;
           const diff=nextBid-lastBid; bidEl.textContent=nextBid.toFixed(digits);
-          if(diff>0){{ bidEl.style.color="{CP_TEAL}"; deltaEl.style.color="{CP_TEAL}"; deltaEl.textContent="▲ +"+Math.abs(diff).toFixed(digits); }}
+          if(diff>0){{ bidEl.style.color="#e6edf7"; deltaEl.style.color="{CP_TEAL}"; deltaEl.textContent="▲ +"+Math.abs(diff).toFixed(digits); }}
           else if(diff<0){{ bidEl.style.color="{CP_SL}"; deltaEl.style.color="{CP_SL}"; deltaEl.textContent="▼ -"+Math.abs(diff).toFixed(digits); }}
-          else {{ bidEl.style.color="{CP_TEAL}"; }}
+          else {{ bidEl.style.color="#e6edf7"; }}
           lastBid=nextBid;
         }}
         function tickBar(){{
@@ -327,7 +331,7 @@ def render_live_bid_feed(seed_bid, accent, mt5_symbol, ws_stream, digits, tf_str
       </script>
     </body></html>
     """
-    components.html(html, height=98)
+    components.html(html, height=112)
 
 
 def render_signal_card_and_timer(symbol, signal, confidence, strategy, issued_epoch_ms, label_color):
