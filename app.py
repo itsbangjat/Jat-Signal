@@ -10,7 +10,7 @@ import requests
 import streamlit as st
 import streamlit.components.v1 as components
 
-APP_VERSION = "v2.29-alpha"
+APP_VERSION = "v2.30-alpha"
 MYT = timezone(timedelta(hours=8))
 FIXED_RELEARN_WINDOW = 160
 SIGNAL_TTL = 600
@@ -128,14 +128,22 @@ def get_market_session_simple(mode: str, now_myt: datetime):
     return CP_TP, "OPEN · 06:00 AM", _fmt_remaining(next_close - now_myt)
 
 
-def hud_label(code: str, title: str, meta: str = "", target_epoch: int | None = None, prefix: str = ""):
+def hud_label(
+    code: str,
+    title: str,
+    meta: str = "",
+    target_epoch: int | None = None,
+    prefix: str = "",
+    spacing: str = "",
+):
     if target_epoch is not None:
         uid = f"cd_{code}_{target_epoch}"
         meta_html = f"<span id='{uid}' class='cp-meta' data-target='{target_epoch}' data-prefix='{prefix}'>{prefix} --:--</span>"
     else:
         meta_html = f"<span class='cp-meta'>{meta}</span>" if meta else ""
+    cls = f"cp-sec {spacing}".strip()
     st.markdown(
-        f"<div class='cp-sec'><span class='cp-code'>{code}</span><span class='cp-title'>{title}</span>{meta_html}</div>",
+        f"<div class='{cls}'><span class='cp-code'>{code}</span><span class='cp-title'>{title}</span>{meta_html}</div>",
         unsafe_allow_html=True,
     )
 
@@ -234,14 +242,14 @@ def render_live_bid_feed(seed_bid, accent, mt5_symbol, ws_stream, digits, tf_str
           border-left:4px solid {accent};
           border-top:1px solid rgba(252,238,10,0.25); border-right:1px solid rgba(252,238,10,0.14); border-bottom:1px solid rgba(252,238,10,0.14);
           clip-path:polygon(0 0, calc(100% - 12px) 0, 100% 12px, 100% 100%, 12px 100%, 0 calc(100% - 12px));
-          padding:10px 13px;
+          padding:9px 13px;
         }}
         .row {{ display:flex; justify-content:space-between; align-items:baseline; gap:10px; }}
         .lbl {{ font-size:0.55rem; color:#8b9bb4; letter-spacing:0.1em; font-weight:700; }}
         .bid {{ font-size:1.72rem; font-weight:700; line-height:1.1; color:#e6edf7; }}
         .delta {{ font-size:0.75rem; font-weight:700; }}
         .cd {{ font-size:0.68rem; font-weight:700; color:#04100d; background:{CP_TP}; padding:2px 8px; }}
-        .bar {{ margin-top:8px; display:flex; align-items:center; gap:8px; font-size:0.58rem; color:#8b9bb4; }}
+        .bar {{ margin-top:7px; display:flex; align-items:center; gap:8px; font-size:0.58rem; color:#8b9bb4; }}
         .track {{ flex:1; height:4px; background:rgba(252,238,10,0.16); overflow:hidden; }}
         .fill {{ height:100%; width:0%; background:{CP_TP}; transition:width 0.3s linear; }}
       </style>
@@ -295,7 +303,7 @@ def render_live_bid_feed(seed_bid, accent, mt5_symbol, ws_stream, digits, tf_str
       </script>
     </body></html>
     """
-    components.html(html, height=102)
+    components.html(html, height=94)
 
 
 def render_signal_card_and_timer(symbol, signal, confidence, strategy, issued_epoch_ms, label_color):
@@ -396,10 +404,12 @@ st.markdown(
             font-family:'Orbitron',sans-serif; font-size:0.82rem; font-weight:800;
         }}
         .cp-sec {{ display:flex; align-items:center; gap:7px; margin:14px 0 6px 0; width:100%; }}
+        .cp-sec-tight {{ margin:6px 0 3px 0; }}
+        .cp-sec-wide {{ margin:22px 0 6px 0; }}
         .cp-code {{ font-family:'JetBrains Mono',monospace; font-size:0.58rem; font-weight:700; color:var(--cp-yellow); flex:0 0 auto; }}
         .cp-title {{ font-family:'Orbitron',sans-serif; font-size:0.63rem; font-weight:800; letter-spacing:0.09em; text-transform:uppercase; flex:0 0 auto; }}
         .cp-meta {{ margin-left:auto; font-family:'JetBrains Mono',monospace; font-size:0.56rem; color:var(--cp-muted); white-space:nowrap; }}
-        .cp-levels {{ display:grid; grid-template-columns:repeat(6,1fr); gap:2px; margin:-12px 0 6px 0; position:relative; z-index:2; }}
+        .cp-levels {{ display:grid; grid-template-columns:repeat(6,1fr); gap:2px; margin:-12px 0 4px 0; position:relative; z-index:2; }}
         @media (max-width:640px) {{ .cp-levels {{ grid-template-columns:repeat(3,1fr); }} }}
         .cp-lvl {{ background:var(--cp-panel); border:1px solid var(--cp-line); padding:5px 2px; text-align:center; }}
         .cp-lvl-exec {{ border-color:var(--cp-yellow); }}
@@ -436,7 +446,7 @@ st.markdown(
         .cp-train-box {{ background:var(--cp-panel); border:1px solid var(--cp-line); padding:8px 10px; }}
         .cp-train-k {{ font-size:0.52rem; color:var(--cp-muted); text-transform:uppercase; }}
         .cp-train-v {{ font-size:0.72rem; font-weight:700; color:var(--cp-ink); margin-top:2px; }}
-        div[data-testid="stSegmentedControl"] {{ margin-bottom: 6px; }}
+        div[data-testid="stSegmentedControl"] {{ margin-bottom: 2px; }}
         div[data-testid="stSegmentedControl"] button {{ border-radius:0 !important; font-family:'JetBrains Mono',monospace !important; font-size:0.64rem !important; border-color:var(--cp-line) !important; padding:0.25rem 0.42rem !important; }}
         div[data-testid="stSegmentedControl"] button[aria-checked="true"],
         div[data-testid="stSegmentedControl"] button[aria-pressed="true"] {{
@@ -853,17 +863,17 @@ active_market_for_bar = st.session_state.get("market_selector", "GOLD") or "GOLD
 s_col_top, s_time_top, s_rem_top = get_market_session_simple(ASSETS[active_market_for_bar]["session_mode"], now_myt)
 st.markdown(f"<div class='cp-sess' style='border-left-color:{s_col_top};'><span style='color:{s_col_top};'>■ {s_time_top}</span><span>{s_rem_top}</span></div>", unsafe_allow_html=True)
 
-# --- Selectors ---
-hud_label("01", "Market")
+# --- Selectors (01-04 tight spacing) ---
+hud_label("01", "Market", spacing="cp-sec-tight")
 asset_key = st.segmented_control("Market", list(ASSETS.keys()), default="GOLD", key="market_selector", format_func=lambda k: f"{ASSETS[k]['icon']} {ASSETS[k]['mt5_symbol']}", width="stretch", label_visibility="collapsed") or "GOLD"
 
-hud_label("02", "Timeframe")
+hud_label("02", "Timeframe", spacing="cp-sec-tight")
 timeframe = st.segmented_control("Timeframe", TIMEFRAMES, default="1m", key="tf_selector", width="stretch", label_visibility="collapsed") or "1m"
 
-hud_label("03", "Risk Level")
+hud_label("03", "Risk Level", spacing="cp-sec-tight")
 risk_profile = st.segmented_control("Risk Level", ["Low", "Mid", "High", "Scalper"], default="Mid", key="risk_selector", format_func=lambda x: f"{'🟢' if x == 'Low' else ('🟡' if x == 'Mid' else ('🔴' if x == 'High' else '⚡'))} {x}", width="stretch", label_visibility="collapsed") or "Mid"
 
-hud_label("04", "Account Type")
+hud_label("04", "Account Type", spacing="cp-sec-tight")
 account_mode = st.segmented_control("Account Type", ["USD $", "USC ¢"], default="USD $", key="acc_mode_selector", width="stretch", label_visibility="collapsed") or "USD $"
 
 asset_cfg = ASSETS[asset_key]
@@ -909,7 +919,7 @@ sig_pack = evaluate_10m_signal_pack(
 
 @st.fragment(run_every=run_every_val)
 def signal_section():
-    hud_label("06", "Signal Indicator")
+    hud_label("06", "Signal Indicator", spacing="cp-sec-tight")
     render_signal_card_and_timer(mt5_symbol, sig_pack["signal"], sig_pack["confidence"], strategy_name, sig_pack["issued_epoch_ms"], CP_YELLOW)
     if sig_pack["sl"] is not None:
         st.markdown(
@@ -955,8 +965,8 @@ if sig_pack["signal"] in ("BUY", "SELL") and sig_pack["sl"] is not None:
 run_df = pd.DataFrame(st.session_state["running_signal_log"])
 perf_df = run_df[(run_df["Asset"] == mt5_symbol) & (run_df["TF"] == timeframe) & (run_df["Risk"] == risk_profile)].copy() if not run_df.empty else pd.DataFrame()
 
-# --- 07: Performance ---
-hud_label("07", "Performance", target_epoch=next_reset_epoch, prefix="RESET IN")
+# --- 07: Performance (extra top gap from Signal Indicator) ---
+hud_label("07", "Performance", target_epoch=next_reset_epoch, prefix="RESET IN", spacing="cp-sec-wide")
 perf_view = st.segmented_control("Performance View", ["Today", "Weekly"], default="Today", key="perf_view_selector", width="stretch", label_visibility="collapsed") or "Today"
 today_lbl = now_myt.strftime("%a").upper()
 
