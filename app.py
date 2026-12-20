@@ -10,48 +10,50 @@ import requests
 import streamlit as st
 import streamlit.components.v1 as components
 
-APP_VERSION = "v2.27-br"
+APP_VERSION = "v2.28-alpha"
 MYT = timezone(timedelta(hours=8))
-
+FIXED_RELEARN_WINDOW = 160
 SIGNAL_TTL = 600
-SUMMARY_TTL = 300
 LEARNING_TTL = 1800
+SUMMARY_TTL = 300
 DAY_TTL = 86400
-STUDY_BARS = 160
 
 MUAR_LAT = 2.0442
 MUAR_LON = 102.5689
 
-BR_AMBER = "#ff9f1c"
-BR_TEAL = "#2dd4bf"
-BR_TP = "#00e5a0"
-BR_SL = "#ff2a6d"
+CP_YELLOW = "#fcee0a"
+CP_TEAL = "#2dd4bf"
+CP_TP = "#00e5a0"
+CP_SL = "#ff2a6d"
 
 st.set_page_config(
-    page_title=f"TYRELL // Ai Signal · {APP_VERSION}",
-    page_icon="◈",
+    page_title=f"J.A.T // Ai Signal · {APP_VERSION}",
+    page_icon="⚡",
     layout="centered",
     initial_sidebar_state="collapsed",
 )
 
 ASSETS = {
     "GOLD": {
-        "icon": "◈", "mt5_symbol": "XAUUSD", "ticker": "GC=F",
+        "label": "Gold", "ticker": "GC=F", "mt5_symbol": "XAUUSD",
         "ws_stream": "paxgusdt@bookTicker", "ws_label": "PAXG",
-        "digits": 2, "point": 0.01, "spread_pts": 33,
-        "session": "futures_cme", "base": 3658.03, "crypto": False,
+        "mt5_digits": 2, "mt5_point": 0.01, "mt5_spread_pts": 33,
+        "accent": CP_YELLOW, "icon": "🥇", "session_mode": "futures_cme",
+        "base": 3658.03, "crypto": False,
     },
     "BITCOIN": {
-        "icon": "₿", "mt5_symbol": "BTCUSD", "ticker": "BTC-USD",
+        "label": "Bitcoin", "ticker": "BTC-USD", "mt5_symbol": "BTCUSD",
         "ws_stream": "btcusdt@bookTicker", "ws_label": "BTC",
-        "digits": 2, "point": 0.01, "spread_pts": 2976,
-        "session": "crypto_24_7", "base": 46425.72, "crypto": True,
+        "mt5_digits": 2, "mt5_point": 0.01, "mt5_spread_pts": 2976,
+        "accent": CP_YELLOW, "icon": "₿", "session_mode": "crypto_24_7",
+        "base": 46425.72, "crypto": True,
     },
     "OIL": {
-        "icon": "◫", "mt5_symbol": "USOIL", "ticker": "CL=F",
+        "label": "Oil", "ticker": "CL=F", "mt5_symbol": "USOIL",
         "ws_stream": "", "ws_label": "REST",
-        "digits": 2, "point": 0.01, "spread_pts": 5,
-        "session": "futures_cme", "base": 71.40, "crypto": False,
+        "mt5_digits": 2, "mt5_point": 0.01, "mt5_spread_pts": 5,
+        "accent": CP_YELLOW, "icon": "🛢️", "session_mode": "futures_cme",
+        "base": 71.40, "crypto": False,
     },
 }
 
@@ -72,7 +74,7 @@ RISK_PRESETS = {
     "Scalper": {"atr_mult": 0.65, "rr": 1.35, "conf": 55, "horizon": 1, "pullback": 0.12},
 }
 
-STRATEGIES = [
+STRATEGY_NAMES = [
     "EMA Stack + Pullback",
     "BB Squeeze Breakout",
     "RSI Mean Reversion",
@@ -83,57 +85,63 @@ STRATEGIES = [
     "Scalp VWAP/EMA Snap",
 ]
 
-IND_COLS = [
+INDICATOR_COLS = [
     "EMA_Spread", "EMA_200_Dist", "RSI", "MACD_Hist", "BB_PctB",
     "BB_Width", "ADX", "Stoch_K", "CCI", "OBV_Slope", "Pattern_Score",
 ]
 
 
-def fmt_px(val: float, digits: int = 2) -> str:
+def round_mt5(val: float, digits: int = 2) -> float:
+    return round(float(val), digits)
+
+
+def fmt_mt5(val: float, digits: int = 2) -> str:
     return f"{float(val):.{digits}f}"
 
 
-def _rem_label(delta: timedelta) -> str:
-    mins = max(0, int(delta.total_seconds() // 60))
-    days, rem = divmod(mins, 1440)
-    hrs, m = divmod(rem, 60)
-    return f"{days}d {hrs}h" if days else f"{hrs}h {m}m"
+def _fmt_remaining(delta: timedelta) -> str:
+    total_mins = max(0, int(delta.total_seconds() // 60))
+    days, rem = divmod(total_mins, 1440)
+    hours, mins = divmod(rem, 60)
+    return f"{days}d {hours}h" if days > 0 else f"{hours}h {mins}m"
 
 
-def market_session(mode: str, now_myt: datetime):
+def get_market_session_simple(mode: str, now_myt: datetime):
     if mode == "crypto_24_7":
-        return BR_TP, "OPEN · 24/7", "LIVE"
+        return CP_TP, "OPEN · 24/7", "LIVE"
     wd = now_myt.weekday()
-    day0 = now_myt.replace(hour=0, minute=0, second=0, microsecond=0)
-    open_t = day0 + timedelta(hours=7)
-    close_t = day0 + timedelta(hours=6)
+    day_start = now_myt.replace(hour=0, minute=0, second=0, microsecond=0)
+    open_today = day_start + timedelta(hours=7)
+    close_today = day_start + timedelta(hours=6)
+
     if wd == 5:
-        if now_myt < close_t:
-            return BR_TP, "OPEN · 06:00 AM", _rem_label(close_t - now_myt)
-        return BR_SL, "CLOSED · MON 07:00 AM", _rem_label(day0 + timedelta(days=2, hours=7) - now_myt)
+        if now_myt < close_today:
+            return CP_TP, "OPEN · 06:00 AM", _fmt_remaining(close_today - now_myt)
+        return CP_SL, "CLOSED · MON 07:00 AM", _fmt_remaining(day_start + timedelta(days=2, hours=7) - now_myt)
     if wd == 6:
-        return BR_SL, "CLOSED · MON 07:00 AM", _rem_label(day0 + timedelta(days=1, hours=7) - now_myt)
-    if wd == 0 and now_myt < open_t:
-        return BR_SL, "CLOSED · 07:00 AM", _rem_label(open_t - now_myt)
-    if 1 <= wd <= 4 and close_t <= now_myt < open_t:
-        return BR_AMBER, "CLOSED · 07:00 AM", _rem_label(open_t - now_myt)
-    next_close = close_t if now_myt < close_t else (day0 + timedelta(days=1, hours=6))
-    return BR_TP, "OPEN · 06:00 AM", _rem_label(next_close - now_myt)
+        return CP_SL, "CLOSED · MON 07:00 AM", _fmt_remaining(day_start + timedelta(days=1, hours=7) - now_myt)
+    if wd == 0 and now_myt < open_today:
+        return CP_SL, "CLOSED · 07:00 AM", _fmt_remaining(open_today - now_myt)
+    if 1 <= wd <= 4 and close_today <= now_myt < open_today:
+        return CP_YELLOW, "CLOSED · 07:00 AM", _fmt_remaining(open_today - now_myt)
+    next_close = close_today if now_myt < close_today else (day_start + timedelta(days=1, hours=6))
+    return CP_TP, "OPEN · 06:00 AM", _fmt_remaining(next_close - now_myt)
 
 
-def sec_hdr(code: str, title: str, meta: str = "", target_epoch: int | None = None, prefix: str = ""):
+def hud_label(code: str, title: str, meta: str = "", target_epoch: int | None = None, prefix: str = ""):
     if target_epoch is not None:
-        meta_html = f"<span class='br-meta' data-target='{target_epoch}' data-prefix='{prefix}'>{prefix} --:--</span>"
+        uid = f"cd_{code}_{target_epoch}"
+        meta_html = f"<span id='{uid}' class='cp-meta' data-target='{target_epoch}' data-prefix='{prefix}'>{prefix} --:--</span>"
     else:
-        meta_html = f"<span class='br-meta'>{meta}</span>" if meta else ""
+        meta_html = f"<span class='cp-meta'>{meta}</span>" if meta else ""
     st.markdown(
-        f"<div class='br-sec'><span class='br-code'>{code}</span><span class='br-title'>{title}</span>{meta_html}</div>",
+        f"<div class='cp-sec'><span class='cp-code'>{code}</span><span class='cp-title'>{title}</span>{meta_html}</div>",
         unsafe_allow_html=True,
     )
 
 
 @st.cache_data(ttl=900, show_spinner=False)
-def fetch_weather() -> tuple[str, str]:
+def fetch_muar_weather() -> tuple[str, str]:
     try:
         r = requests.get(
             "https://api.open-meteo.com/v1/forecast",
@@ -147,59 +155,59 @@ def fetch_weather() -> tuple[str, str]:
         cur = r.json().get("current", {})
         temp = cur.get("temperature_2m")
         code = int(cur.get("weather_code", 0))
-        wx_map = {
+        mapping = {
             0: ("☀", "CLEAR"), 1: ("⛅", "CLOUD"), 2: ("⛅", "CLOUD"), 3: ("⛅", "CLOUD"),
-            45: ("🌫", "SMOG"), 48: ("🌫", "SMOG"),
-            51: ("🌧", "ACID RAIN"), 53: ("🌧", "RAIN"), 55: ("🌧", "RAIN"),
+            45: ("🌫", "MIST"), 48: ("🌫", "MIST"),
+            51: ("🌧", "RAIN"), 53: ("🌧", "RAIN"), 55: ("🌧", "RAIN"),
             61: ("🌧", "RAIN"), 63: ("🌧", "RAIN"), 65: ("🌧", "RAIN"),
             80: ("🌧", "RAIN"), 81: ("🌧", "RAIN"), 82: ("🌧", "RAIN"),
             95: ("⛈", "STORM"), 96: ("⛈", "STORM"), 99: ("⛈", "STORM"),
         }
-        icon, cond = wx_map.get(code, ("☁", "OVERCAST"))
-        t_str = f"{float(temp):.0f}°C" if temp is not None else "—"
-        return f"{icon} MUAR SECTOR {t_str}", cond
+        icon, cond = mapping.get(code, ("☁", "WX"))
+        temp_str = f"{float(temp):.0f}°C" if temp is not None else "—"
+        return f"{icon} MUAR, JOHOR {temp_str}", cond
     except Exception:
-        return "☁ MUAR SECTOR —", "OVERCAST"
+        return "☁ MUAR, JOHOR —", "WX"
 
 
-def render_top_bar(wx_label: str, wx_cond: str):
+def render_top_wx_clock(wx_label: str, wx_cond: str, accent_color: str):
     html = f"""
     <!DOCTYPE html><html><head>
-      <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@600;700&family=Rajdhani:wght@700&display=swap" rel="stylesheet">
+      <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@600;700&family=Orbitron:wght@700;800&display=swap" rel="stylesheet">
       <style>
         body {{ margin:0; background:transparent; font-family:'JetBrains Mono',monospace; font-variant-numeric:tabular-nums; }}
-        .bar {{
+        .wx {{
           display:flex; justify-content:space-between; align-items:center; gap:8px;
-          background:#0b111c; border-left:3px solid {BR_AMBER};
-          border-top:1px solid rgba(255,159,28,0.28); border-right:1px solid rgba(45,212,191,0.18); border-bottom:1px solid rgba(255,159,28,0.22);
-          clip-path:polygon(0 0, calc(100% - 10px) 0, 100% 10px, 100% 100%, 0 100%);
-          padding:5px 10px; color:#dce6f2;
+          background:rgba(12,17,29,0.95); border-left:4px solid {accent_color};
+          border-top:1px solid rgba(252,238,10,0.3); border-right:1px solid rgba(252,238,10,0.16); border-bottom:1px solid rgba(252,238,10,0.24);
+          clip-path:polygon(0 0, calc(100% - 14px) 0, 100% 14px, 100% 100%, 0 100%);
+          padding:7px 12px; color:#e6edf7;
         }}
-        .l {{ display:flex; align-items:center; gap:6px; font-size:0.65rem; font-weight:700; white-space:nowrap; }}
-        .tag {{ font-size:0.52rem; color:{BR_TEAL}; border:1px solid rgba(45,212,191,0.32); padding:1px 5px; }}
-        .clk {{ font-family:'Rajdhani',sans-serif; font-size:0.86rem; font-weight:700; color:{BR_AMBER}; letter-spacing:0.06em; }}
+        .wx-l {{ display:flex; align-items:center; gap:7px; font-size:0.68rem; font-weight:700; white-space:nowrap; }}
+        .wx-tag {{ font-size:0.54rem; color:#8b9bb4; border:1px solid rgba(252,238,10,0.25); padding:1px 5px; }}
+        .wx-clk {{ font-family:'Orbitron',sans-serif; font-size:0.78rem; font-weight:800; color:{accent_color}; white-space:nowrap; }}
       </style>
     </head><body>
-      <div class="bar">
-        <div class="l"><span>{wx_label}</span><span class="tag">{wx_cond}</span></div>
-        <div id="clk" class="clk">12:00:00 AM</div>
+      <div class="wx">
+        <div class="wx-l"><span>{wx_label}</span><span class="wx-tag">{wx_cond}</span></div>
+        <div id="myt_clk" class="wx-clk">12:00:00 AM</div>
       </div>
       <script>
-        function tick(){{
-          document.getElementById('clk').textContent = new Date().toLocaleTimeString('en-US', {{
-            timeZone:'Asia/Kuala_Lumpur', hour:'2-digit', minute:'2-digit', second:'2-digit', hour12:true
+        function tickClk() {{
+          document.getElementById('myt_clk').textContent = new Date().toLocaleTimeString('en-US', {{
+            timeZone: 'Asia/Kuala_Lumpur', hour: '2-digit', minute: '2-digit', second: '2-digit', hour12: true
           }});
         }}
-        tick(); setInterval(tick, 1000);
+        tickClk(); setInterval(tickClk, 1000);
       </script>
     </body></html>
     """
-    components.html(html, height=36)
+    components.html(html, height=44)
 
 
-def fetch_seed_bid(key: str, fallback: float) -> tuple[float, str]:
+def fetch_seed_bid(key: str, fallback_bid: float) -> tuple[float, str]:
     cfg = ASSETS[key]
-    digits = cfg["digits"]
+    digits = cfg["mt5_digits"]
     try:
         sym = "PAXGUSDT" if key == "GOLD" else ("BTCUSDT" if key == "BITCOIN" else "")
         if sym:
@@ -208,49 +216,49 @@ def fetch_seed_bid(key: str, fallback: float) -> tuple[float, str]:
                 params={"symbol": sym, "t": int(time.time() * 1000)}, timeout=3,
             )
             r.raise_for_status()
-            return round(float(r.json()["bidPrice"]), digits), cfg["ws_label"]
+            return round_mt5(float(r.json()["bidPrice"]), digits), cfg["ws_label"]
     except Exception:
         pass
-    return fallback, cfg["ws_label"] or "LIVE"
+    return fallback_bid, cfg["ws_label"] or "LIVE"
 
 
-def render_live_feed(seed_bid, symbol, ws_stream, digits, tf, bar_secs, src_tag):
-    seed_str = fmt_px(seed_bid, digits)
+def render_live_bid_feed(seed_bid, accent, mt5_symbol, ws_stream, digits, tf_str, bar_secs, source_tag):
+    seed_str = fmt_mt5(seed_bid, digits)
     html = f"""
     <!DOCTYPE html><html><head>
       <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@600;700&display=swap" rel="stylesheet">
       <style>
-        body {{ margin:0; background:transparent; font-family:'JetBrains Mono',monospace; color:#e2eaf4; font-variant-numeric:tabular-nums; }}
+        body {{ margin:0; background:transparent; font-family:'JetBrains Mono',monospace; color:#e6edf7; font-variant-numeric:tabular-nums; }}
         .box {{
-          background:linear-gradient(120deg, rgba(255,159,28,0.08) 0%, #0b111c 38%, #070b13 100%);
-          border-left:3px solid {BR_AMBER}; border-top:1px solid rgba(255,159,28,0.24);
-          border-right:1px solid rgba(45,212,191,0.16); border-bottom:1px solid rgba(255,159,28,0.18);
-          clip-path:polygon(0 0, calc(100% - 10px) 0, 100% 10px, 100% 100%, 8px 100%, 0 calc(100% - 8px));
-          padding:7px 11px;
+          background:linear-gradient(135deg, rgba(13,18,30,0.98), rgba(6,9,16,0.99));
+          border-left:4px solid {accent};
+          border-top:1px solid rgba(252,238,10,0.25); border-right:1px solid rgba(252,238,10,0.14); border-bottom:1px solid rgba(252,238,10,0.14);
+          clip-path:polygon(0 0, calc(100% - 12px) 0, 100% 12px, 100% 100%, 12px 100%, 0 calc(100% - 12px));
+          padding:10px 13px;
         }}
-        .row {{ display:flex; justify-content:space-between; align-items:baseline; gap:8px; }}
-        .lbl {{ font-size:0.52rem; color:#7e92ad; letter-spacing:0.1em; font-weight:700; }}
-        .bid {{ font-size:1.48rem; font-weight:700; line-height:1.06; color:#f1f5f9; }}
-        .delta {{ font-size:0.68rem; font-weight:700; }}
-        .cd {{ font-size:0.62rem; font-weight:700; color:#05100d; background:{BR_TEAL}; padding:2px 6px; }}
-        .bar {{ margin-top:5px; display:flex; align-items:center; gap:7px; font-size:0.54rem; color:#7e92ad; }}
-        .track {{ flex:1; height:2px; background:rgba(255,159,28,0.16); overflow:hidden; }}
-        .fill {{ height:100%; width:0%; background:{BR_AMBER}; transition:width 0.3s linear; }}
+        .row {{ display:flex; justify-content:space-between; align-items:baseline; gap:10px; }}
+        .lbl {{ font-size:0.55rem; color:#8b9bb4; letter-spacing:0.1em; font-weight:700; }}
+        .bid {{ font-size:1.72rem; font-weight:700; line-height:1.1; color:#e6edf7; }}
+        .delta {{ font-size:0.75rem; font-weight:700; }}
+        .cd {{ font-size:0.68rem; font-weight:700; color:#04100d; background:{CP_TP}; padding:2px 8px; }}
+        .bar {{ margin-top:8px; display:flex; align-items:center; gap:8px; font-size:0.58rem; color:#8b9bb4; }}
+        .track {{ flex:1; height:4px; background:rgba(252,238,10,0.16); overflow:hidden; }}
+        .fill {{ height:100%; width:0%; background:{CP_TP}; transition:width 0.3s linear; }}
       </style>
     </head><body>
       <div class="box">
         <div class="row">
           <div>
-            <div class="lbl">{symbol} · {src_tag}</div>
-            <div style="display:flex; align-items:baseline; gap:7px; margin-top:1px;">
+            <div class="lbl">{mt5_symbol} · {source_tag}</div>
+            <div style="display:flex; align-items:baseline; gap:8px; margin-top:2px;">
               <span id="bid_val" class="bid">{seed_str}</span>
-              <span id="bid_delta" class="delta" style="color:#7e92ad;">•</span>
+              <span id="bid_delta" class="delta" style="color:#8b9bb4;">•</span>
             </div>
           </div>
           <span id="cd_txt" class="cd">00:00</span>
         </div>
         <div class="bar">
-          <span>{tf.upper()}</span>
+          <span>{tf_str.upper()}</span>
           <div class="track"><div id="bar" class="fill"></div></div>
         </div>
       </div>
@@ -261,8 +269,8 @@ def render_live_feed(seed_bid, symbol, ws_stream, digits, tf, bar_secs, src_tag)
         function applyBid(nextBid){{
           if(!Number.isFinite(nextBid)) return;
           const diff=nextBid-lastBid; bidEl.textContent=nextBid.toFixed(digits);
-          if(diff>0){{ bidEl.style.color="{BR_TP}"; deltaEl.style.color="{BR_TP}"; deltaEl.textContent="▲ +"+Math.abs(diff).toFixed(digits); }}
-          else if(diff<0){{ bidEl.style.color="{BR_SL}"; deltaEl.style.color="{BR_SL}"; deltaEl.textContent="▼ -"+Math.abs(diff).toFixed(digits); }}
+          if(diff>0){{ bidEl.style.color="{CP_TP}"; deltaEl.style.color="{CP_TP}"; deltaEl.textContent="▲ +"+Math.abs(diff).toFixed(digits); }}
+          else if(diff<0){{ bidEl.style.color="{CP_SL}"; deltaEl.style.color="{CP_SL}"; deltaEl.textContent="▼ -"+Math.abs(diff).toFixed(digits); }}
           lastBid=nextBid;
         }}
         function tickBar(){{
@@ -287,35 +295,35 @@ def render_live_feed(seed_bid, symbol, ws_stream, digits, tf, bar_secs, src_tag)
       </script>
     </body></html>
     """
-    components.html(html, height=82)
+    components.html(html, height=102)
 
 
-def render_signal_card(symbol, signal, confidence, strategy, issued_ms, color):
+def render_signal_card_and_timer(symbol, signal, confidence, strategy, issued_epoch_ms, label_color):
     html = f"""
     <!DOCTYPE html><html><head>
-      <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@600;700&family=Rajdhani:wght@700&display=swap" rel="stylesheet">
+      <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@600;700&family=Orbitron:wght@700;900&display=swap" rel="stylesheet">
       <style>
         body {{ margin:0; background:transparent; font-family:'JetBrains Mono',monospace; font-variant-numeric:tabular-nums; }}
         .sig {{
-          display:flex; justify-content:space-between; align-items:center; gap:8px;
-          background:#0b111c; border-left:3px solid {color};
-          border-top:1px solid rgba(255,159,28,0.28); border-right:1px solid rgba(45,212,191,0.16); border-bottom:1px solid rgba(255,159,28,0.2);
-          padding:6px 10px;
-          clip-path:polygon(0 0, 100% 0, 100% calc(100% - 8px), calc(100% - 8px) 100%, 0 100%);
+          display:flex; justify-content:space-between; align-items:center; gap:10px;
+          background:rgba(12,17,29,0.94); border-left:4px solid {label_color};
+          border-top:1px solid {label_color}; border-right:1px solid rgba(252,238,10,0.22); border-bottom:1px solid rgba(252,238,10,0.22);
+          padding:8px 12px;
+          clip-path:polygon(0 0, 100% 0, 100% calc(100% - 10px), calc(100% - 10px) 100%, 0 100%);
         }}
-        .sym {{ font-size:0.52rem; color:#7e92ad; }}
-        .dir {{ font-family:'Rajdhani',sans-serif; font-size:1.35rem; font-weight:700; color:{color}; line-height:1.05; letter-spacing:0.06em; }}
+        .sym {{ font-size:0.56rem; color:#8b9bb4; }}
+        .dir {{ font-family:'Orbitron',sans-serif; font-size:1.28rem; font-weight:900; color:{label_color}; line-height:1.1; }}
         .r {{ text-align:right; }}
-        .conf {{ font-size:0.7rem; font-weight:700; color:{color}; }}
-        .strat {{ font-size:0.54rem; color:#dce6f2; }}
-        .clk {{ font-size:0.51rem; color:#7e92ad; }}
+        .conf {{ font-size:0.74rem; font-weight:700; color:{label_color}; }}
+        .strat {{ font-size:0.58rem; color:#e6edf7; }}
+        .clk {{ font-size:0.54rem; color:#8b9bb4; }}
         .strip {{
           display:flex; justify-content:space-between; align-items:center;
-          background:#080d16; border-left:2px solid {BR_TEAL};
-          border-top:1px solid rgba(45,212,191,0.16); border-right:1px solid rgba(255,159,28,0.12); border-bottom:1px solid rgba(45,212,191,0.14);
-          padding:3px 9px; margin-top:2px; font-size:0.54rem; color:#7e92ad;
+          background:rgba(12,17,29,0.94); border-left:2px solid {label_color};
+          border-top:1px solid rgba(252,238,10,0.18); border-right:1px solid rgba(252,238,10,0.12); border-bottom:1px solid rgba(252,238,10,0.12);
+          padding:4px 10px; margin-top:3px; font-size:0.58rem; color:#8b9bb4;
         }}
-        .val {{ color:{BR_TEAL}; font-weight:700; letter-spacing:0.05em; }}
+        .val {{ color:{label_color}; font-weight:700; letter-spacing:0.05em; }}
       </style>
     </head><body>
       <div class="sig">
@@ -328,7 +336,7 @@ def render_signal_card(symbol, signal, confidence, strategy, issued_ms, color):
       </div>
       <div class="strip"><span>SIGNAL UPTIME (10M CYCLE)</span><span id="sig_t" class="val">00:00:00</span></div>
       <script>
-        const issuedMs={issued_ms};
+        const issuedMs={issued_epoch_ms};
         function up(){{
           document.getElementById('sig_clk').textContent=new Date().toLocaleTimeString('en-US',{{
             timeZone:'Asia/Kuala_Lumpur',hour:'2-digit',minute:'2-digit',second:'2-digit',hour12:true
@@ -342,7 +350,7 @@ def render_signal_card(symbol, signal, confidence, strategy, issued_ms, color):
       </script>
     </body></html>
     """
-    components.html(html, height=82)
+    components.html(html, height=96)
 
 
 # --- Sidebar (Dark-only, no theme picker) ---
@@ -355,96 +363,90 @@ news_bias = st.sidebar.selectbox(
 auto_refresh = st.sidebar.selectbox("Sync", ["Off", "30s", "1m", "5m"], index=1)
 run_every_val = None if auto_refresh == "Off" else auto_refresh
 
-# --- Blade Runner Dark-Only Stylesheet ---
+# --- J.A.T // Ai Signal Theme Stylesheet ---
 st.markdown(
     f"""
-    <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@500;700&family=Rajdhani:wght@600;700&display=swap" rel="stylesheet">
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;600;700&family=Orbitron:wght@600;800;900&family=JetBrains+Mono:wght@500;700&display=swap" rel="stylesheet">
     <style>
         .stApp {{
-            --br-bg: radial-gradient(circle at 12% 0%, rgba(255,159,28,0.08) 0%, transparent 42%),
-                     radial-gradient(circle at 90% 100%, rgba(45,212,191,0.06) 0%, transparent 45%),
-                     linear-gradient(180deg, #06090f 0%, #030508 100%);
-            --br-panel: #0b111c;
-            --br-ink: #e2eaf4;
-            --br-muted: #7e92ad;
-            --br-line: rgba(255,159,28,0.20);
-            background: var(--br-bg);
-            color: var(--br-ink);
-            font-family: 'JetBrains Mono', monospace;
-            font-variant-numeric: tabular-nums;
+            --cp-bg: radial-gradient(circle at 8% 0%, rgba(252, 238, 10, 0.09) 0%, transparent 40%),
+                     linear-gradient(180deg, #070a12 0%, #04060b 100%);
+            --cp-panel: rgba(12, 17, 29, 0.94);
+            --cp-ink: #e6edf7; --cp-muted: #8b9bb4;
+            --cp-line: rgba(252, 238, 10, 0.24);
+            --cp-yellow: {CP_YELLOW}; --cp-teal: {CP_TEAL}; --cp-tp: {CP_TP}; --cp-sl: {CP_SL};
+            background: var(--cp-bg); color: var(--cp-ink);
+            font-family: 'Inter', sans-serif; font-variant-numeric: tabular-nums;
         }}
-        .block-container {{ max-width: 660px; padding: 0.3rem 0.5rem 3.2rem 0.5rem; }}
-        .br-sess {{
+        .block-container {{ max-width: 700px; padding: 0.45rem 0.65rem 3.8rem 0.65rem; }}
+        .cp-hdr {{
             display:flex; justify-content:space-between; align-items:center;
-            background:var(--br-panel); border-left:3px solid {BR_AMBER};
-            border-top:1px solid var(--br-line); border-right:1px solid rgba(45,212,191,0.14); border-bottom:1px solid var(--br-line);
-            padding:5px 10px; margin:2px 0 4px 0;
-            font-family:'Rajdhani',sans-serif; font-size:0.82rem; font-weight:700; letter-spacing:0.06em;
+            background: linear-gradient(90deg, rgba(252,238,10,0.12) 0%, var(--cp-panel) 40%, var(--cp-panel) 100%);
+            border-left:4px solid var(--cp-yellow); border-top:1px solid rgba(252,238,10,0.35); border-bottom:2px solid var(--cp-yellow);
+            padding:10px 13px; margin-top:10px;
+            clip-path:polygon(0 0, calc(100% - 18px) 0, 100% 18px, 100% 100%, 10px 100%, 0 calc(100% - 10px));
         }}
-        .br-sec {{ display:flex; align-items:center; gap:6px; margin:6px 0 2px 0; width:100%; }}
-        .br-code {{ font-size:0.53rem; font-weight:700; color:{BR_AMBER}; flex:0 0 auto; }}
-        .br-title {{ font-family:'Rajdhani',sans-serif; font-size:0.72rem; font-weight:700; letter-spacing:0.1em; text-transform:uppercase; flex:0 0 auto; }}
-        .br-meta {{ margin-left:auto; font-size:0.52rem; color:var(--br-muted); white-space:nowrap; }}
-        .br-levels {{ display:grid; grid-template-columns:repeat(6,1fr); gap:2px; margin:2px 0 3px 0; }}
-        @media (max-width:640px) {{ .br-levels {{ grid-template-columns:repeat(3,1fr); }} }}
-        .br-lvl {{ background:var(--br-panel); border:1px solid var(--br-line); padding:3px 2px; text-align:center; }}
-        .br-lvl-g {{ border-color:{BR_AMBER}; }}
-        .br-lvl-e {{ border-color:{BR_TEAL}; background:rgba(45,212,191,0.08); }}
-        .br-lvl-sl {{ border-color:rgba(255,42,109,0.4); }}
-        .br-lvl-tp {{ border-color:rgba(0,229,160,0.35); }}
-        .br-lvl-k {{ font-size:0.47rem; color:var(--br-muted); }}
-        .br-lvl-v {{ font-size:0.74rem; font-weight:700; margin-top:1px; }}
-        .br-today {{ display:grid; grid-template-columns:repeat(4,1fr); gap:2px; margin:2px 0 3px 0; }}
-        .br-tbox {{ background:var(--br-panel); border:1px solid var(--br-line); padding:4px; text-align:center; }}
-        .br-tk {{ font-size:0.48rem; color:var(--br-muted); }}
-        .br-tv {{ font-size:0.78rem; font-weight:700; margin-top:1px; }}
-        .br-wk {{ display:grid; grid-template-columns:repeat(7,1fr); gap:2px; margin:2px 0 3px 0; }}
-        @media (max-width:600px) {{ .br-wk {{ grid-template-columns:repeat(4,1fr); }} }}
-        .br-wbox {{ background:var(--br-panel); border:1px solid var(--br-line); padding:4px 2px; text-align:center; }}
-        .br-wtoday {{ border-color:{BR_AMBER}; background:rgba(255,159,28,0.09); }}
-        .br-wd {{ font-size:0.48rem; color:var(--br-muted); }}
-        .br-wv {{ font-size:0.66rem; font-weight:700; margin-top:1px; }}
-        .br-wsub {{ font-size:0.45rem; color:var(--br-muted); }}
-        .br-sum {{
-            background:var(--br-panel); border-left:3px solid {BR_AMBER};
-            border-top:1px solid var(--br-line); border-right:1px solid rgba(45,212,191,0.14); border-bottom:1px solid var(--br-line);
-            padding:6px 8px; margin:2px 0 3px 0; font-size:0.64rem; line-height:1.35;
-        }}
-        .br-sum-meta {{ font-size:0.53rem; font-weight:700; color:{BR_AMBER}; margin-bottom:2px; }}
-        .br-sum-grid {{ display:grid; grid-template-columns:repeat(3,1fr); gap:2px; margin:4px 0; font-size:0.52rem; }}
-        @media (max-width:560px) {{ .br-sum-grid {{ grid-template-columns:repeat(2,1fr); }} }}
-        .br-scell {{ background:rgba(255,255,255,0.02); border:1px solid var(--br-line); padding:3px 5px; }}
-        .br-sk {{ color:var(--br-muted); font-size:0.45rem; }}
-        .br-sv {{ font-weight:700; }}
-        .br-rec {{ margin-top:3px; padding-top:3px; border-top:1px solid var(--br-line); font-size:0.54rem; color:{BR_TEAL}; }}
-        .br-train {{ display:grid; grid-template-columns:repeat(2,1fr); gap:2px; margin:2px 0 4px 0; }}
-        @media (max-width:560px) {{ .br-train {{ grid-template-columns:1fr; }} }}
-        .br-tcard {{ background:var(--br-panel); border:1px solid var(--br-line); padding:4px 6px; }}
-        .br-tck {{ font-size:0.47rem; color:var(--br-muted); text-transform:uppercase; }}
-        .br-tcv {{ font-size:0.64rem; font-weight:700; margin-top:1px; }}
-        .br-hdr {{
+        .cp-ver-pill {{ font-family:'JetBrains Mono',monospace; font-size:0.58rem; font-weight:700; color:var(--cp-ink); background:rgba(255,255,255,0.05); border:1px solid var(--cp-line); padding:2px 6px; }}
+        .cp-brand {{ font-family:'Orbitron',sans-serif; font-size:0.9rem; font-weight:900; letter-spacing:0.06em; }}
+        .cp-sess {{
             display:flex; justify-content:space-between; align-items:center;
-            background:linear-gradient(90deg, rgba(255,159,28,0.14) 0%, var(--br-panel) 45%, var(--br-panel) 100%);
-            border-left:3px solid {BR_AMBER}; border-top:1px solid rgba(255,159,28,0.32); border-bottom:2px solid {BR_AMBER};
-            padding:7px 10px; margin-top:8px;
-            clip-path:polygon(0 0, calc(100% - 12px) 0, 100% 12px, 100% 100%, 8px 100%, 0 calc(100% - 8px));
+            background:var(--cp-panel); border-left:4px solid var(--cp-yellow);
+            border-top:1px solid var(--cp-line); border-right:1px solid var(--cp-line); border-bottom:1px solid var(--cp-line);
+            padding:9px 13px; margin:4px 0 2px 0;
+            font-family:'Orbitron',sans-serif; font-size:0.82rem; font-weight:800;
         }}
-        .br-brand {{ font-family:'Rajdhani',sans-serif; font-size:0.9rem; font-weight:700; letter-spacing:0.12em; }}
-        .br-ver {{ font-size:0.53rem; font-weight:700; color:{BR_TEAL}; border:1px solid rgba(45,212,191,0.32); padding:1px 6px; }}
-        div[data-testid="stSegmentedControl"] button {{
-            border-radius:0 !important; font-size:0.6rem !important;
-            border-color:var(--br-line) !important; padding:0.14rem 0.28rem !important; min-height:1.8rem !important;
+        .cp-sec {{ display:flex; align-items:center; gap:7px; margin:10px 0 4px 0; width:100%; }}
+        .cp-code {{ font-family:'JetBrains Mono',monospace; font-size:0.58rem; font-weight:700; color:var(--cp-yellow); flex:0 0 auto; }}
+        .cp-title {{ font-family:'Orbitron',sans-serif; font-size:0.63rem; font-weight:800; letter-spacing:0.09em; text-transform:uppercase; flex:0 0 auto; }}
+        .cp-meta {{ margin-left:auto; font-family:'JetBrains Mono',monospace; font-size:0.56rem; color:var(--cp-muted); white-space:nowrap; }}
+        .cp-levels {{ display:grid; grid-template-columns:repeat(6,1fr); gap:2px; margin:4px 0 0 0; }}
+        @media (max-width:640px) {{ .cp-levels {{ grid-template-columns:repeat(3,1fr); }} }}
+        .cp-lvl {{ background:var(--cp-panel); border:1px solid var(--cp-line); padding:5px 2px; text-align:center; }}
+        .cp-lvl-exec {{ border-color:var(--cp-yellow); }}
+        .cp-lvl-entry {{ border-color:var(--cp-teal); background:rgba(45,212,191,0.08); }}
+        .cp-lvl-tp {{ border-color:rgba(0,229,160,0.35); }}
+        .cp-lvl-sl {{ border-color:rgba(255,42,109,0.35); }}
+        .cp-lvl-k {{ font-family:'JetBrains Mono',monospace; font-size:0.5rem; color:var(--cp-muted); }}
+        .cp-lvl-v {{ font-family:'JetBrains Mono',monospace; font-size:0.8rem; font-weight:700; margin-top:1px; }}
+        .cp-wk-grid {{ display:grid; grid-template-columns:repeat(7,1fr); gap:4px; margin:4px 0 0 0; }}
+        @media (max-width:600px) {{ .cp-wk-grid {{ grid-template-columns:repeat(4,1fr); }} }}
+        .cp-wk-box {{ background:var(--cp-panel); border:1px solid var(--cp-line); padding:6px 3px; text-align:center; font-family:'JetBrains Mono',monospace; }}
+        .cp-wk-today {{ border-color:var(--cp-yellow); background:rgba(252,238,10,0.08); }}
+        .cp-wk-d {{ font-size:0.52rem; color:var(--cp-muted); }}
+        .cp-wk-v {{ font-size:0.74rem; font-weight:700; margin-top:1px; }}
+        .cp-wk-sub {{ font-size:0.49rem; color:var(--cp-muted); }}
+        .cp-today-grid {{ display:grid; grid-template-columns:repeat(4,1fr); gap:4px; margin:4px 0 0 0; }}
+        .cp-today-box {{ background:var(--cp-panel); border:1px solid var(--cp-line); padding:7px 6px; text-align:center; font-family:'JetBrains Mono',monospace; }}
+        .cp-today-k {{ font-size:0.52rem; color:var(--cp-muted); }}
+        .cp-today-v {{ font-size:0.88rem; font-weight:700; margin-top:1px; }}
+        .cp-summary {{
+            background:var(--cp-panel); border-left:3px solid var(--cp-yellow);
+            border-top:1px solid var(--cp-line); border-right:1px solid var(--cp-line); border-bottom:1px solid var(--cp-line);
+            padding:9px 11px; margin:0; font-family:'Inter',sans-serif; font-size:0.71rem; line-height:1.42;
         }}
+        .cp-summary-meta {{ font-family:'JetBrains Mono',monospace; font-size:0.58rem; font-weight:700; color:var(--cp-yellow); margin-bottom:4px; }}
+        .cp-summary-grid {{ display:grid; grid-template-columns:repeat(3,1fr); gap:4px; margin:6px 0; font-family:'JetBrains Mono',monospace; font-size:0.56rem; }}
+        @media (max-width:560px) {{ .cp-summary-grid {{ grid-template-columns:repeat(2,1fr); }} }}
+        .cp-sum-cell {{ background:rgba(255,255,255,0.03); border:1px solid var(--cp-line); padding:4px 6px; }}
+        .cp-sum-k {{ color:var(--cp-muted); font-size:0.49rem; }}
+        .cp-sum-v {{ font-weight:700; color:var(--cp-ink); }}
+        .cp-summary-rec {{ margin-top:5px; padding-top:5px; border-top:1px solid var(--cp-line); font-family:'JetBrains Mono',monospace; font-size:0.6rem; }}
+        .cp-train-c {{ display:grid; grid-template-columns:repeat(2,1fr); gap:4px; margin:0; font-family:'JetBrains Mono',monospace; }}
+        @media (max-width:560px) {{ .cp-train-c {{ grid-template-columns:1fr; }} }}
+        .cp-train-box {{ background:var(--cp-panel); border:1px solid var(--cp-line); padding:7px 9px; }}
+        .cp-train-k {{ font-size:0.52rem; color:var(--cp-muted); text-transform:uppercase; }}
+        .cp-train-v {{ font-size:0.72rem; font-weight:700; color:var(--cp-ink); margin-top:2px; }}
+        div[data-testid="stSegmentedControl"] button {{ border-radius:0 !important; font-family:'JetBrains Mono',monospace !important; font-size:0.64rem !important; border-color:var(--cp-line) !important; padding:0.22rem 0.4rem !important; }}
         div[data-testid="stSegmentedControl"] button[aria-checked="true"],
         div[data-testid="stSegmentedControl"] button[aria-pressed="true"] {{
-            background:{BR_AMBER} !important; border:1px solid {BR_AMBER} !important; color:#06090f !important; font-weight:700 !important;
+            background:{CP_YELLOW} !important; border:1px solid {CP_YELLOW} !important; color:#070a12 !important; font-weight:800 !important;
         }}
-        .st-key-floating_refresh_btn {{ position:fixed; bottom:12px; left:12px; z-index:9999; width:auto !important; }}
+        .st-key-floating_refresh_btn {{ position:fixed; bottom:16px; left:16px; z-index:9999; width:auto !important; }}
         .st-key-floating_refresh_btn button {{
-            width:auto !important; padding:5px 11px !important; border-radius:0 !important;
-            background:{BR_AMBER} !important; color:#06090f !important; border:1px solid {BR_AMBER} !important;
-            font-family:'Rajdhani',sans-serif !important; font-size:0.72rem !important; font-weight:700 !important; letter-spacing:0.08em !important;
-            clip-path:polygon(0 0, calc(100% - 8px) 0, 100% 8px, 100% 100%, 0 100%);
+            width:auto !important; padding:7px 14px !important; border-radius:0 !important;
+            background:{CP_YELLOW} !important; color:#070a12 !important; border:1px solid {CP_YELLOW} !important;
+            font-family:'Orbitron',sans-serif !important; font-size:0.66rem !important; font-weight:900 !important;
+            clip-path:polygon(0 0, calc(100% - 10px) 0, 100% 10px, 100% 100%, 0 100%);
         }}
     </style>
     """,
@@ -456,16 +458,15 @@ st.markdown(
 def fetch_candles(key: str, tf: str) -> tuple[pd.DataFrame, str]:
     cfg = ASSETS[key]
     interval, rng, _ = TF_CFG[tf]
-    rows, src = [], cfg["ws_label"] or "LIVE"
+    rows = []
+    source_tag = cfg["ws_label"] or "LIVE"
     try:
         if cfg["crypto"]:
-            r = requests.get(
-                "https://api.binance.com/api/v3/klines",
-                params={"symbol": "BTCUSDT", "interval": tf, "limit": 240}, timeout=6,
-            )
+            b_tf = {"1m": "1m", "5m": "5m", "15m": "15m", "1h": "1h", "4h": "4h", "1d": "1d"}[tf]
+            r = requests.get("https://api.binance.com/api/v3/klines", params={"symbol": "BTCUSDT", "interval": b_tf, "limit": 240}, timeout=6)
             r.raise_for_status()
             rows = [{"Open": float(x[1]), "High": float(x[2]), "Low": float(x[3]), "Close": float(x[4]), "Vol": float(x[5])} for x in r.json()]
-            src = "BINANCE"
+            source_tag = "BINANCE"
         else:
             r = requests.get(
                 f"https://query1.finance.yahoo.com/v8/finance/chart/{quote(cfg['ticker'])}",
@@ -477,7 +478,7 @@ def fetch_candles(key: str, tf: str) -> tuple[pd.DataFrame, str]:
             for o, h, l, c, v in zip(q["open"], q["high"], q["low"], q["close"], vols):
                 if None not in (o, h, l, c):
                     rows.append({"Open": float(o), "High": float(h), "Low": float(l), "Close": float(c), "Vol": float(v or 1.0)})
-            src = "YAHOO"
+            source_tag = "YAHOO"
     except Exception:
         rows = []
 
@@ -489,10 +490,12 @@ def fetch_candles(key: str, tf: str) -> tuple[pd.DataFrame, str]:
             o, c = cur, max(base * 0.7, cur + step)
             rows.append({"Open": o, "High": max(o, c) + base * 0.001, "Low": min(o, c) - base * 0.001, "Close": c, "Vol": 100.0 + (i % 15) * 12.0})
             cur = c
-    df = pd.DataFrame(rows[-240:])
+        source_tag = cfg["ws_label"] or "LIVE"
+    df_out = pd.DataFrame(rows[-240:])
+    digits = cfg["mt5_digits"]
     for col in ("Open", "High", "Low", "Close"):
-        df[col] = df[col].astype(float).round(cfg["digits"])
-    return df, src
+        df_out[col] = df_out[col].astype(float).round(digits)
+    return df_out, source_tag
 
 
 def compute_indicators(df: pd.DataFrame) -> pd.DataFrame:
@@ -527,16 +530,16 @@ def compute_indicators(df: pd.DataFrame) -> pd.DataFrame:
     tr = pd.concat([d["High"] - d["Low"], (d["High"] - d["Close"].shift()).abs(), (d["Low"] - d["Close"].shift()).abs()], axis=1).max(axis=1)
     d["ATR"] = tr.rolling(14).mean().bfill()
 
-    up, dn = d["High"].diff(), -d["Low"].diff()
-    pdm = np.where((up > dn) & (up > 0), up, 0.0)
-    mdm = np.where((dn > up) & (dn > 0), dn, 0.0)
-    atr_s = d["ATR"].replace(0, np.nan)
-    pdi = 100.0 * pd.Series(pdm, index=d.index).rolling(14).mean() / atr_s
-    mdi = 100.0 * pd.Series(mdm, index=d.index).rolling(14).mean() / atr_s
-    d["ADX"] = ((100.0 * (pdi - mdi).abs() / (pdi + mdi).replace(0, np.nan)).fillna(0.0)).rolling(14).mean().fillna(20.0)
+    up_move, down_move = d["High"].diff(), -d["Low"].diff()
+    plus_dm = np.where((up_move > down_move) & (up_move > 0), up_move, 0.0)
+    minus_dm = np.where((down_move > up_move) & (down_move > 0), down_move, 0.0)
+    atr_safe = d["ATR"].replace(0, np.nan)
+    plus_di = 100.0 * pd.Series(plus_dm, index=d.index).rolling(14).mean() / atr_safe
+    minus_di = 100.0 * pd.Series(minus_dm, index=d.index).rolling(14).mean() / atr_safe
+    d["ADX"] = ((100.0 * (plus_di - minus_di).abs() / (plus_di + minus_di).replace(0, np.nan)).fillna(0.0)).rolling(14).mean().fillna(20.0)
 
-    lo14, hi14 = d["Low"].rolling(14).min().bfill(), d["High"].rolling(14).max().bfill()
-    d["Stoch_K"] = (100.0 * (d["Close"] - lo14) / (hi14 - lo14).replace(0, np.nan)).clip(0.0, 100.0).fillna(50.0)
+    low_14, high_14 = d["Low"].rolling(14).min().bfill(), d["High"].rolling(14).max().bfill()
+    d["Stoch_K"] = (100.0 * (d["Close"] - low_14) / (high_14 - low_14).replace(0, np.nan)).clip(0.0, 100.0).fillna(50.0)
 
     tp = (d["High"] + d["Low"] + d["Close"]) / 3.0
     tp_sma = tp.rolling(20).mean().bfill()
@@ -548,15 +551,15 @@ def compute_indicators(df: pd.DataFrame) -> pd.DataFrame:
 
     body = (d["Close"] - d["Open"]).abs()
     rng = (d["High"] - d["Low"]).replace(0, np.nan)
-    b_pin = ((d["Close"] > d["Open"]) & ((d["Open"] - d["Low"]) >= 2.0 * body) & (body / rng <= 0.35)).astype(float)
-    s_pin = ((d["Close"] < d["Open"]) & ((d["High"] - d["Open"]) >= 2.0 * body) & (body / rng <= 0.35)).astype(float)
-    b_eng = ((d["Close"] > d["Open"]) & (d["Close"].shift(1) < d["Open"].shift(1)) & (d["Close"] >= d["Open"].shift(1)) & (d["Open"] <= d["Close"].shift(1))).astype(float)
-    s_eng = ((d["Close"] < d["Open"]) & (d["Close"].shift(1) > d["Open"].shift(1)) & (d["Close"] <= d["Open"].shift(1)) & (d["Open"] >= d["Close"].shift(1))).astype(float)
-    d["Pattern_Score"] = (b_pin + b_eng - s_pin - s_eng).fillna(0.0)
+    bull_pin = ((d["Close"] > d["Open"]) & ((d["Open"] - d["Low"]) >= 2.0 * body) & (body / rng <= 0.35)).astype(float)
+    bear_pin = ((d["Close"] < d["Open"]) & ((d["High"] - d["Open"]) >= 2.0 * body) & (body / rng <= 0.35)).astype(float)
+    bull_eng = ((d["Close"] > d["Open"]) & (d["Close"].shift(1) < d["Open"].shift(1)) & (d["Close"] >= d["Open"].shift(1)) & (d["Open"] <= d["Close"].shift(1))).astype(float)
+    bear_eng = ((d["Close"] < d["Open"]) & (d["Close"].shift(1) > d["Open"].shift(1)) & (d["Close"] <= d["Open"].shift(1)) & (d["Open"] >= d["Close"].shift(1))).astype(float)
+    d["Pattern_Score"] = (bull_pin + bull_eng - bear_pin - bear_eng).fillna(0.0)
     return d
 
 
-def _strategy_bias(df: pd.DataFrame, strat: str) -> np.ndarray:
+def _strategy_bias_series(df: pd.DataFrame, strat: str) -> np.ndarray:
     c, e9, e21, e50 = df["Close"].to_numpy(float), df["EMA_9"].to_numpy(float), df["EMA_21"].to_numpy(float), df["EMA_50"].to_numpy(float)
     rsi, macd, adx = df["RSI"].to_numpy(float), df["MACD_Hist"].to_numpy(float), df["ADX"].to_numpy(float)
     sk, cci, obv_s, pat = df["Stoch_K"].to_numpy(float), df["CCI"].to_numpy(float), df["OBV_Slope"].to_numpy(float), df["Pattern_Score"].to_numpy(float)
@@ -583,65 +586,65 @@ def _strategy_bias(df: pd.DataFrame, strat: str) -> np.ndarray:
 
 
 @st.cache_data(ttl=LEARNING_TTL, show_spinner=False)
-def learn_matrix(active_key: str, tf: str, risk_key: str, news_bias_val: float, epoch_30m: int):
-    best_map, mtf_biases = {}, []
+def learn_30m_matrix(active_key: str, tf: str, risk_key: str, news_bias_val: float, epoch_30m: int):
+    best_by_combo, mtf_biases = {}, []
     for k, cfg_k in ASSETS.items():
-        spread_px = cfg_k["spread_pts"] * cfg_k["point"]
-        for tf_s in TIMEFRAMES:
-            c_s, _ = fetch_candles(k, tf_s)
-            d_s = compute_indicators(c_s)
+        spread_px_k = cfg_k["mt5_spread_pts"] * cfg_k["mt5_point"]
+        for tf_scan in TIMEFRAMES:
+            c_scan, _ = fetch_candles(k, tf_scan)
+            d_scan = compute_indicators(c_scan)
             if k == active_key:
-                mtf_biases.append(float(np.sign(float(d_s["EMA_Spread"].iloc[-1]) + 0.002 * (float(d_s["RSI"].iloc[-1]) - 50.0) / 50.0)))
-            for rk, rp in RISK_PRESETS.items():
-                h_r, m_r = rp["horizon"], rp["atr_mult"]
-                atr_s = d_s["ATR"].replace(0, np.nan)
-                fwd_r = ((d_s["Close"].shift(-h_r) - d_s["Close"]).abs() - spread_px) / (atr_s * m_r)
-                fwd_d = (d_s["Close"].shift(-h_r) - d_s["Close"]) / (atr_s * m_r)
-                pool = [s for s in STRATEGIES if s.startswith("Scalp")] + STRATEGIES if rk == "Scalper" else STRATEGIES
-                win_s = d_s.tail(STUDY_BARS)
-                fwd_ret = (win_s["Close"].shift(-h_r) - win_s["Close"]) / win_s["Close"].replace(0, np.nan)
-                corrs = {}
-                for col in IND_COLS:
+                mtf_biases.append(float(np.sign(float(d_scan["EMA_Spread"].iloc[-1]) + 0.002 * (float(d_scan["RSI"].iloc[-1]) - 50.0) / 50.0)))
+            for rk, r_preset in RISK_PRESETS.items():
+                h_r, m_r = r_preset["horizon"], r_preset["atr_mult"]
+                atr_safe = d_scan["ATR"].replace(0, np.nan)
+                fwd_r = ((d_scan["Close"].shift(-h_r) - d_scan["Close"]).abs() - spread_px_k) / (atr_safe * m_r)
+                fwd_dir = (d_scan["Close"].shift(-h_r) - d_scan["Close"]) / (atr_safe * m_r)
+                pool = [s for s in STRATEGY_NAMES if s.startswith("Scalp")] + STRATEGY_NAMES if rk == "Scalper" else STRATEGY_NAMES
+                win_s = d_scan.tail(FIXED_RELEARN_WINDOW)
+                fwd_ret_s = (win_s["Close"].shift(-h_r) - win_s["Close"]) / win_s["Close"].replace(0, np.nan)
+                ind_corrs = {}
+                for col in INDICATOR_COLS:
                     ser = win_s[col].astype(float)
                     med, mad = float(ser.median()), float((ser - ser.median()).abs().median())
                     vote = np.tanh(((ser - med) / (mad * 1.4826 + 1e-9)).clip(-3.0, 3.0).to_numpy(float))
-                    c_val = float(np.corrcoef(vote[:-h_r], fwd_ret.iloc[:-h_r].fillna(0.0).to_numpy(float))[0, 1]) if len(win_s) > 25 else 0.0
-                    corrs[col] = abs(c_val) if np.isfinite(c_val) else 0.0
-                best_ind = max(corrs, key=corrs.get)
+                    corr = float(np.corrcoef(vote[:-h_r], fwd_ret_s.iloc[:-h_r].fillna(0.0).to_numpy(float))[0, 1]) if len(win_s) > 25 else 0.0
+                    ind_corrs[col] = abs(corr) if np.isfinite(corr) else 0.0
+                best_ind = max(ind_corrs, key=ind_corrs.get)
                 for am in ("USD $", "USC ¢"):
                     is_cent = "USC" in am
                     scored = []
                     for s in pool:
-                        sig = _strategy_bias(d_s, s)[:-h_r]
-                        r_k = sig * fwd_d.iloc[:-h_r].to_numpy(float)
-                        e_k = np.abs(sig) * fwd_r.iloc[:-h_r].to_numpy(float)
-                        mask = np.isfinite(r_k) & np.isfinite(e_k)
-                        r_k, e_k = r_k[mask], e_k[mask]
+                        sig = _strategy_bias_series(d_scan, s)[:-h_r]
+                        r_k = sig * fwd_dir.iloc[:-h_r].to_numpy(float)
+                        edge_k = np.abs(sig) * fwd_r.iloc[:-h_r].to_numpy(float)
+                        mask = np.isfinite(r_k) & np.isfinite(edge_k)
+                        r_k, edge_k = r_k[mask], edge_k[mask]
                         if len(r_k) > 0:
-                            sc = float(np.mean(r_k) + 0.12 * np.mean(e_k) + 0.15 * float(np.mean(sig != 0)) - (0.14 if is_cent else 0.05) * float(np.std(r_k)))
-                            scored.append((s, sc, float(np.mean(r_k >= 0.35)) * 100.0))
+                            score = float(np.mean(r_k) + 0.12 * np.mean(edge_k) + 0.15 * float(np.mean(sig != 0)) - (0.14 if is_cent else 0.05) * float(np.std(r_k)))
+                            scored.append((s, score, float(np.mean(r_k >= 0.35)) * 100.0))
                     scored.sort(key=lambda x: x[1], reverse=True)
                     top_s, _, top_hit = scored[0] if scored else (pool[0], 0.0, 50.0)
-                    best_map[(k, tf_s, rk, am)] = (top_s, top_hit, best_ind)
+                    best_by_combo[(k, tf_scan, rk, am)] = (top_s, top_hit, best_ind)
 
-    _, best_hit, best_ind = best_map.get((active_key, tf, risk_key, "USD $"), (STRATEGIES[0], 50.0, "EMA_Spread"))
-    c_act, _ = fetch_candles(active_key, tf)
-    df = compute_indicators(c_act)
-    win = df.tail(STUDY_BARS).copy()
+    best_strat, best_hit, best_entry_ind = best_by_combo.get((active_key, tf, risk_key, "USD $"), (STRATEGY_NAMES[0], 50.0, "EMA_Spread"))
+    c_active, _ = fetch_candles(active_key, tf)
+    df = compute_indicators(c_active)
+    win = df.tail(FIXED_RELEARN_WINDOW).copy()
     horizon = RISK_PRESETS[risk_key]["horizon"]
     fwd_ret = (win["Close"].shift(-horizon) - win["Close"]) / win["Close"].replace(0, np.nan)
-    weights, votes = {}, []
-    for col in IND_COLS:
-        ser = win[col].astype(float)
-        med, mad = float(ser.median()), float((ser - ser.median()).abs().median())
-        vote = np.tanh(((ser - med) / (mad * 1.4826 + 1e-9)).clip(-3.0, 3.0).to_numpy(float))
-        c_val = float(np.corrcoef(vote[:-horizon], fwd_ret.iloc[:-horizon].fillna(0.0).to_numpy(float))[0, 1]) if len(win) > 25 else 0.0
-        w_col = max(0.15, (abs(c_val) if np.isfinite(c_val) else 0.0) + 0.35)
-        weights[col] = w_col
-        votes.append(w_col * vote[-1])
+    ind_weights, ind_votes = {}, []
+    for col in INDICATOR_COLS:
+        series = win[col].astype(float)
+        med, mad = float(series.median()), float((series - series.median()).abs().median())
+        vote = np.tanh(((series - med) / (mad * 1.4826 + 1e-9)).clip(-3.0, 3.0).to_numpy(float))
+        corr = float(np.corrcoef(vote[:-horizon], fwd_ret.iloc[:-horizon].fillna(0.0).to_numpy(float))[0, 1]) if len(win) > 25 else 0.0
+        w_col = max(0.15, (abs(corr) if np.isfinite(corr) else 0.0) + 0.35)
+        ind_weights[col] = w_col
+        ind_votes.append(w_col * vote[-1])
 
-    ind_prob = float(np.clip(0.5 + 0.34 * np.tanh(sum(votes) / (sum(weights.values()) or 1.0)), 0.06, 0.94))
-    top_inds = [k for k, _ in sorted(weights.items(), key=lambda x: x[1], reverse=True)[:3]]
+    ind_prob = float(np.clip(0.5 + 0.34 * np.tanh(sum(ind_votes) / (sum(ind_weights.values()) or 1.0)), 0.06, 0.94))
+    top_indicators = [k for k, _ in sorted(ind_weights.items(), key=lambda x: x[1], reverse=True)[:3]]
 
     ml_up, cv_acc = ind_prob, 54.0
     try:
@@ -654,345 +657,383 @@ def learn_matrix(active_key: str, tf: str, risk_key: str, news_bias_val: float, 
             "obv": np.tanh(win["OBV_Slope"] / (win["OBV_Slope"].abs().rolling(20).mean().replace(0, np.nan) + 1e-9)),
             "pat": win["Pattern_Score"],
         }).fillna(0.0)
-        y = (win["Close"].shift(-horizon) > win["Close"]).astype(int)
-        X_tr, y_tr = feat.iloc[:-horizon], y.iloc[:-horizon]
+        target = (win["Close"].shift(-horizon) > win["Close"]).astype(int)
+        X_tr, y_tr = feat.iloc[:-horizon], target.iloc[:-horizon]
         if len(X_tr) >= 60 and y_tr.nunique() == 2:
-            sp = int(len(X_tr) * 0.75)
-            rf = RandomForestClassifier(n_estimators=80, max_depth=5, random_state=42, n_jobs=1).fit(X_tr.iloc[:sp], y_tr.iloc[:sp])
-            hgb = HistGradientBoostingClassifier(max_iter=70, max_depth=3, random_state=42).fit(X_tr.iloc[:sp], y_tr.iloc[:sp])
-            vp = 0.5 * rf.predict_proba(X_tr.iloc[sp:])[:, 1] + 0.5 * hgb.predict_proba(X_tr.iloc[sp:])[:, 1]
-            cv_acc = float(np.mean((vp >= 0.5).astype(int) == y_tr.iloc[sp:].values)) * 100.0
-            rf_f = RandomForestClassifier(n_estimators=80, max_depth=5, random_state=42, n_jobs=1).fit(X_tr, y_tr)
-            hgb_f = HistGradientBoostingClassifier(max_iter=70, max_depth=3, random_state=42).fit(X_tr, y_tr)
-            mp = 0.5 * float(rf_f.predict_proba(feat.iloc[[-1]])[0][1]) + 0.5 * float(hgb_f.predict_proba(feat.iloc[[-1]])[0][1])
-            ml_up = 0.58 * mp + 0.42 * ind_prob
+            split = int(len(X_tr) * 0.75)
+            rf = RandomForestClassifier(n_estimators=80, max_depth=5, random_state=42, n_jobs=1).fit(X_tr.iloc[:split], y_tr.iloc[:split])
+            hgb = HistGradientBoostingClassifier(max_iter=70, max_depth=3, random_state=42).fit(X_tr.iloc[:split], y_tr.iloc[:split])
+            val_p = 0.5 * rf.predict_proba(X_tr.iloc[split:])[:, 1] + 0.5 * hgb.predict_proba(X_tr.iloc[split:])[:, 1]
+            cv_acc = float(np.mean((val_p >= 0.5).astype(int) == y_tr.iloc[split:].values)) * 100.0
+            rf_full = RandomForestClassifier(n_estimators=80, max_depth=5, random_state=42, n_jobs=1).fit(X_tr, y_tr)
+            hgb_full = HistGradientBoostingClassifier(max_iter=70, max_depth=3, random_state=42).fit(X_tr, y_tr)
+            ml_p = 0.5 * float(rf_full.predict_proba(feat.iloc[[-1]])[0][1]) + 0.5 * float(hgb_full.predict_proba(feat.iloc[[-1]])[0][1])
+            ml_up = 0.58 * ml_p + 0.42 * ind_prob
     except Exception:
         pass
 
     mtf_align = float(np.mean(mtf_biases)) if mtf_biases else 0.0
-    news_align = float(np.clip(news_bias_val / 0.35, -1.0, 1.0)) if news_bias_val else 0.0
+    news_align = float(np.clip(news_bias_val / 0.35, -1.0, 1.0)) if news_bias_val != 0 else 0.0
     adx_bonus = float(np.clip((float(df["ADX"].iloc[-1]) - 18.0) * 0.35, 0.0, 10.0))
-    golden = float(np.clip(50.0 + abs(ml_up - 0.5) * 82.0 + (best_hit - 50.0) * 0.45 + mtf_align * 8.0 + news_align * 6.0 + adx_bonus, 35.0, 99.0))
-    return best_map, ml_up, cv_acc, golden, top_inds, mtf_align, best_ind
+    golden_score = float(np.clip(50.0 + abs(ml_up - 0.5) * 82.0 + (best_hit - 50.0) * 0.45 + mtf_align * 8.0 + news_align * 6.0 + adx_bonus, 35.0, 99.0))
+    return best_by_combo, ml_up, cv_acc, golden_score, top_indicators, mtf_align, best_entry_ind
 
 
 @st.cache_data(ttl=SIGNAL_TTL, show_spinner=False)
-def evaluate_10m_signal(asset_key, tf, risk_key, strategy, ml_up, mtf_align, news_w, news_b, epoch_10m):
+def evaluate_10m_signal_pack(
+    asset_key: str,
+    tf: str,
+    risk_key: str,
+    account_mode: str,
+    strategy_name: str,
+    ml_up_prob: float,
+    mtf_align: float,
+    news_weight_val: int,
+    news_bias_val: float,
+    epoch_10m: int,
+):
     cfg = ASSETS[asset_key]
-    digits, pt = cfg["digits"], cfg["point"]
-    spread_px = cfg["spread_pts"] * pt
-    rp = RISK_PRESETS[risk_key]
+    digits, point_sz = cfg["mt5_digits"], cfg["mt5_point"]
+    spread_px = cfg["mt5_spread_pts"] * point_sz
+    p = RISK_PRESETS[risk_key]
 
     c_now, _ = fetch_candles(asset_key, tf)
     d = compute_indicators(c_now)
     last = d.iloc[-1]
-    bid = round(float(last["Close"]), digits)
-    ask = round(bid + spread_px, digits)
-    atr = float(last["ATR"])
-    sw_hi, sw_lo = float(last["Swing_High"]), float(last["Swing_Low"])
-    adx = float(last["ADX"])
+    bid_now = round_mt5(float(last["Close"]), digits)
+    ask_now = round_mt5(bid_now + spread_px, digits)
+    cur_atr = float(last["ATR"])
+    swing_hi = float(last["Swing_High"])
+    swing_lo = float(last["Swing_Low"])
+    adx_now = float(last["ADX"])
+    rsi_now = float(last["RSI"])
+    macd_now = float(last["MACD_Hist"])
+    cci_now = float(last["CCI"])
+    obv_s = float(last["OBV_Slope"])
+    pat_now = float(last["Pattern_Score"])
     e9, e21, e50 = float(last["EMA_9"]), float(last["EMA_21"]), float(last["EMA_50"])
 
-    chart_sc = 0.0
+    chart_score = 0.0
     if e9 > e21 > e50:
-        chart_sc += 0.08
+        chart_score += 0.08
     elif e9 < e21 < e50:
-        chart_sc -= 0.08
-    chart_sc += 0.03 if float(last["RSI"]) > 52 else (-0.03 if float(last["RSI"]) < 48 else 0.0)
-    chart_sc += 0.03 if float(last["MACD_Hist"]) > 0 else (-0.03 if float(last["MACD_Hist"]) < 0 else 0.0)
-    chart_sc += 0.02 if float(last["CCI"]) > 30 else (-0.02 if float(last["CCI"]) < -30 else 0.0)
-    chart_sc += 0.02 if float(last["OBV_Slope"]) > 0 else (-0.02 if float(last["OBV_Slope"]) < 0 else 0.0)
-    chart_sc += 0.03 * np.sign(float(last["Pattern_Score"])) if float(last["Pattern_Score"]) != 0 else 0.0
+        chart_score -= 0.08
+    chart_score += 0.03 if rsi_now > 52 else (-0.03 if rsi_now < 48 else 0.0)
+    chart_score += 0.03 if macd_now > 0 else (-0.03 if macd_now < 0 else 0.0)
+    chart_score += 0.02 if cci_now > 30 else (-0.02 if cci_now < -30 else 0.0)
+    chart_score += 0.02 if obv_s > 0 else (-0.02 if obv_s < 0 else 0.0)
+    chart_score += 0.03 * np.sign(pat_now) if pat_now != 0 else 0.0
 
-    bias = int(_strategy_bias(d, strategy)[-1])
-    w = news_w / 100.0
-    comb = float(np.clip((1.0 - w) * ml_up + w * ((news_b + 1.0) / 2.0) + 0.08 * bias + 0.04 * mtf_align + chart_sc, 0.05, 0.95))
-    gate = rp["conf"] / 100.0
-    if comb >= gate:
-        sig, conf = "BUY", comb * 100.0
-    elif comb <= (1.0 - gate):
-        sig, conf = "SELL", (1.0 - comb) * 100.0
+    strat_bias = int(_strategy_bias_series(d, strategy_name)[-1])
+    w = news_weight_val / 100.0
+    combined = float(
+        np.clip(
+            (1.0 - w) * ml_up_prob
+            + w * ((news_bias_val + 1.0) / 2.0)
+            + 0.08 * strat_bias
+            + 0.04 * mtf_align
+            + chart_score,
+            0.05, 0.95,
+        )
+    )
+    gate = p["conf"] / 100.0
+    if combined >= gate:
+        signal, confidence = "BUY", combined * 100.0
+    elif combined <= (1.0 - gate):
+        signal, confidence = "SELL", (1.0 - combined) * 100.0
     else:
-        sig, conf = "WAIT", max(comb, 1.0 - comb) * 100.0
+        signal, confidence = "WAIT", max(combined, 1.0 - combined) * 100.0
 
-    adx_scale = 0.82 if adx >= 30 else (1.15 if adx < 20 else 1.0)
-    raw_sl = max(pt * 25, atr * rp["atr_mult"] * adx_scale)
-    pull = atr * rp["pullback"] * (0.85 if adx >= 28 else 1.05)
+    adx_scale = 0.82 if adx_now >= 30 else (1.15 if adx_now < 20 else 1.0)
+    raw_sl_d = max(point_sz * 25, cur_atr * p["atr_mult"] * adx_scale)
+    pull_d = cur_atr * p["pullback"] * (0.85 if adx_now >= 28 else 1.05)
 
-    if sig == "BUY":
-        entry = ask
-        golden = round(ask - pull, digits)
-        sl = round(max(golden - spread_px - raw_sl * 1.45, min(sw_lo - pt * 10, golden - spread_px - raw_sl * 0.7)), digits)
-        tp_d = max(pt * 25, (golden - spread_px) - sl) * rp["rr"]
-        tp1, tp2, tp3 = round(golden + 0.5 * tp_d, digits), round(golden + tp_d, digits), round(golden + 1.5 * tp_d, digits)
-    elif sig == "SELL":
-        entry = bid
-        golden = round(bid + pull, digits)
-        sl = round(min(golden + spread_px + raw_sl * 1.45, max(sw_hi + pt * 10, golden + spread_px + raw_sl * 0.7)), digits)
-        tp_d = max(pt * 25, sl - (golden + spread_px)) * rp["rr"]
-        tp1, tp2, tp3 = round(golden - 0.5 * tp_d, digits), round(golden - tp_d, digits), round(golden - 1.5 * tp_d, digits)
+    if signal == "BUY":
+        normal_entry = ask_now
+        golden_entry = round_mt5(ask_now - pull_d, digits)
+        sl = round_mt5(max(golden_entry - spread_px - raw_sl_d * 1.45, min(swing_lo - point_sz * 10, golden_entry - spread_px - raw_sl_d * 0.7)), digits)
+        tp_d = max(point_sz * 25, (golden_entry - spread_px) - sl) * p["rr"]
+        tp1, tp2, tp3 = round_mt5(golden_entry + 0.5 * tp_d, digits), round_mt5(golden_entry + tp_d, digits), round_mt5(golden_entry + 1.5 * tp_d, digits)
+    elif signal == "SELL":
+        normal_entry = bid_now
+        golden_entry = round_mt5(bid_now + pull_d, digits)
+        sl = round_mt5(min(golden_entry + spread_px + raw_sl_d * 1.45, max(swing_hi + point_sz * 10, golden_entry + spread_px + raw_sl_d * 0.7)), digits)
+        tp_d = max(point_sz * 25, sl - (golden_entry + spread_px)) * p["rr"]
+        tp1, tp2, tp3 = round_mt5(golden_entry - 0.5 * tp_d, digits), round_mt5(golden_entry - tp_d, digits), round_mt5(golden_entry - 1.5 * tp_d, digits)
     else:
-        entry = ask if mtf_align >= 0 else bid
-        golden = round(entry - pull if mtf_align >= 0 else entry + pull, digits)
+        normal_entry = ask_now if mtf_align >= 0 else bid_now
+        golden_entry = round_mt5(normal_entry - pull_d if mtf_align >= 0 else normal_entry + pull_d, digits)
         sl = tp1 = tp2 = tp3 = None
 
     return {
-        "signal": sig, "confidence": conf, "golden": golden, "entry": entry,
+        "signal": signal, "confidence": confidence,
+        "golden_entry": golden_entry, "normal_entry": normal_entry,
         "sl": sl, "tp1": tp1, "tp2": tp2, "tp3": tp3,
-        "issued_ms": epoch_10m * SIGNAL_TTL * 1000,
+        "issued_epoch_ms": epoch_10m * SIGNAL_TTL * 1000,
     }
 
 
 @st.cache_data(ttl=SUMMARY_TTL, show_spinner=False)
-def build_summary(asset_key, tf, strategy, news_b, ml_up, mtf_align, epoch_5m) -> dict:
-    digits = ASSETS[asset_key]["digits"]
+def build_ai_market_summary(asset_key: str, tf: str, strategy_name: str, news_bias_val: float, ml_up: float, mtf_align: float, epoch_5m: int) -> dict:
+    digits = ASSETS[asset_key]["mt5_digits"]
     c_now, _ = fetch_candles(asset_key, tf)
     d = compute_indicators(c_now)
     last = d.iloc[-1]
-    prev = float(d["Close"].iloc[-60]) if len(d) > 60 else float(d["Close"].iloc[0])
-    px = float(last["Close"])
-    chg = ((px - prev) / prev * 100.0) if prev else 0.0
+    prev_swing = float(d["Close"].iloc[-60]) if len(d) > 60 else float(d["Close"].iloc[0])
+    cur_px = float(last["Close"])
+    chg_pct = ((cur_px - prev_swing) / prev_swing * 100.0) if prev_swing else 0.0
     e9, e21, e50 = float(last["EMA_9"]), float(last["EMA_21"]), float(last["EMA_50"])
-    sup, res = float(last["Donch_Low"]), float(last["Donch_High"])
-    vol_pct = (float(last["ATR"]) / px * 100.0) if px else 0.0
+    rsi_v, adx_v, macd_v = float(last["RSI"]), float(last["ADX"]), float(last["MACD_Hist"])
+    bb_v, sk_v, atr_v = float(last["BB_PctB"]), float(last["Stoch_K"]), float(last["ATR"])
+    sup_v, res_v = float(last["Donch_Low"]), float(last["Donch_High"])
+    rng_pct = (atr_v / cur_px * 100.0) if cur_px else 0.0
 
-    sc = (ml_up - 0.5) * 2.0 + 0.35 * mtf_align + 0.45 * (news_b / 0.35 if news_b else 0.0)
-    if sc >= 0.14 or (px > e9 > e21 and e21 >= e50 * 0.998):
-        trend = "BUY TREND (24–48H)"
-        note = f"Structure holds bullish ({chg:+.2f}%) above EMA9/21; dips toward {fmt_px(res, digits)}."
-        rec = f"Favor BUY pullbacks via {strategy}; invalidation < {fmt_px(sup, digits)}."
-    elif sc <= -0.14 or (px < e9 < e21 and e21 <= e50 * 1.002):
-        trend = "SELL TREND (24–48H)"
-        note = f"Structure stays bearish ({chg:+.2f}%) below EMA9/21; rallies toward {fmt_px(sup, digits)}."
-        rec = f"Favor SELL rejections via {strategy}; invalidation > {fmt_px(res, digits)}."
+    score_24_48 = (ml_up - 0.5) * 2.0 + 0.35 * mtf_align + 0.45 * (news_bias_val / 0.35 if news_bias_val else 0.0)
+    if score_24_48 >= 0.14 or (cur_px > e9 > e21 and e21 >= e50 * 0.998):
+        trend_24_48 = "BUY TREND (24–48H)"
+        thought = f"Price holds bullish structure ({chg_pct:+.2f}% lookback) with EMA9 > EMA21. Next 24–48h favors dip-buying toward {fmt_mt5(res_v, digits)}."
+        rec = f"Favor BUY pullbacks via {strategy_name}; invalidation below {fmt_mt5(sup_v, digits)}."
+    elif score_24_48 <= -0.14 or (cur_px < e9 < e21 and e21 <= e50 * 1.002):
+        trend_24_48 = "SELL TREND (24–48H)"
+        thought = f"Price stays under bearish EMA alignment ({chg_pct:+.2f}% lookback). Next 24–48h favors selling rallies toward {fmt_mt5(sup_v, digits)}."
+        rec = f"Favor SELL rejections via {strategy_name}; invalidation above {fmt_mt5(res_v, digits)}."
     else:
-        trend = "RANGE / CHOP (24–48H)"
-        note = f"Compressed between {fmt_px(sup, digits)} and {fmt_px(res, digits)} ({chg:+.2f}%)."
-        rec = "Trim exposure in chop; wait for Golden Entry confirmation."
+        trend_24_48 = "NEUTRAL / RANGE (24–48H)"
+        thought = f"EMAs are compressed ({chg_pct:+.2f}% lookback) between {fmt_mt5(sup_v, digits)} and {fmt_mt5(res_v, digits)}. Expect two-way rotation over 24–48h."
+        rec = "Cut size in chop; wait for a clean break or Golden Entry confirmation."
 
     return {
-        "trend": trend, "note": note, "rec": rec,
-        "rsi": f"{float(last['RSI']):.1f}", "stoch": f"{float(last['Stoch_K']):.0f}",
-        "adx": f"{float(last['ADX']):.1f}", "bb": f"{float(last['BB_PctB'])*100:.0f}%",
-        "macd": f"{float(last['MACD_Hist']):+.3f}", "vol": f"{vol_pct:.2f}% ATR",
-        "sr": f"{fmt_px(sup, digits)} / {fmt_px(res, digits)}",
+        "trend_24_48": trend_24_48, "thought": thought, "rec": rec,
+        "rsi": f"{rsi_v:.1f}", "adx": f"{adx_v:.1f}", "macd": f"{macd_v:+.3f}",
+        "bb": f"{bb_v*100:.0f}%", "stoch": f"{sk_v:.0f}",
+        "vol": f"{rng_pct:.2f}% ATR",
+        "sr": f"{fmt_mt5(sup_v, digits)} / {fmt_mt5(res_v, digits)}",
     }
 
 
-def render_chart(df: pd.DataFrame, digits: int, tf_sec: int):
+def render_slim_chart(df: pd.DataFrame, digits: int, tf_sec: int):
     tail = df.tail(90).reset_index(drop=True)
     now_s = int(time.time())
     candles, ema9, ema21 = [], [], []
-    for i, r in tail.iterrows():
+    for i, row in tail.iterrows():
         t_val = now_s - (len(tail) - 1 - i) * tf_sec
-        candles.append({"time": t_val, "open": round(float(r["Open"]), digits), "high": round(float(r["High"]), digits), "low": round(float(r["Low"]), digits), "close": round(float(r["Close"]), digits)})
-        ema9.append({"time": t_val, "value": round(float(r["EMA_9"]), digits)})
-        ema21.append({"time": t_val, "value": round(float(r["EMA_21"]), digits)})
+        candles.append({"time": t_val, "open": round(float(row["Open"]), digits), "high": round(float(row["High"]), digits), "low": round(float(row["Low"]), digits), "close": round(float(row["Close"]), digits)})
+        ema9.append({"time": t_val, "value": round(float(row["EMA_9"]), digits)})
+        ema21.append({"time": t_val, "value": round(float(row["EMA_21"]), digits)})
 
     html = f"""
     <!DOCTYPE html><html><head>
       <script src="https://unpkg.com/lightweight-charts@4.1.1/dist/lightweight-charts.standalone.production.js"></script>
-      <style>body{{margin:0;background:transparent;}}#lw{{height:192px;width:100%;border:1px solid rgba(255,159,28,0.22);background:#070b13;}}</style>
+      <style>body{{margin:0;background:transparent;}}#lw_wrap{{height:212px;width:100%;border:1px solid rgba(252,238,10,0.22);background:#090d16;}}</style>
     </head><body>
-      <div id="lw"></div>
+      <div id="lw_wrap"></div>
       <script>
-        const el=document.getElementById('lw');
-        const ch=LightweightCharts.createChart(el,{{width:el.clientWidth,height:192,layout:{{background:{{type:'solid',color:'#070b13'}},textColor:'#7e92ad',fontSize:10}},grid:{{vertLines:{{color:'rgba(255,159,28,0.06)'}},horzLines:{{color:'rgba(255,159,28,0.06)'}}}},rightPriceScale:{{borderVisible:false}},timeScale:{{borderVisible:false,timeVisible:true,secondsVisible:false}},crosshair:{{mode:0}}}});
-        const cs=ch.addCandlestickSeries({{upColor:'{BR_TP}',downColor:'{BR_SL}',borderUpColor:'{BR_TP}',borderDownColor:'{BR_SL}',wickUpColor:'{BR_TP}',wickDownColor:'{BR_SL}'}});
+        const el=document.getElementById('lw_wrap');
+        const chart=LightweightCharts.createChart(el,{{width:el.clientWidth,height:212,layout:{{background:{{type:'solid',color:'#090d16'}},textColor:'#8b9bb4',fontSize:10}},grid:{{vertLines:{{color:'rgba(252,238,10,0.07)'}},horzLines:{{color:'rgba(252,238,10,0.07)'}}}},rightPriceScale:{{borderVisible:false}},timeScale:{{borderVisible:false,timeVisible:true,secondsVisible:false}},crosshair:{{mode:0}}}});
+        const cs=chart.addCandlestickSeries({{upColor:'{CP_TP}',downColor:'{CP_SL}',borderUpColor:'{CP_TP}',borderDownColor:'{CP_SL}',wickUpColor:'{CP_TP}',wickDownColor:'{CP_SL}'}});
         cs.setData({json.dumps(candles)});
-        ch.addLineSeries({{color:'{BR_AMBER}',lineWidth:1.5,priceLineVisible:false}}).setData({json.dumps(ema9)});
-        ch.addLineSeries({{color:'{BR_TEAL}',lineWidth:1.2,priceLineVisible:false}}).setData({json.dumps(ema21)});
-        ch.timeScale().fitContent();
-        window.addEventListener('resize',()=>ch.applyOptions({{width:el.clientWidth}}));
+        chart.addLineSeries({{color:'{CP_YELLOW}',lineWidth:1.5,priceLineVisible:false}}).setData({json.dumps(ema9)});
+        chart.addLineSeries({{color:'#38bdf8',lineWidth:1.2,priceLineVisible:false}}).setData({json.dumps(ema21)});
+        chart.timeScale().fitContent();
+        window.addEventListener('resize',()=>chart.applyOptions({{width:el.clientWidth}}));
       </script>
     </body></html>
     """
-    components.html(html, height=198)
+    components.html(html, height=218)
 
 
-# --- Header + Session ---
+# --- Header Weather (Muar, Johor) + Clock ---
 now_myt = datetime.now(MYT)
-wx_lbl, wx_cond = fetch_weather()
-render_top_bar(wx_lbl, wx_cond)
+wx_lbl, wx_cond = fetch_muar_weather()
+render_top_wx_clock(wx_lbl, wx_cond, CP_YELLOW)
 
-active_asset = st.session_state.get("market_sel", "GOLD") or "GOLD"
-s_col, s_txt, s_rem = market_session(ASSETS[active_asset]["session"], now_myt)
-st.markdown(f"<div class='br-sess' style='border-left-color:{s_col};'><span style='color:{s_col};'>◈ {s_txt}</span><span>{s_rem}</span></div>", unsafe_allow_html=True)
+# --- Market Status ---
+active_market_for_bar = st.session_state.get("market_selector", "GOLD") or "GOLD"
+s_col_top, s_time_top, s_rem_top = get_market_session_simple(ASSETS[active_market_for_bar]["session_mode"], now_myt)
+st.markdown(f"<div class='cp-sess' style='border-left-color:{s_col_top};'><span style='color:{s_col_top};'>■ {s_time_top}</span><span>{s_rem_top}</span></div>", unsafe_allow_html=True)
 
-# --- 01..04 Selectors ---
-sec_hdr("01", "Market")
-asset_key = st.segmented_control("Market", list(ASSETS.keys()), default="GOLD", key="market_sel", format_func=lambda k: f"{ASSETS[k]['icon']} {ASSETS[k]['mt5_symbol']}", width="stretch", label_visibility="collapsed") or "GOLD"
+# --- Selectors ---
+hud_label("01", "Market")
+asset_key = st.segmented_control("Market", list(ASSETS.keys()), default="GOLD", key="market_selector", format_func=lambda k: f"{ASSETS[k]['icon']} {ASSETS[k]['mt5_symbol']}", width="stretch", label_visibility="collapsed") or "GOLD"
 
-sec_hdr("02", "Timeframe")
-tf = st.segmented_control("TF", TIMEFRAMES, default="1m", key="tf_sel", width="stretch", label_visibility="collapsed") or "1m"
+hud_label("02", "Timeframe")
+timeframe = st.segmented_control("Timeframe", TIMEFRAMES, default="1m", key="tf_selector", width="stretch", label_visibility="collapsed") or "1m"
 
-sec_hdr("03", "Risk Level")
-risk = st.segmented_control("Risk", ["Low", "Mid", "High", "Scalper"], default="Mid", key="risk_sel", format_func=lambda x: f"{'🟢' if x == 'Low' else ('🟡' if x == 'Mid' else ('🔴' if x == 'High' else '⚡'))} {x}", width="stretch", label_visibility="collapsed") or "Mid"
+hud_label("03", "Risk Level")
+risk_profile = st.segmented_control("Risk Level", ["Low", "Mid", "High", "Scalper"], default="Mid", key="risk_selector", format_func=lambda x: f"{'🟢' if x == 'Low' else ('🟡' if x == 'Mid' else ('🔴' if x == 'High' else '⚡'))} {x}", width="stretch", label_visibility="collapsed") or "Mid"
 
-sec_hdr("04", "Account")
-acc_mode = st.segmented_control("Account", ["USD $", "USC ¢"], default="USD $", key="acc_sel", width="stretch", label_visibility="collapsed") or "USD $"
+hud_label("04", "Account Type")
+account_mode = st.segmented_control("Account Type", ["USD $", "USC ¢"], default="USD $", key="acc_mode_selector", width="stretch", label_visibility="collapsed") or "USD $"
 
-cfg = ASSETS[asset_key]
-symbol, digits, pt, spread_pts = cfg["mt5_symbol"], cfg["digits"], cfg["point"], cfg["spread_pts"]
-spread_px = spread_pts * pt
-rr = RISK_PRESETS[risk]["rr"]
-_, _, bar_secs = TF_CFG[tf]
+asset_cfg = ASSETS[asset_key]
+mt5_symbol, mt5_digits, mt5_point, mt5_spread_pts = asset_cfg["mt5_symbol"], asset_cfg["mt5_digits"], asset_cfg["mt5_point"], asset_cfg["mt5_spread_pts"]
+mt5_spread_px = mt5_spread_pts * mt5_point
+p = RISK_PRESETS[risk_profile]
+risk_reward = p["rr"]
+_, _, bar_secs = TF_CFG[timeframe]
 
-now_ep = int(time.time())
-ep_10m = now_ep // SIGNAL_TTL
-ep_30m = now_ep // LEARNING_TTL
-ep_5m = now_ep // SUMMARY_TTL
-ep_24h = now_ep // DAY_TTL
-next_sig_ep = (ep_10m + 1) * SIGNAL_TTL
-next_learn_ep = (ep_30m + 1) * LEARNING_TTL
-next_sum_ep = (ep_5m + 1) * SUMMARY_TTL
-next_reset_ep = (ep_24h + 1) * DAY_TTL
+now_epoch = int(time.time())
+epoch_10m = now_epoch // SIGNAL_TTL
+epoch_30m = now_epoch // LEARNING_TTL
+epoch_5m = now_epoch // SUMMARY_TTL
+epoch_24h = now_epoch // DAY_TTL
+next_learn_epoch = (epoch_30m + 1) * LEARNING_TTL
+next_sum_epoch = (epoch_5m + 1) * SUMMARY_TTL
+next_reset_epoch = (epoch_24h + 1) * DAY_TTL
 
-raw_df, _ = fetch_candles(asset_key, tf)
+raw_df, _ = fetch_candles(asset_key, timeframe)
 df = compute_indicators(raw_df)
 
-best_map, ml_up, cv_acc, golden_sc, top_inds, mtf_align, best_ind = learn_matrix(asset_key, tf, risk, news_bias, ep_30m)
-strategy, hit_rate, _ = best_map.get((asset_key, tf, risk, acc_mode), (STRATEGIES[0], 50.0, best_ind))
+best_by_combo, ml_up_prob, cv_acc, golden_score, top_indicators, mtf_align, best_entry_ind = learn_30m_matrix(
+    asset_key, timeframe, risk_profile, news_bias, epoch_30m
+)
+strategy_name, best_hit_rate, _ = best_by_combo.get((asset_key, timeframe, risk_profile, account_mode), (STRATEGY_NAMES[0], 50.0, best_entry_ind))
 
-bid_px, src_tag = fetch_seed_bid(asset_key, round(float(df["Close"].iloc[-1]), digits))
-ask_px = round(bid_px + spread_px, digits)
+latest_row = df.iloc[-1]
+bid_price, tick_source = fetch_seed_bid(asset_key, round_mt5(float(latest_row["Close"]), mt5_digits))
+ask_price = round_mt5(bid_price + mt5_spread_px, mt5_digits)
 
-if "sig_log" not in st.session_state:
-    st.session_state["sig_log"] = []
+if "running_signal_log" not in st.session_state:
+    st.session_state["running_signal_log"] = []
 
-# --- 05 Live Feed ---
-sec_hdr("05", "Live Feed")
-render_live_feed(bid_px, symbol, cfg["ws_stream"], digits, tf, bar_secs, src_tag)
+# --- 05: Live Feed ---
+hud_label("05", "Live Feed")
+render_live_bid_feed(bid_price, asset_cfg["accent"], mt5_symbol, asset_cfg["ws_stream"], mt5_digits, timeframe, bar_secs, tick_source)
 
-pack = evaluate_10m_signal(asset_key, tf, risk, strategy, ml_up, mtf_align, news_weight, news_bias, ep_10m)
+sig_pack = evaluate_10m_signal_pack(
+    asset_key, timeframe, risk_profile, account_mode,
+    strategy_name, ml_up_prob, mtf_align, news_weight, news_bias, epoch_10m,
+)
 
 
 @st.fragment(run_every=run_every_val)
-def signal_block():
-    sec_hdr("06", "Signal Indicator", target_epoch=next_sig_ep, prefix="NEXT IN")
-    render_signal_card(symbol, pack["signal"], pack["confidence"], strategy, pack["issued_ms"], BR_AMBER)
-    if pack["sl"] is not None:
+def signal_section():
+    hud_label("06", "Signal Indicator")
+    render_signal_card_and_timer(mt5_symbol, sig_pack["signal"], sig_pack["confidence"], strategy_name, sig_pack["issued_epoch_ms"], CP_YELLOW)
+    if sig_pack["sl"] is not None:
         st.markdown(
-            f"<div class='br-levels'>"
-            f"<div class='br-lvl br-lvl-g'><div class='br-lvl-k'>GOLDEN</div><div class='br-lvl-v' style='color:{BR_AMBER};'>{fmt_px(pack['golden'], digits)}</div></div>"
-            f"<div class='br-lvl br-lvl-e'><div class='br-lvl-k'>ENTRY</div><div class='br-lvl-v' style='color:{BR_TEAL};'>{fmt_px(pack['entry'], digits)}</div></div>"
-            f"<div class='br-lvl br-lvl-sl'><div class='br-lvl-k'>SL</div><div class='br-lvl-v' style='color:{BR_SL};'>{fmt_px(pack['sl'], digits)}</div></div>"
-            f"<div class='br-lvl br-lvl-tp'><div class='br-lvl-k'>TP1</div><div class='br-lvl-v' style='color:{BR_TP};'>{fmt_px(pack['tp1'], digits)}</div></div>"
-            f"<div class='br-lvl br-lvl-tp'><div class='br-lvl-k'>TP2</div><div class='br-lvl-v' style='color:{BR_TP};'>{fmt_px(pack['tp2'], digits)}</div></div>"
-            f"<div class='br-lvl br-lvl-tp'><div class='br-lvl-k'>TP3</div><div class='br-lvl-v' style='color:{BR_TP};'>{fmt_px(pack['tp3'], digits)}</div></div>"
-            f"</div>",
+            f"""
+            <div class="cp-levels">
+                <div class="cp-lvl cp-lvl-exec"><div class="cp-lvl-k">GOLDEN</div><div class="cp-lvl-v" style="color:{CP_YELLOW};">{fmt_mt5(sig_pack['golden_entry'], mt5_digits)}</div></div>
+                <div class="cp-lvl cp-lvl-entry"><div class="cp-lvl-k">ENTRY</div><div class="cp-lvl-v" style="color:{CP_TEAL};">{fmt_mt5(sig_pack['normal_entry'], mt5_digits)}</div></div>
+                <div class="cp-lvl cp-lvl-sl"><div class="cp-lvl-k">SL</div><div class="cp-lvl-v" style="color:{CP_SL};">{fmt_mt5(sig_pack['sl'], mt5_digits)}</div></div>
+                <div class="cp-lvl cp-lvl-tp"><div class="cp-lvl-k">TP1</div><div class="cp-lvl-v" style="color:{CP_TP};">{fmt_mt5(sig_pack['tp1'], mt5_digits)}</div></div>
+                <div class="cp-lvl cp-lvl-tp"><div class="cp-lvl-k">TP2</div><div class="cp-lvl-v" style="color:{CP_TP};">{fmt_mt5(sig_pack['tp2'], mt5_digits)}</div></div>
+                <div class="cp-lvl cp-lvl-tp"><div class="cp-lvl-k">TP3</div><div class="cp-lvl-v" style="color:{CP_TP};">{fmt_mt5(sig_pack['tp3'], mt5_digits)}</div></div>
+            </div>
+            """,
             unsafe_allow_html=True,
         )
 
 
-signal_block()
+signal_section()
 
-# Track running 10m signal tally
-if pack["signal"] in ("BUY", "SELL") and pack["sl"] is not None:
-    sid = f"{symbol}_{tf}_{risk}_{pack['signal']}_{pack['issued_ms']}"
-    log = st.session_state["sig_log"]
-    if not any(x["id"] == sid for x in log):
-        st_est, r_est = "OPEN", 0.0
-        if pack["signal"] == "BUY":
-            if bid_px <= pack["sl"]:
-                st_est, r_est = "SL HIT", -1.0
-            elif bid_px >= pack["tp3"]:
-                st_est, r_est = "TP HIT", rr * 1.5
-            elif bid_px >= pack["tp1"]:
-                st_est, r_est = "TP1 HIT", rr * 0.5
+# Track running 10m signal snapshot
+if sig_pack["signal"] in ("BUY", "SELL") and sig_pack["sl"] is not None:
+    sig_id = f"{mt5_symbol}_{timeframe}_{risk_profile}_{sig_pack['signal']}_{sig_pack['issued_epoch_ms']}"
+    log = st.session_state["running_signal_log"]
+    if not any(x["id"] == sig_id for x in log):
+        status_est, r_est = "OPEN", 0.0
+        if sig_pack["signal"] == "BUY":
+            if bid_price <= sig_pack["sl"]:
+                status_est, r_est = "SL HIT", -1.0
+            elif bid_price >= sig_pack["tp3"]:
+                status_est, r_est = "TP HIT", risk_reward * 1.5
+            elif bid_price >= sig_pack["tp1"]:
+                status_est, r_est = "TP1 HIT", risk_reward * 0.5
         else:
-            if ask_px >= pack["sl"]:
-                st_est, r_est = "SL HIT", -1.0
-            elif ask_px <= pack["tp3"]:
-                st_est, r_est = "TP HIT", rr * 1.5
-            elif ask_px <= pack["tp1"]:
-                st_est, r_est = "TP1 HIT", rr * 0.5
-        log.append({"id": sid, "Day": now_myt.strftime("%a").upper(), "Asset": symbol, "TF": tf, "Risk": risk, "Status": st_est, "R": r_est})
-        st.session_state["sig_log"] = log[-200:]
+            if ask_price >= sig_pack["sl"]:
+                status_est, r_est = "SL HIT", -1.0
+            elif ask_price <= sig_pack["tp3"]:
+                status_est, r_est = "TP HIT", risk_reward * 1.5
+            elif ask_price <= sig_pack["tp1"]:
+                status_est, r_est = "TP1 HIT", risk_reward * 0.5
+        log.append({"id": sig_id, "Weekday": now_myt.strftime("%a").upper(), "Asset": mt5_symbol, "TF": timeframe, "Risk": risk_profile, "Status": status_est, "R_PnL": r_est})
+        st.session_state["running_signal_log"] = log[-200:]
 
-log_df = pd.DataFrame(st.session_state["sig_log"])
-perf = log_df[(log_df["Asset"] == symbol) & (log_df["TF"] == tf) & (log_df["Risk"] == risk)].copy() if not log_df.empty else pd.DataFrame()
+run_df = pd.DataFrame(st.session_state["running_signal_log"])
+perf_df = run_df[(run_df["Asset"] == mt5_symbol) & (run_df["TF"] == timeframe) & (run_df["Risk"] == risk_profile)].copy() if not run_df.empty else pd.DataFrame()
 
-# --- 07 Performance ---
-sec_hdr("07", "Performance", target_epoch=next_reset_ep, prefix="RESET IN")
-view = st.segmented_control("Perf", ["Today", "Weekly"], default="Today", key="perf_sel", width="stretch", label_visibility="collapsed") or "Today"
-today_d = now_myt.strftime("%a").upper()
+# --- 07: Performance ---
+hud_label("07", "Performance", target_epoch=next_reset_epoch, prefix="RESET IN")
+perf_view = st.segmented_control("Performance View", ["Today", "Weekly"], default="Today", key="perf_view_selector", width="stretch", label_visibility="collapsed") or "Today"
+today_lbl = now_myt.strftime("%a").upper()
 
-if view == "Today":
-    sub = perf[perf["Day"] == today_d] if not perf.empty else pd.DataFrame()
-    tp_n = int(sub["Status"].isin(["TP HIT", "TP1 HIT"]).sum()) if len(sub) else 0
-    sl_n = int((sub["Status"] == "SL HIT").sum()) if len(sub) else 0
-    r_sum = float(sub["R"].sum()) if len(sub) else 0.0
-    wr = (tp_n / (tp_n + sl_n) * 100.0) if (tp_n + sl_n) > 0 else 0.0
-    r_col = BR_TP if r_sum > 0 else (BR_SL if r_sum < 0 else "#7e92ad")
+if perf_view == "Today":
+    sub_t = perf_df[perf_df["Weekday"] == today_lbl] if not perf_df.empty else pd.DataFrame()
+    tp_t = int(sub_t["Status"].isin(["TP HIT", "TP1 HIT"]).sum()) if len(sub_t) else 0
+    sl_t = int((sub_t["Status"] == "SL HIT").sum()) if len(sub_t) else 0
+    r_t = float(sub_t["R_PnL"].sum()) if len(sub_t) else 0.0
+    wr_t = (tp_t / (tp_t + sl_t) * 100.0) if (tp_t + sl_t) > 0 else 0.0
+    r_col = CP_TP if r_t > 0 else (CP_SL if r_t < 0 else "var(--cp-muted)")
     st.markdown(
-        f"<div class='br-today'>"
-        f"<div class='br-tbox'><div class='br-tk'>WIN RATE</div><div class='br-tv' style='color:{BR_AMBER};'>{wr:.1f}%</div></div>"
-        f"<div class='br-tbox'><div class='br-tk'>NET R</div><div class='br-tv' style='color:{r_col};'>{r_sum:+.2f}R</div></div>"
-        f"<div class='br-tbox'><div class='br-tk'>TP HIT</div><div class='br-tv' style='color:{BR_TP};'>{tp_n}</div></div>"
-        f"<div class='br-tbox'><div class='br-tk'>SL HIT</div><div class='br-tv' style='color:{BR_SL};'>{sl_n}</div></div>"
+        f"<div class='cp-today-grid'>"
+        f"<div class='cp-today-box'><div class='cp-today-k'>WIN RATE</div><div class='cp-today-v' style='color:{CP_YELLOW};'>{wr_t:.1f}%</div></div>"
+        f"<div class='cp-today-box'><div class='cp-today-k'>NET R</div><div class='cp-today-v' style='color:{r_col};'>{r_t:+.2f}R</div></div>"
+        f"<div class='cp-today-box'><div class='cp-today-k'>TP HIT</div><div class='cp-today-v' style='color:{CP_TP};'>{tp_t}</div></div>"
+        f"<div class='cp-today-box'><div class='cp-today-k'>SL HIT</div><div class='cp-today-v' style='color:{CP_SL};'>{sl_t}</div></div>"
         f"</div>",
         unsafe_allow_html=True,
     )
 else:
-    cards = []
+    wk_cards = []
     for d in ["MON", "TUE", "WED", "THU", "FRI", "SAT", "SUN"]:
-        sub = perf[perf["Day"] == d] if not perf.empty else pd.DataFrame()
-        tp_n = int(sub["Status"].isin(["TP HIT", "TP1 HIT"]).sum()) if len(sub) else 0
-        sl_n = int((sub["Status"] == "SL HIT").sum()) if len(sub) else 0
-        r_sum = float(sub["R"].sum()) if len(sub) else 0.0
-        wr = (tp_n / (tp_n + sl_n) * 100.0) if (tp_n + sl_n) > 0 else 0.0
-        col = BR_TP if r_sum > 0 else (BR_SL if r_sum < 0 else "#7e92ad")
-        cls = " br-wtoday" if d == today_d else ""
-        cards.append(f"<div class='br-wbox{cls}'><div class='br-wd'>{d} · {wr:.0f}%</div><div class='br-wv' style='color:{col};'>{r_sum:+.2f}R</div><div class='br-wsub'>{tp_n}TP/{sl_n}SL</div></div>")
-    st.markdown(f"<div class='br-wk'>{''.join(cards)}</div>", unsafe_allow_html=True)
+        sub = perf_df[perf_df["Weekday"] == d] if not perf_df.empty else pd.DataFrame()
+        tp_d = int(sub["Status"].isin(["TP HIT", "TP1 HIT"]).sum()) if len(sub) else 0
+        sl_d = int((sub["Status"] == "SL HIT").sum()) if len(sub) else 0
+        r_d = float(sub["R_PnL"].sum()) if len(sub) else 0.0
+        wr_d = (tp_d / (tp_d + sl_d) * 100.0) if (tp_d + sl_d) > 0 else 0.0
+        col = CP_TP if r_d > 0 else (CP_SL if r_d < 0 else "var(--cp-muted)")
+        today_cls = " cp-wk-today" if d == today_lbl else ""
+        wk_cards.append(f"<div class='cp-wk-box{today_cls}'><div class='cp-wk-d'>{d} · {wr_d:.0f}%</div><div class='cp-wk-v' style='color:{col};'>{r_d:+.2f}R</div><div class='cp-wk-sub'>{tp_d}TP/{sl_d}SL</div></div>")
+    st.markdown(f"<div class='cp-wk-grid'>{''.join(wk_cards)}</div>", unsafe_allow_html=True)
 
-# --- 08 Chart ---
-sec_hdr("08", "Chart", f"{symbol} · {tf.upper()}")
-render_chart(df, digits, bar_secs)
+# --- 08: Chart ---
+hud_label("08", "Chart", f"{mt5_symbol} · {timeframe.upper()}")
+render_slim_chart(df, mt5_digits, bar_secs)
 
-# --- 09 Ai Summary ---
-summary = build_summary(asset_key, tf, strategy, news_bias, ml_up, mtf_align, ep_5m)
-sec_hdr("09", "Ai Summary", target_epoch=next_sum_ep, prefix="REFRESH IN")
+# --- 09: Ai Summary ---
+summary_data = build_ai_market_summary(asset_key, timeframe, strategy_name, news_bias, ml_up_prob, mtf_align, epoch_5m)
+hud_label("09", "Ai Summary", target_epoch=next_sum_epoch, prefix="REFRESH IN")
 st.markdown(
-    f"<div class='br-sum'>"
-    f"<div class='br-sum-meta'>{summary['trend']} · {strategy.upper()}</div>"
-    f"<div>{summary['note']}</div>"
-    f"<div class='br-sum-grid'>"
-    f"<div class='br-scell'><div class='br-sk'>RSI / STOCH</div><div class='br-sv'>{summary['rsi']} / {summary['stoch']}</div></div>"
-    f"<div class='br-scell'><div class='br-sk'>ADX / BB%</div><div class='br-sv'>{summary['adx']} / {summary['bb']}</div></div>"
-    f"<div class='br-scell'><div class='br-sk'>MACD HIST</div><div class='br-sv'>{summary['macd']}</div></div>"
-    f"<div class='br-scell'><div class='br-sk'>VOLATILITY</div><div class='br-sv'>{summary['vol']}</div></div>"
-    f"<div class='br-scell' style='grid-column:span 2;'><div class='br-sk'>SUPPORT / RESISTANCE</div><div class='br-sv'>{summary['sr']}</div></div>"
+    f"<div class='cp-summary'>"
+    f"<div class='cp-summary-meta'>{summary_data['trend_24_48']} · {strategy_name.upper()}</div>"
+    f"<div>{summary_data['thought']}</div>"
+    f"<div class='cp-summary-grid'>"
+    f"<div class='cp-sum-cell'><div class='cp-sum-k'>RSI / STOCH</div><div class='cp-sum-v'>{summary_data['rsi']} / {summary_data['stoch']}</div></div>"
+    f"<div class='cp-sum-cell'><div class='cp-sum-k'>ADX / BB%</div><div class='cp-sum-v'>{summary_data['adx']} / {summary_data['bb']}</div></div>"
+    f"<div class='cp-sum-cell'><div class='cp-sum-k'>MACD HIST</div><div class='cp-sum-v'>{summary_data['macd']}</div></div>"
+    f"<div class='cp-sum-cell'><div class='cp-sum-k'>VOLATILITY</div><div class='cp-sum-v'>{summary_data['vol']}</div></div>"
+    f"<div class='cp-sum-cell' style='grid-column:span 2;'><div class='cp-sum-k'>KEY SUPPORT / RESISTANCE</div><div class='cp-sum-v'>{summary_data['sr']}</div></div>"
     f"</div>"
-    f"<div class='br-rec'>REC · {summary['rec']}</div>"
+    f"<div class='cp-summary-rec'>REC · {summary_data['rec']}</div>"
     f"</div>",
     unsafe_allow_html=True,
 )
 
-# --- 10 Ai Training Data Set ---
-sec_hdr("10", "Ai Training Data Set", target_epoch=next_learn_ep, prefix="RE-LEARN IN")
-bias_lbl = "BUY EDGE" if ml_up >= 0.54 else ("SELL EDGE" if ml_up <= 0.46 else "NEUTRAL")
+# --- 10: Ai Training Data Set ---
+hud_label("10", "Ai Training Data Set", target_epoch=next_learn_epoch, prefix="RE-LEARN IN")
+pred_bias = "BUY EDGE" if ml_up_prob >= 0.54 else ("SELL EDGE" if ml_up_prob <= 0.46 else "NEUTRAL")
 st.markdown(
-    f"<div class='br-train'>"
-    f"<div class='br-tcard'><div class='br-tck'>Study Set</div><div class='br-tcv'>{STUDY_BARS} bars · 3 Assets × 6 TFs</div></div>"
-    f"<div class='br-tcard'><div class='br-tck'>Strategy</div><div class='br-tcv'>{strategy} ({hit_rate:.1f}%)</div></div>"
-    f"<div class='br-tcard'><div class='br-tck'>Indicator</div><div class='br-tcv'>{best_ind} · {', '.join(top_inds[:2])}</div></div>"
-    f"<div class='br-tcard'><div class='br-tck'>Prediction</div><div class='br-tcv'>{bias_lbl} · ML {ml_up*100:.1f}%</div></div>"
-    f"<div class='br-tcard' style='grid-column:1 / -1;'><div class='br-tck'>Judgment Score</div><div class='br-tcv'>{golden_sc:.0f}/100 · CV {cv_acc:.1f}% · MTF {mtf_align:+.2f}</div></div>"
+    f"<div class='cp-train-c'>"
+    f"<div class='cp-train-box'><div class='cp-train-k'>Study Set</div><div class='cp-train-v'>{FIXED_RELEARN_WINDOW} bars · 3 Assets × 6 TFs</div></div>"
+    f"<div class='cp-train-box'><div class='cp-train-k'>Skill / Strategy</div><div class='cp-train-v'>{strategy_name} ({best_hit_rate:.1f}%)</div></div>"
+    f"<div class='cp-train-box'><div class='cp-train-k'>Entry Indicator</div><div class='cp-train-v'>{best_entry_ind} · {', '.join(top_indicators[:2])}</div></div>"
+    f"<div class='cp-train-box'><div class='cp-train-k'>Entry Prediction</div><div class='cp-train-v'>{pred_bias} · ML {ml_up_prob*100:.1f}%</div></div>"
+    f"<div class='cp-train-box' style='grid-column:1 / -1;'><div class='cp-train-k'>Judgment Score</div><div class='cp-train-v'>{golden_score:.0f}/100 · CV {cv_acc:.1f}% · MTF {mtf_align:+.2f}</div></div>"
     f"</div>",
     unsafe_allow_html=True,
 )
 
-# Sync inline countdowns
+# Sync all inline countdown labels every second without layout shift
 components.html(
     """
     <script>
       (function(){
         const doc = window.parent.document;
-        function tick(){
+        function tickAll(){
           const now = Math.floor(Date.now()/1000);
-          doc.querySelectorAll('.br-meta[data-target]').forEach(el=>{
+          doc.querySelectorAll('.cp-meta[data-target]').forEach(el=>{
             const rem = Math.max(0, parseInt(el.dataset.target, 10) - now);
             const h = Math.floor(rem/3600), m = Math.floor((rem%3600)/60), s = rem%60;
             const p = n => String(n).padStart(2,'0');
@@ -1000,8 +1041,8 @@ components.html(
             el.textContent = `${el.dataset.prefix} ${txt}`;
           });
         }
-        tick();
-        if (!window.parent.__tyrellCd) window.parent.__tyrellCd = setInterval(tick, 1000);
+        tickAll();
+        if (!window.parent.__jatCdTimer) window.parent.__jatCdTimer = setInterval(tickAll, 1000);
       })();
     </script>
     """,
@@ -1010,17 +1051,17 @@ components.html(
 
 # --- Bottom Header ---
 st.markdown(
-    f"<div class='br-hdr'>"
-    f"<div class='br-brand'>TYRELL // <span style='color:{BR_AMBER};'>AI SIGNAL</span></div>"
-    f"<span class='br-ver'>{APP_VERSION}</span>"
+    f"<div class='cp-hdr'>"
+    f"<div class='cp-brand'>J.A.T // <span style='color:{CP_YELLOW};'>Ai Signal</span></div>"
+    f"<span class='cp-ver-pill'>{APP_VERSION}</span>"
     f"</div>",
     unsafe_allow_html=True,
 )
 
 if st.button("↻ REFRESH", key="floating_refresh_btn"):
     fetch_candles.clear()
-    fetch_weather.clear()
-    learn_matrix.clear()
-    build_summary.clear()
-    evaluate_10m_signal.clear()
+    fetch_muar_weather.clear()
+    learn_30m_matrix.clear()
+    build_ai_market_summary.clear()
+    evaluate_10m_signal_pack.clear()
     st.rerun()
