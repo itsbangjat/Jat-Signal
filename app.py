@@ -1,4 +1,5 @@
 from datetime import datetime, timedelta, timezone
+import json
 import math
 import time
 from urllib.parse import quote
@@ -9,12 +10,15 @@ import requests
 import streamlit as st
 import streamlit.components.v1 as components
 
-APP_VERSION = "v2.17-alpha"
+APP_VERSION = "v2.18-alpha"
 MYT = timezone(timedelta(hours=8))
 FIXED_RELEARN_WINDOW = 160
 LEARNING_TTL = 1800
 DAY_TTL = 86400
 WEEK_TTL = 604800
+
+PUCHONG_LAT = 3.0327
+PUCHONG_LON = 101.6188
 
 st.set_page_config(
     page_title=f"J.A.T // Ai Signal · {APP_VERSION}",
@@ -135,6 +139,83 @@ def hud_label(code: str, title: str, meta: str = ""):
         f"<div class='cp-sec'><span class='cp-code'>{code}</span><span class='cp-title'>{title}</span>{meta_html}</div>",
         unsafe_allow_html=True,
     )
+
+
+@st.cache_data(ttl=900, show_spinner=False)
+def fetch_puchong_weather() -> tuple[str, str]:
+    try:
+        r = requests.get(
+            "https://api.open-meteo.com/v1/forecast",
+            params={
+                "latitude": PUCHONG_LAT,
+                "longitude": PUCHONG_LON,
+                "current": "temperature_2m,weather_code",
+                "timezone": "Asia/Kuala_Lumpur",
+            },
+            timeout=4,
+        )
+        r.raise_for_status()
+        cur = r.json().get("current", {})
+        temp = cur.get("temperature_2m")
+        code = int(cur.get("weather_code", 0))
+        if code == 0:
+            icon, cond = "☀", "CLEAR"
+        elif code in (1, 2, 3):
+            icon, cond = "⛅", "CLOUD"
+        elif code in (45, 48):
+            icon, cond = "🌫", "MIST"
+        elif code in (51, 53, 55, 61, 63, 65, 80, 81, 82):
+            icon, cond = "🌧", "RAIN"
+        elif code in (95, 96, 99):
+            icon, cond = "⛈", "STORM"
+        else:
+            icon, cond = "☁", "WX"
+        temp_str = f"{float(temp):.0f}°C" if temp is not None else "—"
+        return f"{icon} PUCHONG {temp_str}", cond
+    except Exception:
+        return "☁ PUCHONG —", "WX"
+
+
+def render_top_wx_clock(wx_label: str, wx_cond: str, accent_color: str, is_light: bool):
+    bg = "rgba(255,255,255,0.94)" if is_light else "rgba(12,17,29,0.94)"
+    fg = "#0b1120" if is_light else "#e6edf7"
+    muted = "#475569" if is_light else "#8b9bb4"
+    html = f"""
+    <!DOCTYPE html><html><head>
+      <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@600;700&family=Orbitron:wght@700;800&display=swap" rel="stylesheet">
+      <style>
+        body {{ margin:0; background:transparent; font-family:'JetBrains Mono',monospace; font-variant-numeric:tabular-nums; }}
+        .wx {{
+          display:flex; justify-content:space-between; align-items:center; gap:10px;
+          background:{bg}; border-left:4px solid {accent_color};
+          border-top:1px solid rgba(252,238,10,0.32); border-right:1px solid rgba(252,238,10,0.18); border-bottom:1px solid rgba(252,238,10,0.26);
+          clip-path:polygon(0 0, calc(100% - 14px) 0, 100% 14px, 100% 100%, 0 100%);
+          padding:8px 13px; color:{fg};
+        }}
+        .wx-l {{ display:flex; align-items:center; gap:8px; font-size:0.7rem; font-weight:700; letter-spacing:0.06em; }}
+        .wx-tag {{ font-size:0.58rem; color:{muted}; border:1px solid rgba(252,238,10,0.25); padding:1px 6px; }}
+        .wx-clk {{ font-family:'Orbitron',sans-serif; font-size:0.82rem; font-weight:800; color:{accent_color}; letter-spacing:0.05em; }}
+      </style>
+    </head><body>
+      <div class="wx">
+        <div class="wx-l"><span>{wx_label}</span><span class="wx-tag">{wx_cond}</span></div>
+        <div id="myt_clk" class="wx-clk">12:00:00 AM</div>
+      </div>
+      <script>
+        function tickClk() {{
+          const now = new Date();
+          const txt = now.toLocaleTimeString('en-US', {{
+            timeZone: 'Asia/Kuala_Lumpur',
+            hour: '2-digit', minute: '2-digit', second: '2-digit', hour12: true
+          }});
+          document.getElementById('myt_clk').textContent = txt;
+        }}
+        tickClk();
+        setInterval(tickClk, 1000);
+      </script>
+    </body></html>
+    """
+    components.html(html, height=48)
 
 
 def fetch_seed_bid(key: str, fallback_bid: float) -> tuple[float, str]:
@@ -317,7 +398,6 @@ auto_refresh = st.sidebar.selectbox("Sync", ["Off", "30s", "1m", "5m"], index=1)
 run_every_val = None if auto_refresh == "Off" else auto_refresh
 
 is_light_ui = theme_mode == "Light"
-tv_theme = "light" if is_light_ui else "dark"
 
 light_css = """
         .stApp {
@@ -379,14 +459,8 @@ st.markdown(
             display:flex; justify-content:space-between; align-items:center;
             background:var(--cp-panel); border-left:4px solid var(--cp-yellow);
             border-top:1px solid var(--cp-line); border-right:1px solid var(--cp-line); border-bottom:1px solid var(--cp-line);
-            padding:11px 14px; margin-bottom:8px;
+            padding:11px 14px; margin:4px 0 8px 0;
             font-family:'Orbitron',sans-serif; font-size:0.86rem; font-weight:800; letter-spacing:0.06em;
-        }}
-        .cp-feed-meta {{
-            display:flex; justify-content:space-between; align-items:center;
-            background:var(--cp-panel); border:1px solid var(--cp-line);
-            padding:5px 10px; margin:-4px 0 8px 0;
-            font-family:'JetBrains Mono',monospace; font-size:0.62rem; color:var(--cp-muted);
         }}
         .cp-sec {{ display:flex; align-items:baseline; gap:7px; margin:11px 0 4px 0; }}
         .cp-code {{ font-family:'JetBrains Mono',monospace; font-size:0.58rem; font-weight:700; color:var(--cp-yellow); }}
@@ -419,7 +493,8 @@ st.markdown(
         .cp-wk-box {{ background:var(--cp-panel); border:1px solid var(--cp-line); padding:7px 4px; text-align:center; font-family:'JetBrains Mono',monospace; }}
         .cp-wk-today {{ border-color:var(--cp-yellow); background:rgba(252,238,10,0.08); }}
         .cp-wk-d {{ font-size:0.54rem; color:var(--cp-muted); letter-spacing:0.06em; }}
-        .cp-wk-v {{ font-size:0.82rem; font-weight:700; margin-top:2px; }}
+        .cp-wk-v {{ font-size:0.78rem; font-weight:700; margin-top:2px; }}
+        .cp-wk-sub {{ font-size:0.5rem; color:var(--cp-muted); margin-top:1px; }}
         .cp-trend {{ background:var(--cp-panel); border-left:3px solid var(--cp-yellow); border-top:1px solid var(--cp-line); border-right:1px solid var(--cp-line); border-bottom:1px solid var(--cp-line); padding:6px 10px; margin:4px 0 6px 0; font-family:'JetBrains Mono',monospace; font-size:0.61rem; color:var(--cp-muted); }}
         .cp-conds {{ display:grid; grid-template-columns:repeat(3,1fr); gap:5px; margin-bottom:8px; }}
         @media (max-width:560px) {{ .cp-conds {{ grid-template-columns:repeat(2,1fr); }} }}
@@ -883,26 +958,73 @@ def build_all_tf_risk_orders(asset_key: str, close_sig: tuple):
     return pd.DataFrame(rows)
 
 
-def render_tradingview(sym, interval, tv_theme_mode: str):
-    html = f"""
-    <div style="height:340px;width:100%;border:1px solid rgba(252,238,10,0.24);overflow:hidden;">
-      <div id="tv_pro" style="height:340px;width:100%;"></div>
-      <script src="https://s3.tradingview.com/tv.js"></script>
-      <script>
-      new TradingView.widget({{
-        "autosize": true, "symbol": "{sym}", "interval": "{interval}",
-        "timezone": "Asia/Kuala_Lumpur", "theme": "{tv_theme_mode}", "style": "1",
-        "locale": "en", "hide_side_toolbar": true, "allow_symbol_change": true,
-        "studies": ["STD;EMA", "STD;RSI"], "container_id": "tv_pro"
-      }});
-      </script>
-    </div>
-    """
-    components.html(html, height=348)
+def render_slim_chart(df: pd.DataFrame, digits: int, tf_sec: int, is_light: bool):
+    tail = df.tail(90).reset_index(drop=True)
+    now_s = int(time.time())
+    candles, ema9, ema21 = [], [], []
+    for i, row in tail.iterrows():
+        t_val = now_s - (len(tail) - 1 - i) * tf_sec
+        candles.append({
+            "time": t_val,
+            "open": round(float(row["Open"]), digits),
+            "high": round(float(row["High"]), digits),
+            "low": round(float(row["Low"]), digits),
+            "close": round(float(row["Close"]), digits),
+        })
+        ema9.append({"time": t_val, "value": round(float(row["EMA_9"]), digits)})
+        ema21.append({"time": t_val, "value": round(float(row["EMA_21"]), digits)})
 
+    bg = "#f8fafc" if is_light else "#090d16"
+    fg = "#334155" if is_light else "#8b9bb4"
+    grid = "rgba(15,23,42,0.06)" if is_light else "rgba(252,238,10,0.07)"
+    up_col = "#059669" if is_light else "#00e5a0"
+    dn_col = "#e11d48" if is_light else "#ff2a6d"
+    ema_col = "#b45309" if is_light else "#fcee0a"
+
+    html = f"""
+    <!DOCTYPE html><html><head>
+      <script src="https://unpkg.com/lightweight-charts@4.1.1/dist/lightweight-charts.standalone.production.js"></script>
+      <style>
+        body {{ margin:0; background:transparent; }}
+        #lw_wrap {{ height:236px; width:100%; border:1px solid rgba(252,238,10,0.24); background:{bg}; }}
+      </style>
+    </head><body>
+      <div id="lw_wrap"></div>
+      <script>
+        const el = document.getElementById('lw_wrap');
+        const chart = LightweightCharts.createChart(el, {{
+          width: el.clientWidth,
+          height: 236,
+          layout: {{ background: {{ type: 'solid', color: '{bg}' }}, textColor: '{fg}', fontSize: 10 }},
+          grid: {{ vertLines: {{ color: '{grid}' }}, horzLines: {{ color: '{grid}' }} }},
+          rightPriceScale: {{ borderVisible: false }},
+          timeScale: {{ borderVisible: false, timeVisible: true, secondsVisible: false }},
+          crosshair: {{ mode: 0 }},
+        }});
+        const cs = chart.addCandlestickSeries({{
+          upColor: '{up_col}', downColor: '{dn_col}',
+          borderUpColor: '{up_col}', borderDownColor: '{dn_col}',
+          wickUpColor: '{up_col}', wickDownColor: '{dn_col}',
+        }});
+        cs.setData({json.dumps(candles)});
+        const e9 = chart.addLineSeries({{ color: '{ema_col}', lineWidth: 1.5, priceLineVisible: false }});
+        e9.setData({json.dumps(ema9)});
+        const e21 = chart.addLineSeries({{ color: '#38bdf8', lineWidth: 1.2, priceLineVisible: false }});
+        e21.setData({json.dumps(ema21)});
+        chart.timeScale().fitContent();
+        window.addEventListener('resize', () => chart.applyOptions({{ width: el.clientWidth }}));
+      </script>
+    </body></html>
+    """
+    components.html(html, height=244)
+
+
+# --- Top Weather + 12h Clock Box ---
+now_myt = datetime.now(MYT)
+wx_lbl, wx_cond = fetch_puchong_weather()
+render_top_wx_clock(wx_lbl, wx_cond, c_yellow, is_light_ui)
 
 # --- Market Status (Bigger, Sleek Minimal) ---
-now_myt = datetime.now(MYT)
 active_market_for_bar = st.session_state.get("market_selector", "GOLD") or "GOLD"
 s_col_top, s_time_top, s_rem_top = get_market_session_simple(ASSETS[active_market_for_bar]["session_mode"], now_myt)
 st.markdown(
@@ -952,7 +1074,7 @@ p = RISK_PRESETS[risk_profile]
 _, atr_sl_mult, risk_reward, conf_threshold, _, pullback_mult = (
     p["risk_pct"], p["atr_mult"], p["rr"], p["conf"], p["horizon"], p["pullback"]
 )
-_, _, tv_interval, bar_secs = TF_CFG[timeframe]
+_, _, _, bar_secs = TF_CFG[timeframe]
 
 # --- Data & AI ---
 now_epoch = int(time.time())
@@ -1069,15 +1191,6 @@ render_live_bid_feed(
     bid_price, asset_cfg["accent"], mt5_symbol, asset_cfg["ws_stream"],
     mt5_digits, timeframe, bar_secs, tick_source, is_light_ui,
 )
-st.markdown(
-    f"""
-    <div class="cp-feed-meta">
-        <span>TF {timeframe.upper()}</span>
-        <span style="color:var(--cp-yellow);font-weight:700;">RISK {risk_profile.upper()}</span>
-    </div>
-    """,
-    unsafe_allow_html=True,
-)
 
 
 @st.fragment(run_every=run_every_val)
@@ -1133,29 +1246,32 @@ def signal_section():
 
 signal_section()
 
-# --- 07: Performance (Weekly collection, daily 24h reset static boxes) ---
+# --- 07: Performance (Weekly 24h Report Boxes: Win Rate + TP/SL Hit) ---
 hud_label("07", "Performance", f"WK {epoch_wk} · 24H RESET {reset_24h_hrs}H")
 wk_days = ["MON", "TUE", "WED", "THU", "FRI", "SAT", "SUN"]
 today_lbl = now_myt.strftime("%a").upper()
-day_totals = {d: 0.0 for d in wk_days}
-if not orders_df.empty:
-    grouped = orders_df.groupby("Weekday")["R_PnL"].sum().to_dict()
-    for d in wk_days:
-        day_totals[d] = float(grouped.get(d, 0.0))
 
 wk_cards = []
 for d in wk_days:
-    val = 0.0 if d == today_lbl and epoch_24h < 0 else day_totals[d]
-    col = c_tp if val > 0 else (c_sl if val < 0 else "var(--cp-muted)")
+    sub = orders_df[orders_df["Weekday"] == d] if not orders_df.empty else pd.DataFrame()
+    tp_d = int((sub["Status"] == "TP HIT").sum()) if len(sub) else 0
+    sl_d = int((sub["Status"] == "SL HIT").sum()) if len(sub) else 0
+    r_d = float(sub["R_PnL"].sum()) if len(sub) else 0.0
+    wr_d = (tp_d / (tp_d + sl_d) * 100.0) if (tp_d + sl_d) > 0 else 0.0
+    col = c_tp if r_d > 0 else (c_sl if r_d < 0 else "var(--cp-muted)")
     today_cls = " cp-wk-today" if d == today_lbl else ""
     wk_cards.append(
-        f"<div class='cp-wk-box{today_cls}'><div class='cp-wk-d'>{d}</div><div class='cp-wk-v' style='color:{col};'>{val:+.2f}R</div></div>"
+        f"<div class='cp-wk-box{today_cls}'>"
+        f"<div class='cp-wk-d'>{d} · {wr_d:.0f}%</div>"
+        f"<div class='cp-wk-v' style='color:{col};'>{r_d:+.2f}R</div>"
+        f"<div class='cp-wk-sub'>{tp_d}TP / {sl_d}SL</div>"
+        f"</div>"
     )
 st.markdown(f"<div class='cp-wk-grid'>{''.join(wk_cards)}</div>", unsafe_allow_html=True)
 
 # --- 08: Chart & Indicators ---
-hud_label("08", "Chart", f"{asset_cfg['tv_symbol']} · {timeframe.upper()}")
-render_tradingview(asset_cfg["tv_symbol"], tv_interval, tv_theme)
+hud_label("08", "Chart", f"{mt5_symbol} · {timeframe.upper()}")
+render_slim_chart(df, mt5_digits, bar_secs, is_light_ui)
 
 rsi_val = float(latest_row["RSI"])
 macd_val = float(latest_row["MACD_Hist"])
@@ -1247,6 +1363,7 @@ st.markdown(
 
 if st.button("↻ REFRESH", key="floating_refresh_btn"):
     fetch_candles.clear()
+    fetch_puchong_weather.clear()
     learn_30m_matrix.clear()
     build_ai_market_summary.clear()
     build_all_tf_risk_orders.clear()
