@@ -10,7 +10,7 @@ import requests
 import streamlit as st
 import streamlit.components.v1 as components
 
-APP_VERSION = "v2.35-alpha"
+APP_VERSION = "v2.36-alpha"
 MYT = timezone(timedelta(hours=8))
 FIXED_RELEARN_WINDOW = 160
 SIGNAL_TTL = 600
@@ -253,24 +253,27 @@ def render_live_bid_feed(seed_bid, accent, mt5_symbol, ws_stream, digits, tf_str
       <style>
         body {{ margin:0; background:transparent; font-family:'JetBrains Mono',monospace; color:#e6edf7; font-variant-numeric:tabular-nums; }}
         .box {{
-          background:linear-gradient(135deg, rgba(13,18,30,0.98), rgba(6,9,16,0.99));
-          border-left:4px solid {accent};
-          border-top:1px solid rgba(252,238,10,0.24); border-right:1px solid rgba(252,238,10,0.12); border-bottom:1px solid rgba(252,238,10,0.14);
+          background:linear-gradient(180deg, rgba(252,238,10,0.16) 0%, rgba(4,5,8,0.99) 34%, #000000 100%);
+          border-left:4px solid {CP_TEAL};
+          border-top:1px solid rgba(252,238,10,0.34); border-right:1px solid rgba(252,238,10,0.14); border-bottom:1px solid rgba(252,238,10,0.16);
           clip-path:polygon(0 0, calc(100% - 12px) 0, 100% 12px, 100% 100%, 12px 100%, 0 calc(100% - 12px));
           padding:11px 14px;
+          transition:border-left-color 0.15s ease;
         }}
         .row {{ display:flex; justify-content:space-between; align-items:center; gap:10px; }}
-        .lbl {{ font-size:0.66rem; color:#94a3b8; letter-spacing:0.1em; font-weight:700; }}
-        .bid {{ font-size:1.96rem; font-weight:700; line-height:1.12; color:#e6edf7; }}
-        .delta {{ font-size:0.86rem; font-weight:700; }}
+        .lbl {{ font-size:0.66rem; color:{CP_TEAL}; letter-spacing:0.1em; font-weight:700; transition:color 0.15s ease; }}
+        .bid {{ font-size:1.96rem; font-weight:700; line-height:1.12; color:{CP_TEAL}; transition:color 0.15s ease; }}
+        .delta {{ font-size:0.86rem; font-weight:700; color:{CP_TEAL}; transition:color 0.15s ease; }}
         .cd {{
-          font-size:0.78rem; font-weight:700; color:#e6edf7;
-          background:rgba(15,23,42,0.92); border:1px solid rgba(230,237,247,0.22);
+          font-size:0.78rem; font-weight:700; color:{CP_TEAL};
+          background:rgba(0,0,0,0.92); border:1px solid rgba(45,212,191,0.38);
           padding:4px 10px; letter-spacing:0.04em;
+          transition:color 0.15s ease, border-color 0.15s ease;
         }}
         .bar {{
-          margin-top:9px; display:flex; align-items:center; gap:9px; font-size:0.68rem; font-weight:700; color:#e6edf7;
-          background:rgba(255,255,255,0.025); border:1px solid rgba(252,238,10,0.16); padding:5px 9px;
+          margin-top:9px; display:flex; align-items:center; gap:9px; font-size:0.68rem; font-weight:700; color:{CP_TEAL};
+          background:rgba(0,0,0,0.78); border:1px solid rgba(252,238,10,0.18); padding:5px 9px;
+          transition:color 0.15s ease;
         }}
         .track {{ flex:1; height:7px; background:rgba(15,23,42,0.95); overflow:hidden; }}
         .fill {{
@@ -280,18 +283,18 @@ def render_live_bid_feed(seed_bid, accent, mt5_symbol, ws_stream, digits, tf_str
         }}
       </style>
     </head><body>
-      <div class="box">
+      <div id="feed_box" class="box">
         <div class="row">
           <div>
-            <div class="lbl">{mt5_symbol}</div>
+            <div id="feed_lbl" class="lbl">{mt5_symbol}</div>
             <div style="display:flex; align-items:baseline; gap:9px; margin-top:3px;">
               <span id="bid_val" class="bid">{seed_str}</span>
-              <span id="bid_delta" class="delta" style="color:{CP_TEAL};">BUY BID</span>
+              <span id="bid_delta" class="delta">BUY BID</span>
             </div>
           </div>
           <span id="cd_txt" class="cd">00:00</span>
         </div>
-        <div class="bar">
+        <div id="feed_bar_wrap" class="bar">
           <span>{tf_str.upper()} CLOSE</span>
           <div class="track"><div id="bar" class="fill"></div></div>
         </div>
@@ -299,20 +302,41 @@ def render_live_bid_feed(seed_bid, accent, mt5_symbol, ws_stream, digits, tf_str
       <script>
         const digits={digits}, barSec={bar_secs}, wsStream="{ws_stream}";
         let lastBid=parseFloat("{seed_str}");
-        const bidEl=document.getElementById("bid_val"), deltaEl=document.getElementById("bid_delta");
+        const boxEl=document.getElementById("feed_box");
+        const lblEl=document.getElementById("feed_lbl");
+        const bidEl=document.getElementById("bid_val");
+        const deltaEl=document.getElementById("bid_delta");
+        const cdEl=document.getElementById("cd_txt");
+        const barWrapEl=document.getElementById("feed_bar_wrap");
+        function setSideColor(color, borderRgba){{
+          boxEl.style.borderLeftColor=color;
+          lblEl.style.color=color;
+          bidEl.style.color=color;
+          deltaEl.style.color=color;
+          cdEl.style.color=color;
+          cdEl.style.borderColor=borderRgba;
+          barWrapEl.style.color=color;
+        }}
         function applyBid(nextBid){{
           if(!Number.isFinite(nextBid)) return;
-          const diff=nextBid-lastBid; bidEl.textContent=nextBid.toFixed(digits);
-          if(diff>0){{ bidEl.style.color="{CP_TEAL}"; deltaEl.style.color="{CP_TEAL}"; deltaEl.textContent="▲ +"+Math.abs(diff).toFixed(digits); }}
-          else if(diff<0){{ bidEl.style.color="{CP_SL}"; deltaEl.style.color="{CP_SL}"; deltaEl.textContent="▼ -"+Math.abs(diff).toFixed(digits); }}
-          else {{ bidEl.style.color="#e6edf7"; deltaEl.style.color="{CP_TEAL}"; }}
+          const diff=nextBid-lastBid;
+          bidEl.textContent=nextBid.toFixed(digits);
+          if(diff>0){{
+            setSideColor("{CP_TEAL}", "rgba(45,212,191,0.38)");
+            deltaEl.textContent="▲ +"+Math.abs(diff).toFixed(digits);
+          }} else if(diff<0){{
+            setSideColor("{CP_SL}", "rgba(255,23,68,0.42)");
+            deltaEl.textContent="▼ -"+Math.abs(diff).toFixed(digits);
+          }} else {{
+            setSideColor("{CP_TEAL}", "rgba(45,212,191,0.38)");
+          }}
           lastBid=nextBid;
         }}
         function tickBar(){{
           const now=Math.floor(Date.now()/1000), el=now%barSec, rem=barSec-el;
           document.getElementById("bar").style.width=Math.min(100,(el/barSec)*100).toFixed(1)+"%";
           const h=Math.floor(rem/3600), m=Math.floor((rem%3600)/60), s=rem%60;
-          document.getElementById("cd_txt").textContent=h>0
+          cdEl.textContent=h>0
             ? String(h).padStart(2,'0')+":"+String(m).padStart(2,'0')+":"+String(s).padStart(2,'0')
             : String(m).padStart(2,'0')+":"+String(s).padStart(2,'0');
         }}
