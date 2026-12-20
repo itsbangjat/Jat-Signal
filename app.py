@@ -9,14 +9,14 @@ import requests
 import streamlit as st
 import streamlit.components.v1 as components
 
-APP_VERSION = "v2.7-alpha"
+APP_VERSION = "v2.8-alpha"
 MYT = timezone(timedelta(hours=8))
 FALLBACK_FX = 4.1834
-FIXED_RELEARN_WINDOW = 140
-HOURLY_LEARN_TTL = 3600
+FIXED_RELEARN_WINDOW = 160
+LEARNING_TTL = 1800  # 30-minute AI learning cycle
 
 st.set_page_config(
-    page_title="J.A.T Ai Signal · v2.7-alpha",
+    page_title="J.A.T Ai Signal · v2.8-alpha",
     page_icon="⚡",
     layout="centered",
     initial_sidebar_state="collapsed",
@@ -397,7 +397,11 @@ def fetch_candles(key: str, tf: str) -> pd.DataFrame:
             o, c = cur, max(base * 0.7, cur + step)
             rows.append({"Open": o, "High": max(o, c) + base * 0.001, "Low": min(o, c) - base * 0.001, "Close": c, "Vol": 100.0 + (i % 15) * 12.0})
             cur = c
-    return pd.DataFrame(rows[-260:])
+    df_out = pd.DataFrame(rows[-260:])
+    digits = cfg["mt5_digits"]
+    for col in ("Open", "High", "Low", "Close"):
+        df_out[col] = df_out[col].astype(float).round(digits)
+    return df_out
 
 
 @st.cache_data(ttl=180, show_spinner=False)
@@ -512,30 +516,32 @@ def _strategy_bias_series(df: pd.DataFrame, strat: str) -> np.ndarray:
     dl = df["Donch_Low"].shift(1).bfill().to_numpy(dtype=float)
 
     if strat == "EMA Stack + Pullback":
-        return np.where((c > e9) & (e9 > e21) & (e21 > e50), 1, np.where((c < e9) & (e9 < e21) & (e21 < e50), -1, 0))
+        return np.where((c > e9) & (e9 > e21) & (e21 > e50) & (bb_pct <= 0.78), 1, np.where((c < e9) & (e9 < e21) & (e21 < e50) & (bb_pct >= 0.22), -1, 0))
     if strat == "BB Squeeze Breakout":
-        sq = bb_w < (bb_med * 0.78)
-        return np.where(sq & (bb_pct >= 0.55), 1, np.where(sq & (bb_pct <= 0.45), -1, 0))
+        sq = bb_w < (bb_med * 0.80)
+        return np.where(sq & (bb_pct >= 0.55) & (obv_s >= 0), 1, np.where(sq & (bb_pct <= 0.45) & (obv_s <= 0), -1, 0))
     if strat == "RSI Mean Reversion":
-        return np.where(rsi <= 33, 1, np.where(rsi >= 67, -1, 0))
+        return np.where((rsi <= 34) & (pat >= 0), 1, np.where((rsi >= 66) & (pat <= 0), -1, 0))
     if strat == "ADX + MACD Trend":
-        return np.where((adx >= 22) & (macd > 0), 1, np.where((adx >= 22) & (macd < 0), -1, 0))
+        return np.where((adx >= 22) & (macd > 0) & (e9 >= e21), 1, np.where((adx >= 22) & (macd < 0) & (e9 <= e21), -1, 0))
     if strat == "Stoch/CCI Reversal":
-        return np.where((sk <= 25) & (cci <= -90), 1, np.where((sk >= 75) & (cci >= 90), -1, 0))
+        return np.where((sk <= 26) & (cci <= -85), 1, np.where((sk >= 74) & (cci >= 85), -1, 0))
     if strat == "Donchian Breakout":
-        return np.where((c >= dh) & (obv_s >= 0), 1, np.where((c <= dl) & (obv_s <= 0), -1, 0))
+        return np.where((c >= dh) & (obv_s >= 0) & (adx >= 20), 1, np.where((c <= dl) & (obv_s <= 0) & (adx >= 20), -1, 0))
     if strat == "Scalp Micro-Sweep":
-        return np.where((pat > 0) & (sk <= 35), 1, np.where((pat < 0) & (sk >= 65), -1, 0))
+        return np.where((pat > 0) & (sk <= 38), 1, np.where((pat < 0) & (sk >= 62), -1, 0))
     return np.where((c > e9) & (macd > 0) & (bb_pct <= 0.75), 1, np.where((c < e9) & (macd < 0) & (bb_pct >= 0.25), -1, 0))
 
 
-@st.cache_data(ttl=HOURLY_LEARN_TTL, show_spinner=False)
-def learn_hourly_matrix(active_key: str, tf: str, risk_key: str, news_bias_val: float, hourly_epoch: int):
+@st.cache_data(ttl=LEARNING_TTL, show_spinner=False)
+def learn_30m_matrix(active_key: str, tf: str, risk_key: str, news_bias_val: float, epoch_30m: int):
+    """30-minute full-matrix AI learning across XAUUSD, BTCUSD, USOIL, timeframes, risk levels, and USD/USC modes."""
     best_by_combo = {}
     mtf_biases = []
     acc_modes = ["USD $", "USC ¢"]
 
-    for k in ASSETS:
+    for k, cfg_k in ASSETS.items():
+        spread_px_k = cfg_k["mt5_spread_pts"] * cfg_k["mt5_point"]
         for tf_scan in TIMEFRAMES:
             d_scan = compute_indicators(fetch_candles(k, tf_scan))
             if k == active_key:
@@ -543,7 +549,10 @@ def learn_hourly_matrix(active_key: str, tf: str, risk_key: str, news_bias_val: 
             for rk, r_preset in RISK_PRESETS.items():
                 h_r = r_preset["horizon"]
                 m_r = r_preset["atr_mult"]
-                fwd_r = (d_scan["Close"].shift(-h_r) - d_scan["Close"]) / (d_scan["ATR"].replace(0, np.nan) * m_r)
+                atr_safe = d_scan["ATR"].replace(0, np.nan)
+                # Spread-adjusted forward edge in R units for MT5 execution
+                fwd_r = ((d_scan["Close"].shift(-h_r) - d_scan["Close"]).abs() - spread_px_k) / (atr_safe * m_r)
+                fwd_dir = (d_scan["Close"].shift(-h_r) - d_scan["Close"]) / (atr_safe * m_r)
                 pool = [s for s in STRATEGY_NAMES if s.startswith("Scalp")] + STRATEGY_NAMES if rk == "Scalper" else STRATEGY_NAMES
 
                 win_s = d_scan.tail(FIXED_RELEARN_WINDOW)
@@ -563,10 +572,13 @@ def learn_hourly_matrix(active_key: str, tf: str, risk_key: str, news_bias_val: 
                     scored = []
                     for s in pool:
                         sig = _strategy_bias_series(d_scan, s)[:-h_r]
-                        r_k = sig * fwd_r.iloc[:-h_r].to_numpy(dtype=float)
-                        r_k = r_k[np.isfinite(r_k)]
+                        r_k = sig * fwd_dir.iloc[:-h_r].to_numpy(dtype=float)
+                        edge_k = np.abs(sig) * fwd_r.iloc[:-h_r].to_numpy(dtype=float)
+                        mask = np.isfinite(r_k) & np.isfinite(edge_k)
+                        r_k, edge_k = r_k[mask], edge_k[mask]
                         if len(r_k) > 0:
-                            score = float(np.mean(r_k) - (0.14 * np.std(r_k) if is_cent else 0.05 * np.std(r_k)))
+                            active_rate = float(np.mean(sig != 0))
+                            score = float(np.mean(r_k) + 0.12 * np.mean(edge_k) + 0.15 * active_rate - (0.14 * np.std(r_k) if is_cent else 0.05 * np.std(r_k)))
                             hit = float(np.mean(r_k >= 0.35)) * 100.0
                             scored.append((s, score, hit))
                     scored.sort(key=lambda x: x[1], reverse=True)
@@ -595,7 +607,7 @@ def learn_hourly_matrix(active_key: str, tf: str, risk_key: str, news_bias_val: 
         ind_weights[col] = w_col
         ind_votes.append(w_col * vote[-1])
 
-    ind_prob = float(np.clip(0.5 + 0.32 * np.tanh(sum(ind_votes) / (sum(ind_weights.values()) or 1.0)), 0.08, 0.92))
+    ind_prob = float(np.clip(0.5 + 0.34 * np.tanh(sum(ind_votes) / (sum(ind_weights.values()) or 1.0)), 0.06, 0.94))
     top_indicators = [k for k, _ in sorted(ind_weights.items(), key=lambda x: x[1], reverse=True)[:3]]
 
     ml_up, cv_acc = ind_prob, 54.0
@@ -614,22 +626,25 @@ def learn_hourly_matrix(active_key: str, tf: str, risk_key: str, news_bias_val: 
         X_tr, y_tr = feat.iloc[:-horizon], target.iloc[:-horizon]
         if len(X_tr) >= 60 and y_tr.nunique() == 2:
             split = int(len(X_tr) * 0.75)
-            rf = RandomForestClassifier(n_estimators=90, max_depth=5, random_state=42, n_jobs=1).fit(X_tr.iloc[:split], y_tr.iloc[:split])
-            hgb = HistGradientBoostingClassifier(max_iter=70, max_depth=3, random_state=42).fit(X_tr.iloc[:split], y_tr.iloc[:split])
+            rf = RandomForestClassifier(n_estimators=100, max_depth=5, random_state=42, n_jobs=1).fit(X_tr.iloc[:split], y_tr.iloc[:split])
+            hgb = HistGradientBoostingClassifier(max_iter=80, max_depth=3, random_state=42).fit(X_tr.iloc[:split], y_tr.iloc[:split])
             val_p = 0.5 * rf.predict_proba(X_tr.iloc[split:])[:, 1] + 0.5 * hgb.predict_proba(X_tr.iloc[split:])[:, 1]
             cv_acc = float(np.mean((val_p >= 0.5).astype(int) == y_tr.iloc[split:].values)) * 100.0
 
-            rf_full = RandomForestClassifier(n_estimators=90, max_depth=5, random_state=42, n_jobs=1).fit(X_tr, y_tr)
-            hgb_full = HistGradientBoostingClassifier(max_iter=70, max_depth=3, random_state=42).fit(X_tr, y_tr)
+            rf_full = RandomForestClassifier(n_estimators=100, max_depth=5, random_state=42, n_jobs=1).fit(X_tr, y_tr)
+            hgb_full = HistGradientBoostingClassifier(max_iter=80, max_depth=3, random_state=42).fit(X_tr, y_tr)
             ml_p = 0.5 * float(rf_full.predict_proba(feat.iloc[[-1]])[0][1]) + 0.5 * float(hgb_full.predict_proba(feat.iloc[[-1]])[0][1])
-            ml_up = 0.55 * ml_p + 0.45 * ind_prob
+            ml_up = 0.58 * ml_p + 0.42 * ind_prob
     except Exception:
         pass
 
     mtf_align = float(np.mean(mtf_biases)) if mtf_biases else 0.0
     news_align = float(np.clip(news_bias_val / 0.35, -1.0, 1.0)) if news_bias_val != 0 else 0.0
-    golden_score = float(np.clip(50.0 + abs(ml_up - 0.5) * 85.0 + (best_hit - 50.0) * 0.45 + mtf_align * 8.0 + news_align * 6.0, 35.0, 99.0))
-    return best_by_combo, ml_up, cv_acc, golden_score, top_indicators, mtf_align, best_entry_ind
+    adx_bonus = float(np.clip((float(df["ADX"].iloc[-1]) - 18.0) * 0.35, 0.0, 10.0))
+    entry_quality_score = float(
+        np.clip(50.0 + abs(ml_up - 0.5) * 82.0 + (best_hit - 50.0) * 0.45 + mtf_align * 8.0 + news_align * 6.0 + adx_bonus, 35.0, 99.0)
+    )
+    return best_by_combo, ml_up, cv_acc, entry_quality_score, top_indicators, mtf_align, best_entry_ind
 
 
 def build_orders_for_tf_risk(df: pd.DataFrame, asset_key: str, tf: str, risk_key: str):
@@ -755,9 +770,9 @@ st.markdown(
     <div class="cp-hdr">
         <div>
             <div class="cp-brand">J.A.T // <span style="color:var(--cp-yellow);">AI SIGNAL</span></div>
-            <div class="cp-ver">{APP_VERSION} · MT5 BID/ASK BRIDGE · {theme_mode.upper()}</div>
+            <div class="cp-ver">{APP_VERSION} · MT5 ALL-MARKET ENGINE · {theme_mode.upper()}</div>
         </div>
-        <div class="cp-live">● MT5 SYNC</div>
+        <div class="cp-live">● MT5 30M AI</div>
     </div>
     <div class="cp-gap-down"></div>
     """,
@@ -817,18 +832,18 @@ _, atr_sl_mult, risk_reward, conf_threshold, _, pullback_mult = (
 )
 _, _, tv_interval, bar_secs = TF_CFG[timeframe]
 
-# --- Data & Hourly Dual-Account AI Engine ---
+# --- Data & 30-Minute Dual-Account AI Engine ---
 now_epoch = int(time.time())
-hourly_epoch = now_epoch // HOURLY_LEARN_TTL
-next_learn_mins = max(1, int(((hourly_epoch + 1) * HOURLY_LEARN_TTL - now_epoch) // 60))
+epoch_30m = now_epoch // LEARNING_TTL
+next_learn_mins = max(1, int(((epoch_30m + 1) * LEARNING_TTL - now_epoch) // 60))
 
 usd_myr = fetch_fx()
 raw_df = fetch_candles(asset_key, timeframe)
 df = compute_indicators(raw_df)
-close_tail = tuple(np.round(df["Close"].tail(12).values, 2))
+close_tail = tuple(np.round(df["Close"].tail(12).values, mt5_digits))
 
 best_by_combo, ml_up_prob, cv_acc, golden_score, top_indicators, mtf_align, _ = (
-    learn_hourly_matrix(asset_key, timeframe, risk_profile, news_bias, hourly_epoch)
+    learn_30m_matrix(asset_key, timeframe, risk_profile, news_bias, epoch_30m)
 )
 strategy_name, best_hit_rate, best_entry_ind = best_by_combo.get(
     (asset_key, timeframe, risk_profile, account_mode), (STRATEGY_NAMES[0], 50.0, "EMA_Spread")
@@ -864,7 +879,7 @@ def compute_current_signal_state():
     now_myt = datetime.now(MYT)
     w = news_weight / 100.0
     combined = float(
-        np.clip((1.0 - w) * ml_up_prob + w * ((news_bias + 1.0) / 2.0) + 0.08 * strat_bias + 0.04 * mtf_align + mem["prior_bias"], 0.05, 0.95)
+        np.clip((1.0 - w) * ml_up_prob + w * ((news_bias + 1.0) / 2.0) + 0.09 * strat_bias + 0.04 * mtf_align + mem["prior_bias"], 0.05, 0.95)
     )
     gate = conf_threshold / 100.0
     if combined >= gate:
@@ -879,9 +894,10 @@ def compute_current_signal_state():
     if tracker_key not in tracker or tracker[tracker_key]["signal"] != signal:
         tracker[tracker_key] = {"signal": signal, "start_epoch_ms": int(time.time() * 1000)}
 
-    adx_scale = 0.85 if adx_now >= 30 else (1.12 if adx_now < 20 else 1.0)
+    # Refine entry pullback distance by volatility regime (ADX & ATR)
+    adx_scale = 0.82 if adx_now >= 30 else (1.15 if adx_now < 20 else 1.0)
     raw_sl_d = max(mt5_point * 25, cur_atr * atr_sl_mult * adx_scale)
-    pull_d = cur_atr * pullback_mult
+    pull_d = cur_atr * pullback_mult * (0.85 if adx_now >= 28 else 1.05)
 
     if signal == "BUY":
         quote_side = "ASK"
@@ -910,7 +926,6 @@ def compute_current_signal_state():
         normal_entry = ask_price if quote_side == "ASK" else bid_price
         golden_entry = round_mt5(normal_entry - pull_d if quote_side == "ASK" else normal_entry + pull_d, mt5_digits)
         sl = tp1 = tp2 = tp3 = None
-        sl_d = tp_d = 0.0
 
     sl_pts = int(round(abs(golden_entry - sl) / mt5_point)) if sl is not None else 0
     tp3_pts = int(round(abs(tp3 - golden_entry) / mt5_point)) if tp3 is not None else 0
@@ -947,7 +962,7 @@ def signal_section():
                 <div style="font-family:'Orbitron',sans-serif; font-size:1.3rem; font-weight:900; color:var(--cp-yellow); line-height:1.1;">{sig['signal']}</div>
             </div>
             <div style="text-align:right; font-family:'JetBrains Mono',monospace;">
-                <div style="font-size:0.74rem; font-weight:700; color:var(--cp-yellow);">{sig['confidence']:.1f}% · GOLDEN {golden_score:.0f}/100</div>
+                <div style="font-size:0.74rem; font-weight:700; color:var(--cp-yellow);">{sig['confidence']:.1f}% · ENTRY {golden_score:.0f}/100</div>
                 <div style="font-size:0.6rem; color:var(--cp-ink);">{strategy_name}</div>
                 <div style="font-size:0.55rem; color:var(--cp-muted);">{sig['now_myt'].strftime('%I:%M:%S %p')} MYT</div>
             </div>
@@ -958,7 +973,7 @@ def signal_section():
         </div>
         <div class="cp-ai-strip">
             <span>BID {fmt_mt5(bid_price, mt5_digits)} / ASK {fmt_mt5(ask_price, mt5_digits)} · SPR {mt5_spread_pts} pts</span>
-            <span>1H AI: next in {next_learn_mins}m · CV {cv_acc:.1f}%</span>
+            <span>30M AI: next in {next_learn_mins}m · IND {best_entry_ind} · CV {cv_acc:.1f}%</span>
         </div>
         """,
         unsafe_allow_html=True,
@@ -1073,13 +1088,13 @@ else:
         )
 
 st.markdown(
-    '<div class="cp-foot">J.A.T AI SIGNAL // MT5 BID/ASK BRIDGE — EDUCATIONAL ANALYSIS ONLY</div>',
+    '<div class="cp-foot">J.A.T AI SIGNAL // MT5 30M ENGINE — EDUCATIONAL ANALYSIS ONLY</div>',
     unsafe_allow_html=True,
 )
 
 if st.button("↻ REFRESH", key="floating_refresh_btn"):
     fetch_candles.clear()
     fetch_fx.clear()
-    learn_hourly_matrix.clear()
+    learn_30m_matrix.clear()
     build_all_tf_risk_orders.clear()
     st.rerun()
