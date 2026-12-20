@@ -10,13 +10,12 @@ import requests
 import streamlit as st
 import streamlit.components.v1 as components
 
-APP_VERSION = "v2.48-alpha"
+APP_VERSION = "v2.49-alpha"
 MYT = timezone(timedelta(hours=8))
 FIXED_RELEARN_WINDOW = 160
 SIGNAL_TTL = 600
 LEARNING_TTL = 1800
 SUMMARY_TTL = 300
-DAY_TTL = 86400
 
 MUAR_LAT = 2.0442
 MUAR_LON = 102.5689
@@ -448,120 +447,134 @@ def render_signal_card_and_timer(symbol, signal, confidence, strategy, issued_ep
     components.html(html, height=86)
 
 
-def render_perf_cyber_hud(period_label: str, active_symbol: str, active_wr_num: float, active_sig: int, market_rows: list[dict]):
-    circ = 2.0 * math.pi * 22.0
+def render_perf_terminal_archive(
+    active_symbol: str,
+    active_wr: str,
+    total_logged: int,
+    market_rows: list[dict],
+    archive_json: str,
+):
     rows_json = json.dumps(market_rows)
-    init_pct = max(0.0, min(100.0, float(active_wr_num)))
-    init_off = circ * (1.0 - init_pct / 100.0)
-    init_wr_txt = f"{init_pct:.0f}%" if active_sig > 0 else "—"
-
     rows_html = []
     for idx, r in enumerate(market_rows):
         p_val = float(r["pips"])
-        p_str = f"{p_val:+.0f}" if p_val != 0 else "0"
+        p_str = f"{p_val:+.1f}" if p_val != 0 else "0.0"
         p_col = CP_TEAL if p_val > 0 else (CP_SL if p_val < 0 else "#cbd5e1")
-        act_cls = " m-row is-active" if r["is_active"] else " m-row"
+        r_val = float(r["net_r"])
+        r_str = f"{r_val:+.2f}R"
+        act_cls = " p-blk is-active" if r["is_active"] else " p-blk"
         rows_html.append(
-            f"<div id='mrow_{idx}' class='{act_cls}' onclick='selectMkt({idx})'>"
-            f"<div class='m-lbl'><span>{r['icon']} <b>{r['label']}</b> <small>{r['symbol']}</small></span><span class='m-rate'>{r['wr']}</span></div>"
-            f"<div class='m-cells'>"
-            f"<div class='m-c'><span style='color:{p_col};'>{p_str}</span><small>PIPS</small></div>"
-            f"<div class='m-c'><span style='color:{CP_YELLOW};'>{r['wr']}</span><small>WIN</small></div>"
-            f"<div class='m-c'><span style='color:{CP_TP};'>{r['sig']}</span><small>SIG</small></div>"
-            f"<div class='m-c'><span style='color:{CP_OPEN_GREEN};'>{r['tp']}</span><small>TP</small></div>"
-            f"<div class='m-c'><span style='color:{CP_SL};'>{r['sl']}</span><small>SL</small></div>"
+            f"<div id='pblk_{idx}' class='{act_cls}' onclick='focusMkt({idx})'>"
+            f"<div class='p-head'>"
+            f"<div class='p-title'>{r['icon']} <b>[{r['label']}]</b> <span>{r['symbol']}</span></div>"
+            f"<div class='p-win'>{r['wr']}</div>"
             f"</div>"
+            f"<div class='p-grid'>"
+            f"<div class='p-kv'><small>PIPS</small><span style='color:{p_col};'>{p_str}</span></div>"
+            f"<div class='p-kv'><small>NET R</small><span style='color:{p_col};'>{r_str}</span></div>"
+            f"<div class='p-kv'><small>SIGNALS</small><span style='color:{CP_TP};'>{r['sig']}</span></div>"
+            f"<div class='p-kv'><small>TP HIT</small><span style='color:{CP_OPEN_GREEN};'>{r['tp']}</span></div>"
+            f"<div class='p-kv'><small>SL HIT</small><span style='color:{CP_SL};'>{r['sl']}</span></div>"
+            f"<div class='p-kv'><small>OPEN</small><span style='color:{CP_YELLOW};'>{r['open_cnt']}</span></div>"
+            f"</div>"
+            f"<div class='p-ctx'>STUDY: {r['strategy']} · IND: {r['ind']} · HIT {r['hit']}</div>"
             f"</div>"
         )
 
     html = f"""
     <!DOCTYPE html><html><head>
-      <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@600;700;800&family=Orbitron:wght@700;800;900&display=swap" rel="stylesheet">
+      <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@500;700;800&family=Orbitron:wght@700;800;900&display=swap" rel="stylesheet">
       <style>
         body {{ margin:0; background:transparent; font-family:'JetBrains Mono',monospace; color:#e6edf7; font-variant-numeric:tabular-nums; }}
-        .hud {{
+        .p-wrap {{
           background:
-            radial-gradient(ellipse 90% 60% at 15% 0%, rgba(252,238,10,0.12), transparent 60%),
+            radial-gradient(ellipse 90% 60% at 15% 0%, rgba(252,238,10,0.14), transparent 60%),
             repeating-linear-gradient(0deg, rgba(252,238,10,0.025) 0px, rgba(252,238,10,0.025) 1px, transparent 1px, transparent 4px),
-            linear-gradient(180deg, #090c12 0%, #020305 65%, #000000 100%);
+            linear-gradient(180deg, #090c12 0%, #020305 60%, #000000 100%);
           border-left:4px solid {CP_YELLOW};
-          border-top:1px solid rgba(252,238,10,0.36); border-right:1px solid rgba(252,238,10,0.16); border-bottom:1px solid rgba(252,238,10,0.18);
-          clip-path:polygon(0 0, calc(100% - 14px) 0, 100% 14px, 100% 100%, 10px 100%, 0 calc(100% - 10px));
-          padding:10px 11px 12px 11px;
+          border-top:1px solid rgba(252,238,10,0.42); border-right:1px solid rgba(252,238,10,0.18); border-bottom:1px solid rgba(252,238,10,0.20);
+          clip-path:polygon(0 0, calc(100% - 16px) 0, 100% 16px, 100% 100%, 14px 100%, 0 calc(100% - 14px));
+          padding:11px 12px 12px 12px;
         }}
-        .top-strip {{
+        .p-top {{
           display:flex; justify-content:space-between; align-items:center; gap:8px;
-          padding:2px 4px 9px 4px; border-bottom:1px solid rgba(252,238,10,0.18);
+          padding-bottom:8px; border-bottom:1px solid rgba(252,238,10,0.22);
         }}
-        .top-meta {{ font-size:0.60rem; color:#8b9bb4; letter-spacing:0.05em; }}
-        .top-meta b {{ color:{CP_YELLOW}; font-family:'Orbitron',sans-serif; font-size:0.64rem; }}
-        .top-right {{ display:flex; align-items:center; gap:8px; }}
-        .top-pct {{
-          font-family:'Orbitron',sans-serif; font-size:0.86rem; font-weight:900;
-          color:{CP_YELLOW}; border:1px solid rgba(252,238,10,0.38);
-          background:rgba(252,238,10,0.08); padding:3px 8px;
+        .p-sub {{ font-size:0.62rem; color:#8b9bb4; letter-spacing:0.04em; }}
+        .p-sub b {{ color:{CP_YELLOW}; font-family:'Orbitron',sans-serif; font-size:0.66rem; }}
+        .p-rate-box {{ text-align:right; }}
+        .p-rate-lbl {{ font-size:0.50rem; color:#8b9bb4; letter-spacing:0.08em; }}
+        .p-rate-val {{
+          font-family:'Orbitron',sans-serif; font-size:1.18rem; font-weight:900;
+          color:{CP_YELLOW}; line-height:1.05;
         }}
-        .ring-box {{ position:relative; width:44px; height:44px; display:flex; align-items:center; justify-content:center; }}
-        .ring-box svg {{ position:absolute; inset:0; width:44px; height:44px; transform:rotate(-90deg); }}
-        .ring-txt {{ position:relative; z-index:2; font-family:'Orbitron',sans-serif; font-size:0.60rem; font-weight:900; color:{CP_TP}; }}
-        .m-list {{ display:grid; grid-template-columns:1fr; gap:7px; margin-top:9px; }}
-        .m-row {{
+        .p-stack {{ display:grid; grid-template-columns:1fr; gap:8px; margin-top:9px; }}
+        .p-blk {{
           cursor:pointer; user-select:none;
-          background:rgba(6,9,16,0.92);
-          border:1px solid rgba(252,238,10,0.18); border-left:3px solid rgba(252,238,10,0.45);
-          clip-path:polygon(0 0, calc(100% - 8px) 0, 100% 8px, 100% 100%, 0 100%);
-          padding:7px 8px; transition:border-color 0.14s ease, background 0.14s ease;
+          background:rgba(4,6,11,0.92);
+          border:1px solid rgba(252,238,10,0.20); border-left:3px solid rgba(252,238,10,0.48);
+          clip-path:polygon(0 0, calc(100% - 10px) 0, 100% 10px, 100% 100%, 0 100%);
+          padding:9px 10px; transition:border-color 0.14s ease, background 0.14s ease;
         }}
-        .m-row:hover {{ border-color:{CP_YELLOW}; }}
-        .m-row.is-active {{ border-color:{CP_YELLOW}; border-left:3px solid {CP_YELLOW}; background:rgba(252,238,10,0.07); }}
-        .m-lbl {{ display:flex; justify-content:space-between; align-items:center; gap:5px; font-size:0.60rem; color:#cbd5e1; margin-bottom:5px; }}
-        .m-lbl small {{ color:#8b9bb4; font-size:0.53rem; }}
-        .m-rate {{ font-family:'Orbitron',sans-serif; font-size:0.60rem; font-weight:800; color:{CP_YELLOW}; }}
-        .m-cells {{ display:grid; grid-template-columns:repeat(5,1fr); gap:4px; }}
-        .m-c {{
-          background:rgba(0,0,0,0.68); border:1px solid rgba(255,255,255,0.09);
-          padding:4px 2px; text-align:center; line-height:1.18;
+        .p-blk:hover {{ border-color:{CP_YELLOW}; }}
+        .p-blk.is-active {{ border-color:{CP_YELLOW}; border-left:3px solid {CP_YELLOW}; background:rgba(252,238,10,0.06); }}
+        .p-head {{ display:flex; justify-content:space-between; align-items:center; gap:8px; margin-bottom:7px; }}
+        .p-title {{ font-size:0.70rem; color:#eef3fa; }}
+        .p-title b {{ color:{CP_YELLOW}; }}
+        .p-title span {{ color:#8b9bb4; font-size:0.62rem; }}
+        .p-win {{
+          font-family:'Orbitron',sans-serif; font-size:0.78rem; font-weight:900;
+          color:{CP_TEAL}; border:1px solid rgba(45,212,191,0.35); padding:2px 7px;
         }}
-        .m-c span {{ display:block; font-family:'Orbitron',sans-serif; font-size:0.66rem; font-weight:800; }}
-        .m-c small {{ display:block; font-size:0.46rem; color:#8b9bb4; letter-spacing:0.04em; }}
+        .p-grid {{ display:grid; grid-template-columns:repeat(6,1fr); gap:4px; }}
+        @media (max-width:560px) {{ .p-grid {{ grid-template-columns:repeat(3,1fr); }} }}
+        .p-kv {{
+          background:rgba(0,0,0,0.68); border:1px solid rgba(255,255,255,0.08);
+          padding:5px 4px; text-align:center;
+        }}
+        .p-kv small {{ display:block; font-size:0.50rem; color:#8b9bb4; letter-spacing:0.05em; }}
+        .p-kv span {{ display:block; font-family:'Orbitron',sans-serif; font-size:0.74rem; font-weight:800; margin-top:2px; }}
+        .p-ctx {{
+          margin-top:7px; padding-top:5px; border-top:1px solid rgba(252,238,10,0.12);
+          font-size:0.58rem; color:#9fb0c9; white-space:nowrap; overflow:hidden; text-overflow:ellipsis;
+        }}
       </style>
     </head><body>
-      <div class="hud">
-        <div class="top-strip">
-          <div class="top-meta"><b>{period_label}</b> · <span id="sel_sym">{active_symbol}</span></div>
-          <div class="top-right">
-            <span id="top_pct" class="top-pct">{init_wr_txt}</span>
-            <div class="ring-box">
-              <svg viewBox="0 0 54 54">
-                <circle cx="27" cy="27" r="22" fill="none" stroke="rgba(148,163,184,0.20)" stroke-width="4.5"/>
-                <circle id="ring_arc" cx="27" cy="27" r="22" fill="none" stroke="{CP_TP}" stroke-width="4.5"
-                  stroke-linecap="round" stroke-dasharray="{circ:.2f}" stroke-dashoffset="{init_off:.2f}"/>
-              </svg>
-              <div id="ring_txt" class="ring-txt">{init_wr_txt}</div>
-            </div>
+      <div class="p-wrap">
+        <div class="p-top">
+          <div class="p-sub"><b>LIFETIME ARCHIVE</b> · NO RESET · <span id="p_sym">{active_symbol}</span> · {total_logged} RECORDS</div>
+          <div class="p-rate-box">
+            <div class="p-rate-lbl">WIN RATE</div>
+            <div id="p_rate" class="p-rate-val">{active_wr}</div>
           </div>
         </div>
-        <div class="m-list">{''.join(rows_html)}</div>
+        <div class="p-stack">{''.join(rows_html)}</div>
       </div>
       <script>
         const rows = {rows_json};
-        const circ = {circ:.4f};
-        function selectMkt(idx) {{
+        try {{
+          const key = "jat_perf_archive_v1";
+          const incoming = {archive_json};
+          const prevRaw = localStorage.getItem(key);
+          const prev = prevRaw ? JSON.parse(prevRaw) : [];
+          const map = new Map();
+          for (const item of prev) {{ if (item && item.id) map.set(item.id, item); }}
+          for (const item of incoming) {{ if (item && item.id) map.set(item.id, item); }}
+          localStorage.setItem(key, JSON.stringify(Array.from(map.values())));
+        }} catch (e) {{}}
+        function focusMkt(idx) {{
           const r = rows[idx];
           if (!r) return;
-          document.querySelectorAll('.m-row').forEach((el, i) => {{
+          document.querySelectorAll('.p-blk').forEach((el, i) => {{
             el.classList.toggle('is-active', i === idx);
           }});
-          document.getElementById('sel_sym').textContent = r.symbol;
-          document.getElementById('top_pct').textContent = r.wr;
-          document.getElementById('ring_txt').textContent = r.wr;
-          const pct = Math.max(0, Math.min(100, Number(r.wr_num || 0)));
-          document.getElementById('ring_arc').setAttribute('stroke-dashoffset', (circ * (1 - pct / 100)).toFixed(2));
+          document.getElementById('p_sym').textContent = r.symbol;
+          document.getElementById('p_rate').textContent = r.wr;
         }}
       </script>
     </body></html>
     """
-    components.html(html, height=308)
+    components.html(html, height=404)
 
 
 # --- Sidebar (Dark-only, no theme picker) ---
@@ -1296,10 +1309,8 @@ now_epoch = int(time.time())
 epoch_10m = now_epoch // SIGNAL_TTL
 epoch_30m = now_epoch // LEARNING_TTL
 epoch_5m = now_epoch // SUMMARY_TTL
-epoch_24h = now_epoch // DAY_TTL
 next_learn_epoch = (epoch_30m + 1) * LEARNING_TTL
 next_sum_epoch = (epoch_5m + 1) * SUMMARY_TTL
-next_reset_epoch = (epoch_24h + 1) * DAY_TTL
 
 raw_df, _ = fetch_candles(asset_key, timeframe)
 df = compute_indicators(raw_df)
@@ -1352,7 +1363,7 @@ def signal_section():
 
 signal_section()
 
-# Track running 10m signal snapshot
+# Append-only lifetime archive (never deleted or reset)
 if sig_pack["signal"] in ("BUY", "SELL") and sig_pack["smart_sl"] is not None:
     sig_id = f"{mt5_symbol}_{timeframe}_{risk_profile}_{account_mode}_{sig_pack['signal']}_{sig_pack['issued_epoch_ms']}"
     log = st.session_state["running_signal_log"]
@@ -1375,73 +1386,57 @@ if sig_pack["signal"] in ("BUY", "SELL") and sig_pack["smart_sl"] is not None:
         log.append({
             "id": sig_id,
             "Epoch": now_epoch,
-            "Weekday": now_myt.strftime("%a").upper(),
+            "Timestamp": now_myt.strftime("%Y-%m-%d %H:%M"),
             "Asset": mt5_symbol,
             "TF": timeframe,
             "Risk": risk_profile,
+            "Strategy": strategy_name,
             "Status": status_est,
             "R_PnL": r_est,
         })
-        st.session_state["running_signal_log"] = log[-200:]
+        st.session_state["running_signal_log"] = log
 
 run_df = pd.DataFrame(st.session_state["running_signal_log"])
 
-# --- 07: Performance (Roomier Compact Cyberpunk HUD · 14 DAYS · Clickable Rows) ---
-hud_label("07", "Performance", target_epoch=next_reset_epoch, prefix="RESET IN", spacing="cp-sec-wide")
-perf_period = st.segmented_control(
-    "Performance Period",
-    ["TODAY", "YESTERDAY", "7 DAYS", "14 DAYS"],
-    default="TODAY",
-    key="perf_period_selector",
-    width="stretch",
-    label_visibility="collapsed",
-) or "TODAY"
-
-if run_df.empty:
-    period_df = pd.DataFrame()
-else:
-    if "Epoch" not in run_df.columns:
-        run_df["Epoch"] = now_epoch
-    today_start_ep = int(now_myt.replace(hour=0, minute=0, second=0, microsecond=0).timestamp())
-    yday_start_ep = today_start_ep - 86400
-    if perf_period == "TODAY":
-        period_df = run_df[run_df["Epoch"] >= today_start_ep]
-    elif perf_period == "YESTERDAY":
-        period_df = run_df[(run_df["Epoch"] >= yday_start_ep) & (run_df["Epoch"] < today_start_ep)]
-    elif perf_period == "7 DAYS":
-        period_df = run_df[run_df["Epoch"] >= now_epoch - 7 * 86400]
-    else:
-        period_df = run_df[run_df["Epoch"] >= now_epoch - 14 * 86400]
+# --- 07: Performance (Minimal Terminal HUD · No Reset · Lifetime Archive) ---
+hud_label("07", "Performance", "ARCHIVE · NO RESET", spacing="cp-sec-wide")
 
 market_rows = []
-active_wr_num, active_sig = 0.0, 0
+active_wr = "—"
 for k, cfg in ASSETS.items():
     sym = cfg["mt5_symbol"]
-    sub_m = period_df[period_df["Asset"] == sym] if not period_df.empty else pd.DataFrame()
+    sub_m = run_df[run_df["Asset"] == sym] if (not run_df.empty and "Asset" in run_df.columns) else pd.DataFrame()
     sig_m = int(len(sub_m)) if len(sub_m) else 0
     tp_m = int(sub_m["Status"].isin(["TP HIT", "TP1 HIT"]).sum()) if sig_m else 0
     sl_m = int((sub_m["Status"] == "SL HIT").sum()) if sig_m else 0
+    open_m = int((sub_m["Status"] == "OPEN").sum()) if sig_m else 0
     r_m = float(sub_m["R_PnL"].sum()) if sig_m else 0.0
     pips_m = r_m * float(cfg["pip_scale"])
     has_closed = (tp_m + sl_m) > 0
-    wr_m = (tp_m / (tp_m + sl_m) * 100.0) if has_closed else 0.0
+    wr_txt = f"{(tp_m / (tp_m + sl_m) * 100.0):.0f}%" if has_closed else "—"
     is_act = (k == asset_key)
     if is_act:
-        active_wr_num, active_sig = wr_m, sig_m
+        active_wr = wr_txt
+    st_k = asset_studies.get(k, {})
     market_rows.append({
         "icon": cfg["icon"],
         "label": cfg["label"].upper(),
         "symbol": sym,
         "pips": pips_m,
-        "wr": f"{wr_m:.0f}%" if has_closed else "—",
-        "wr_num": wr_m if has_closed else 0.0,
+        "net_r": r_m,
+        "wr": wr_txt,
         "sig": sig_m,
         "tp": tp_m,
         "sl": sl_m,
+        "open_cnt": open_m,
+        "strategy": st_k.get("strategy", STRATEGY_NAMES[0]),
+        "ind": st_k.get("ind", "EMA_Spread"),
+        "hit": f"{float(st_k.get('hit', 50.0)):.0f}%",
         "is_active": is_act,
     })
 
-render_perf_cyber_hud(perf_period, mt5_symbol, active_wr_num, active_sig, market_rows)
+archive_json = json.dumps(st.session_state["running_signal_log"])
+render_perf_terminal_archive(mt5_symbol, active_wr, len(st.session_state["running_signal_log"]), market_rows, archive_json)
 
 # --- 08: Chart ---
 hud_label("08", "Chart", f"{mt5_symbol} · {timeframe.upper()} · {candle_model_now['model']}")
