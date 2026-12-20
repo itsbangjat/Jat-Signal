@@ -10,9 +10,10 @@ import requests
 import streamlit as st
 import streamlit.components.v1 as components
 
-APP_VERSION = "v2.23-alpha"
+APP_VERSION = "v2.24-alpha"
 MYT = timezone(timedelta(hours=8))
 FIXED_RELEARN_WINDOW = 160
+SIGNAL_TTL = 600
 LEARNING_TTL = 1800
 SUMMARY_TTL = 300
 DAY_TTL = 86400
@@ -457,6 +458,11 @@ st.markdown(
             padding:9px 11px; margin:4px 0 6px 0; font-family:'Inter',sans-serif; font-size:0.72rem; line-height:1.45;
         }}
         .cp-summary-meta {{ font-family:'JetBrains Mono',monospace; font-size:0.58rem; font-weight:700; color:var(--cp-yellow); margin-bottom:4px; }}
+        .cp-summary-grid {{ display:grid; grid-template-columns:repeat(3,1fr); gap:4px; margin:6px 0; font-family:'JetBrains Mono',monospace; font-size:0.56rem; }}
+        @media (max-width:560px) {{ .cp-summary-grid {{ grid-template-columns:repeat(2,1fr); }} }}
+        .cp-sum-cell {{ background:rgba(255,255,255,0.03); border:1px solid var(--cp-line); padding:4px 6px; }}
+        .cp-sum-k {{ color:var(--cp-muted); font-size:0.49rem; }}
+        .cp-sum-v {{ font-weight:700; color:var(--cp-ink); }}
         .cp-summary-rec {{ margin-top:5px; padding-top:5px; border-top:1px solid var(--cp-line); font-family:'JetBrains Mono',monospace; font-size:0.6rem; }}
         .cp-train-c {{ display:grid; grid-template-columns:repeat(2,1fr); gap:5px; margin:4px 0 8px 0; font-family:'JetBrains Mono',monospace; }}
         @media (max-width:560px) {{ .cp-train-c {{ grid-template-columns:1fr; }} }}
@@ -706,8 +712,104 @@ def learn_30m_matrix(active_key: str, tf: str, risk_key: str, news_bias_val: flo
     return best_by_combo, ml_up, cv_acc, golden_score, top_indicators, mtf_align, best_entry_ind
 
 
+@st.cache_data(ttl=SIGNAL_TTL, show_spinner=False)
+def evaluate_10m_signal_pack(
+    asset_key: str,
+    tf: str,
+    risk_key: str,
+    account_mode: str,
+    strategy_name: str,
+    ml_up_prob: float,
+    mtf_align: float,
+    news_weight_val: int,
+    news_bias_val: float,
+    epoch_10m: int,
+):
+    cfg = ASSETS[asset_key]
+    digits, point_sz = cfg["mt5_digits"], cfg["mt5_point"]
+    spread_px = cfg["mt5_spread_pts"] * point_sz
+    p = RISK_PRESETS[risk_key]
+
+    c_now, _ = fetch_candles(asset_key, tf)
+    d = compute_indicators(c_now)
+    last = d.iloc[-1]
+    bid_now = round_mt5(float(last["Close"]), digits)
+    ask_now = round_mt5(bid_now + spread_px, digits)
+    cur_atr = float(last["ATR"])
+    swing_hi = float(last["Swing_High"])
+    swing_lo = float(last["Swing_Low"])
+    adx_now = float(last["ADX"])
+    rsi_now = float(last["RSI"])
+    macd_now = float(last["MACD_Hist"])
+    cci_now = float(last["CCI"])
+    obv_s = float(last["OBV_Slope"])
+    pat_now = float(last["Pattern_Score"])
+    e9, e21, e50 = float(last["EMA_9"]), float(last["EMA_21"]), float(last["EMA_50"])
+
+    # Study chart structure + indicator confluence before issuing the 10-minute signal
+    chart_score = 0.0
+    if e9 > e21 > e50:
+        chart_score += 0.08
+    elif e9 < e21 < e50:
+        chart_score -= 0.08
+    chart_score += 0.03 if rsi_now > 52 else (-0.03 if rsi_now < 48 else 0.0)
+    chart_score += 0.03 if macd_now > 0 else (-0.03 if macd_now < 0 else 0.0)
+    chart_score += 0.02 if cci_now > 30 else (-0.02 if cci_now < -30 else 0.0)
+    chart_score += 0.02 if obv_s > 0 else (-0.02 if obv_s < 0 else 0.0)
+    chart_score += 0.03 * np.sign(pat_now) if pat_now != 0 else 0.0
+
+    strat_bias = int(_strategy_bias_series(d, strategy_name)[-1])
+    w = news_weight_val / 100.0
+    combined = float(
+        np.clip(
+            (1.0 - w) * ml_up_prob
+            + w * ((news_bias_val + 1.0) / 2.0)
+            + 0.08 * strat_bias
+            + 0.04 * mtf_align
+            + chart_score,
+            0.05, 0.95,
+        )
+    )
+    gate = p["conf"] / 100.0
+    if combined >= gate:
+        signal, confidence = "BUY", combined * 100.0
+    elif combined <= (1.0 - gate):
+        signal, confidence = "SELL", (1.0 - combined) * 100.0
+    else:
+        signal, confidence = "WAIT", max(combined, 1.0 - combined) * 100.0
+
+    adx_scale = 0.82 if adx_now >= 30 else (1.15 if adx_now < 20 else 1.0)
+    raw_sl_d = max(point_sz * 25, cur_atr * p["atr_mult"] * adx_scale)
+    pull_d = cur_atr * p["pullback"] * (0.85 if adx_now >= 28 else 1.05)
+
+    if signal == "BUY":
+        normal_entry = ask_now
+        golden_entry = round_mt5(ask_now - pull_d, digits)
+        sl = round_mt5(max(golden_entry - spread_px - raw_sl_d * 1.45, min(swing_lo - point_sz * 10, golden_entry - spread_px - raw_sl_d * 0.7)), digits)
+        tp_d = max(point_sz * 25, (golden_entry - spread_px) - sl) * p["rr"]
+        tp1, tp2, tp3 = round_mt5(golden_entry + 0.5 * tp_d, digits), round_mt5(golden_entry + tp_d, digits), round_mt5(golden_entry + 1.5 * tp_d, digits)
+    elif signal == "SELL":
+        normal_entry = bid_now
+        golden_entry = round_mt5(bid_now + pull_d, digits)
+        sl = round_mt5(min(golden_entry + spread_px + raw_sl_d * 1.45, max(swing_hi + point_sz * 10, golden_entry + spread_px + raw_sl_d * 0.7)), digits)
+        tp_d = max(point_sz * 25, sl - (golden_entry + spread_px)) * p["rr"]
+        tp1, tp2, tp3 = round_mt5(golden_entry - 0.5 * tp_d, digits), round_mt5(golden_entry - tp_d, digits), round_mt5(golden_entry - 1.5 * tp_d, digits)
+    else:
+        normal_entry = ask_now if mtf_align >= 0 else bid_now
+        golden_entry = round_mt5(normal_entry - pull_d if mtf_align >= 0 else normal_entry + pull_d, digits)
+        sl = tp1 = tp2 = tp3 = None
+
+    return {
+        "signal": signal, "confidence": confidence,
+        "golden_entry": golden_entry, "normal_entry": normal_entry,
+        "sl": sl, "tp1": tp1, "tp2": tp2, "tp3": tp3,
+        "issued_epoch_ms": epoch_10m * SIGNAL_TTL * 1000,
+    }
+
+
 @st.cache_data(ttl=SUMMARY_TTL, show_spinner=False)
 def build_ai_market_summary(asset_key: str, tf: str, strategy_name: str, news_bias_val: float, ml_up: float, mtf_align: float, epoch_5m: int) -> dict:
+    digits = ASSETS[asset_key]["mt5_digits"]
     c_now, _ = fetch_candles(asset_key, tf)
     d = compute_indicators(c_now)
     last = d.iloc[-1]
@@ -715,22 +817,32 @@ def build_ai_market_summary(asset_key: str, tf: str, strategy_name: str, news_bi
     cur_px = float(last["Close"])
     chg_pct = ((cur_px - prev_swing) / prev_swing * 100.0) if prev_swing else 0.0
     e9, e21, e50 = float(last["EMA_9"]), float(last["EMA_21"]), float(last["EMA_50"])
+    rsi_v, adx_v, macd_v = float(last["RSI"]), float(last["ADX"]), float(last["MACD_Hist"])
+    bb_v, sk_v, atr_v = float(last["BB_PctB"]), float(last["Stoch_K"]), float(last["ATR"])
+    sup_v, res_v = float(last["Donch_Low"]), float(last["Donch_High"])
+    rng_pct = (atr_v / cur_px * 100.0) if cur_px else 0.0
 
     score_24_48 = (ml_up - 0.5) * 2.0 + 0.35 * mtf_align + 0.45 * (news_bias_val / 0.35 if news_bias_val else 0.0)
     if score_24_48 >= 0.14 or (cur_px > e9 > e21 and e21 >= e50 * 0.998):
         trend_24_48 = "BUY TREND (24–48H)"
-        thought = f"Momentum & structure lean bullish ({chg_pct:+.2f}% lookback); buyers favored on dips."
-        rec = f"Look for pullback BUY entries with {strategy_name}; avoid chasing spikes."
+        thought = f"Price holds bullish structure ({chg_pct:+.2f}% lookback) with EMA9 > EMA21. Next 24–48h favors dip-buying toward {fmt_mt5(res_v, digits)}."
+        rec = f"Favor BUY pullbacks via {strategy_name}; invalidation below {fmt_mt5(sup_v, digits)}."
     elif score_24_48 <= -0.14 or (cur_px < e9 < e21 and e21 <= e50 * 1.002):
         trend_24_48 = "SELL TREND (24–48H)"
-        thought = f"Momentum & structure lean bearish ({chg_pct:+.2f}% lookback); rallies face supply."
-        rec = f"Look for rejection SELL entries with {strategy_name}; protect stops above highs."
+        thought = f"Price stays under bearish EMA alignment ({chg_pct:+.2f}% lookback). Next 24–48h favors selling rallies toward {fmt_mt5(sup_v, digits)}."
+        rec = f"Favor SELL rejections via {strategy_name}; invalidation above {fmt_mt5(res_v, digits)}."
     else:
         trend_24_48 = "NEUTRAL / RANGE (24–48H)"
-        thought = f"Mixed signals ({chg_pct:+.2f}% lookback) with no dominant 24–48h breakout yet."
-        rec = "Keep position size light and wait for Golden Entry confirmation."
+        thought = f"EMAs are compressed ({chg_pct:+.2f}% lookback) between {fmt_mt5(sup_v, digits)} and {fmt_mt5(res_v, digits)}. Expect two-way rotation over 24–48h."
+        rec = "Cut size in chop; wait for a clean break or Golden Entry confirmation."
 
-    return {"trend_24_48": trend_24_48, "thought": thought, "rec": rec}
+    return {
+        "trend_24_48": trend_24_48, "thought": thought, "rec": rec,
+        "rsi": f"{rsi_v:.1f}", "adx": f"{adx_v:.1f}", "macd": f"{macd_v:+.3f}",
+        "bb": f"{bb_v*100:.0f}%", "stoch": f"{sk_v:.0f}",
+        "vol": f"{rng_pct:.2f}% ATR",
+        "sr": f"{fmt_mt5(sup_v, digits)} / {fmt_mt5(res_v, digits)}",
+    }
 
 
 def render_slim_chart(df: pd.DataFrame, digits: int, tf_sec: int, is_light: bool):
@@ -797,13 +909,15 @@ asset_cfg = ASSETS[asset_key]
 mt5_symbol, mt5_digits, mt5_point, mt5_spread_pts = asset_cfg["mt5_symbol"], asset_cfg["mt5_digits"], asset_cfg["mt5_point"], asset_cfg["mt5_spread_pts"]
 mt5_spread_px = mt5_spread_pts * mt5_point
 p = RISK_PRESETS[risk_profile]
-atr_sl_mult, risk_reward, conf_threshold, pullback_mult = p["atr_mult"], p["rr"], p["conf"], p["pullback"]
+risk_reward = p["rr"]
 _, _, bar_secs = TF_CFG[timeframe]
 
 now_epoch = int(time.time())
+epoch_10m = now_epoch // SIGNAL_TTL
 epoch_30m = now_epoch // LEARNING_TTL
 epoch_5m = now_epoch // SUMMARY_TTL
 epoch_24h = now_epoch // DAY_TTL
+next_sig_epoch = (epoch_10m + 1) * SIGNAL_TTL
 next_learn_epoch = (epoch_30m + 1) * LEARNING_TTL
 next_sum_epoch = (epoch_5m + 1) * SUMMARY_TTL
 next_reset_epoch = (epoch_24h + 1) * DAY_TTL
@@ -815,74 +929,38 @@ best_by_combo, ml_up_prob, cv_acc, golden_score, top_indicators, mtf_align, best
     asset_key, timeframe, risk_profile, news_bias, epoch_30m
 )
 strategy_name, best_hit_rate, _ = best_by_combo.get((asset_key, timeframe, risk_profile, account_mode), (STRATEGY_NAMES[0], 50.0, best_entry_ind))
-strat_bias = int(_strategy_bias_series(df, strategy_name)[-1])
 
 latest_row = df.iloc[-1]
 bid_price, tick_source = fetch_seed_bid(asset_key, round_mt5(float(latest_row["Close"]), mt5_digits))
 ask_price = round_mt5(bid_price + mt5_spread_px, mt5_digits)
-cur_atr, swing_hi, swing_lo, adx_now = float(latest_row["ATR"]), float(latest_row["Swing_High"]), float(latest_row["Swing_Low"]), float(latest_row["ADX"])
 
-if "signal_tracker" not in st.session_state:
-    st.session_state["signal_tracker"] = {}
 if "running_signal_log" not in st.session_state:
     st.session_state["running_signal_log"] = []
-
-
-def compute_current_signal_state():
-    w = news_weight / 100.0
-    combined = float(np.clip((1.0 - w) * ml_up_prob + w * ((news_bias + 1.0) / 2.0) + 0.09 * strat_bias + 0.04 * mtf_align, 0.05, 0.95))
-    gate = conf_threshold / 100.0
-    signal, confidence = ("BUY", combined * 100.0) if combined >= gate else (("SELL", (1.0 - combined) * 100.0) if combined <= (1.0 - gate) else ("WAIT", max(combined, 1.0 - combined) * 100.0))
-
-    tracker_key = f"{asset_key}_{timeframe}_{risk_profile}_{account_mode}"
-    tracker = st.session_state["signal_tracker"]
-    if tracker_key not in tracker or tracker[tracker_key]["signal"] != signal:
-        tracker[tracker_key] = {"signal": signal, "start_epoch_ms": int(time.time() * 1000)}
-
-    adx_scale = 0.82 if adx_now >= 30 else (1.15 if adx_now < 20 else 1.0)
-    raw_sl_d = max(mt5_point * 25, cur_atr * atr_sl_mult * adx_scale)
-    pull_d = cur_atr * pullback_mult * (0.85 if adx_now >= 28 else 1.05)
-
-    if signal == "BUY":
-        normal_entry = ask_price
-        golden_entry = round_mt5(ask_price - pull_d, mt5_digits)
-        sl = round_mt5(max(golden_entry - mt5_spread_px - raw_sl_d * 1.45, min(swing_lo - mt5_point * 10, golden_entry - mt5_spread_px - raw_sl_d * 0.7)), mt5_digits)
-        tp_d = max(mt5_point * 25, (golden_entry - mt5_spread_px) - sl) * risk_reward
-        tp1, tp2, tp3 = round_mt5(golden_entry + 0.5 * tp_d, mt5_digits), round_mt5(golden_entry + tp_d, mt5_digits), round_mt5(golden_entry + 1.5 * tp_d, mt5_digits)
-    elif signal == "SELL":
-        normal_entry = bid_price
-        golden_entry = round_mt5(bid_price + pull_d, mt5_digits)
-        sl = round_mt5(min(golden_entry + mt5_spread_px + raw_sl_d * 1.45, max(swing_hi + mt5_point * 10, golden_entry + mt5_spread_px + raw_sl_d * 0.7)), mt5_digits)
-        tp_d = max(mt5_point * 25, sl - (golden_entry + mt5_spread_px)) * risk_reward
-        tp1, tp2, tp3 = round_mt5(golden_entry - 0.5 * tp_d, mt5_digits), round_mt5(golden_entry - tp_d, mt5_digits), round_mt5(golden_entry - 1.5 * tp_d, mt5_digits)
-    else:
-        normal_entry = ask_price if mtf_align >= 0 else bid_price
-        golden_entry = round_mt5(normal_entry - pull_d if mtf_align >= 0 else normal_entry + pull_d, mt5_digits)
-        sl = tp1 = tp2 = tp3 = None
-
-    return {"signal": signal, "confidence": confidence, "golden_entry": golden_entry, "normal_entry": normal_entry, "sl": sl, "tp1": tp1, "tp2": tp2, "tp3": tp3, "start_epoch_ms": tracker[tracker_key]["start_epoch_ms"]}
-
 
 # --- 05: Live Feed ---
 hud_label("05", "Live Feed")
 render_live_bid_feed(bid_price, asset_cfg["accent"], mt5_symbol, asset_cfg["ws_stream"], mt5_digits, timeframe, bar_secs, tick_source, is_light_ui)
 
+sig_pack = evaluate_10m_signal_pack(
+    asset_key, timeframe, risk_profile, account_mode,
+    strategy_name, ml_up_prob, mtf_align, news_weight, news_bias, epoch_10m,
+)
+
 
 @st.fragment(run_every=run_every_val)
 def signal_section():
-    sig = compute_current_signal_state()
-    hud_label("06", "Signal Indicator", f"{timeframe.upper()} · {risk_profile.upper()}")
-    render_signal_card_and_timer(mt5_symbol, sig["signal"], sig["confidence"], strategy_name, sig["start_epoch_ms"], c_yellow, is_light_ui)
-    if sig["sl"] is not None:
+    hud_label("06", "Signal Indicator", target_epoch=next_sig_epoch, prefix="NEXT IN")
+    render_signal_card_and_timer(mt5_symbol, sig_pack["signal"], sig_pack["confidence"], strategy_name, sig_pack["issued_epoch_ms"], c_yellow, is_light_ui)
+    if sig_pack["sl"] is not None:
         st.markdown(
             f"""
             <div class="cp-levels">
-                <div class="cp-lvl cp-lvl-exec"><div class="cp-lvl-k">GOLDEN</div><div class="cp-lvl-v" style="color:{c_yellow};">{fmt_mt5(sig['golden_entry'], mt5_digits)}</div></div>
-                <div class="cp-lvl cp-lvl-exec"><div class="cp-lvl-k">ENTRY</div><div class="cp-lvl-v" style="color:{c_yellow};">{fmt_mt5(sig['normal_entry'], mt5_digits)}</div></div>
-                <div class="cp-lvl cp-lvl-sl"><div class="cp-lvl-k">SL</div><div class="cp-lvl-v" style="color:{c_sl};">{fmt_mt5(sig['sl'], mt5_digits)}</div></div>
-                <div class="cp-lvl cp-lvl-tp"><div class="cp-lvl-k">TP1</div><div class="cp-lvl-v" style="color:{c_tp};">{fmt_mt5(sig['tp1'], mt5_digits)}</div></div>
-                <div class="cp-lvl cp-lvl-tp"><div class="cp-lvl-k">TP2</div><div class="cp-lvl-v" style="color:{c_tp};">{fmt_mt5(sig['tp2'], mt5_digits)}</div></div>
-                <div class="cp-lvl cp-lvl-tp"><div class="cp-lvl-k">TP3</div><div class="cp-lvl-v" style="color:{c_tp};">{fmt_mt5(sig['tp3'], mt5_digits)}</div></div>
+                <div class="cp-lvl cp-lvl-exec"><div class="cp-lvl-k">GOLDEN</div><div class="cp-lvl-v" style="color:{c_yellow};">{fmt_mt5(sig_pack['golden_entry'], mt5_digits)}</div></div>
+                <div class="cp-lvl cp-lvl-exec"><div class="cp-lvl-k">ENTRY</div><div class="cp-lvl-v" style="color:{c_yellow};">{fmt_mt5(sig_pack['normal_entry'], mt5_digits)}</div></div>
+                <div class="cp-lvl cp-lvl-sl"><div class="cp-lvl-k">SL</div><div class="cp-lvl-v" style="color:{c_sl};">{fmt_mt5(sig_pack['sl'], mt5_digits)}</div></div>
+                <div class="cp-lvl cp-lvl-tp"><div class="cp-lvl-k">TP1</div><div class="cp-lvl-v" style="color:{c_tp};">{fmt_mt5(sig_pack['tp1'], mt5_digits)}</div></div>
+                <div class="cp-lvl cp-lvl-tp"><div class="cp-lvl-k">TP2</div><div class="cp-lvl-v" style="color:{c_tp};">{fmt_mt5(sig_pack['tp2'], mt5_digits)}</div></div>
+                <div class="cp-lvl cp-lvl-tp"><div class="cp-lvl-k">TP3</div><div class="cp-lvl-v" style="color:{c_tp};">{fmt_mt5(sig_pack['tp3'], mt5_digits)}</div></div>
             </div>
             """,
             unsafe_allow_html=True,
@@ -891,26 +969,25 @@ def signal_section():
 
 signal_section()
 
-# Track running signal snapshot
-cur_sig_snap = compute_current_signal_state()
-if cur_sig_snap["signal"] in ("BUY", "SELL") and cur_sig_snap["sl"] is not None:
-    sig_id = f"{mt5_symbol}_{timeframe}_{risk_profile}_{cur_sig_snap['signal']}_{cur_sig_snap['start_epoch_ms']}"
+# Track running 10m signal snapshot
+if sig_pack["signal"] in ("BUY", "SELL") and sig_pack["sl"] is not None:
+    sig_id = f"{mt5_symbol}_{timeframe}_{risk_profile}_{sig_pack['signal']}_{sig_pack['issued_epoch_ms']}"
     log = st.session_state["running_signal_log"]
     if not any(x["id"] == sig_id for x in log):
         status_est, r_est = "OPEN", 0.0
-        if cur_sig_snap["signal"] == "BUY":
-            if bid_price <= cur_sig_snap["sl"]:
+        if sig_pack["signal"] == "BUY":
+            if bid_price <= sig_pack["sl"]:
                 status_est, r_est = "SL HIT", -1.0
-            elif bid_price >= cur_sig_snap["tp3"]:
+            elif bid_price >= sig_pack["tp3"]:
                 status_est, r_est = "TP HIT", risk_reward * 1.5
-            elif bid_price >= cur_sig_snap["tp1"]:
+            elif bid_price >= sig_pack["tp1"]:
                 status_est, r_est = "TP1 HIT", risk_reward * 0.5
         else:
-            if ask_price >= cur_sig_snap["sl"]:
+            if ask_price >= sig_pack["sl"]:
                 status_est, r_est = "SL HIT", -1.0
-            elif ask_price <= cur_sig_snap["tp3"]:
+            elif ask_price <= sig_pack["tp3"]:
                 status_est, r_est = "TP HIT", risk_reward * 1.5
-            elif ask_price <= cur_sig_snap["tp1"]:
+            elif ask_price <= sig_pack["tp1"]:
                 status_est, r_est = "TP1 HIT", risk_reward * 0.5
         log.append({"id": sig_id, "Weekday": now_myt.strftime("%a").upper(), "Asset": mt5_symbol, "TF": timeframe, "Risk": risk_profile, "Status": status_est, "R_PnL": r_est})
         st.session_state["running_signal_log"] = log[-200:]
@@ -956,20 +1033,24 @@ else:
 hud_label("08", "Chart", f"{mt5_symbol} · {timeframe.upper()}")
 render_slim_chart(df, mt5_digits, bar_secs, is_light_ui)
 
-# --- 09: Ai Summary ---
+# --- 09: Ai Summary (Expanded, No Refresh Button) ---
 summary_data = build_ai_market_summary(asset_key, timeframe, strategy_name, news_bias, ml_up_prob, mtf_align, epoch_5m)
 hud_label("09", "Ai Summary", target_epoch=next_sum_epoch, prefix="REFRESH IN")
 st.markdown(
     f"<div class='cp-summary'>"
     f"<div class='cp-summary-meta'>{summary_data['trend_24_48']} · {strategy_name.upper()}</div>"
     f"<div>{summary_data['thought']}</div>"
+    f"<div class='cp-summary-grid'>"
+    f"<div class='cp-sum-cell'><div class='cp-sum-k'>RSI / STOCH</div><div class='cp-sum-v'>{summary_data['rsi']} / {summary_data['stoch']}</div></div>"
+    f"<div class='cp-sum-cell'><div class='cp-sum-k'>ADX / BB%</div><div class='cp-sum-v'>{summary_data['adx']} / {summary_data['bb']}</div></div>"
+    f"<div class='cp-sum-cell'><div class='cp-sum-k'>MACD HIST</div><div class='cp-sum-v'>{summary_data['macd']}</div></div>"
+    f"<div class='cp-sum-cell'><div class='cp-sum-k'>VOLATILITY</div><div class='cp-sum-v'>{summary_data['vol']}</div></div>"
+    f"<div class='cp-sum-cell' style='grid-column:span 2;'><div class='cp-sum-k'>KEY SUPPORT / RESISTANCE</div><div class='cp-sum-v'>{summary_data['sr']}</div></div>"
+    f"</div>"
     f"<div class='cp-summary-rec'>REC · {summary_data['rec']}</div>"
     f"</div>",
     unsafe_allow_html=True,
 )
-if st.button("↻ REFRESH SUMMARY", key="refresh_summary_btn", use_container_width=True):
-    build_ai_market_summary.clear()
-    st.rerun()
 
 # --- 10: Ai Training Data Set ---
 hud_label("10", "Ai Training Data Set", target_epoch=next_learn_epoch, prefix="RE-LEARN IN")
@@ -1023,4 +1104,5 @@ if st.button("↻ REFRESH", key="floating_refresh_btn"):
     fetch_muar_weather.clear()
     learn_30m_matrix.clear()
     build_ai_market_summary.clear()
+    evaluate_10m_signal_pack.clear()
     st.rerun()
