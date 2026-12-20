@@ -10,7 +10,7 @@ import requests
 import streamlit as st
 import streamlit.components.v1 as components
 
-APP_VERSION = "v2.34-alpha"
+APP_VERSION = "v2.35-alpha"
 MYT = timezone(timedelta(hours=8))
 FIXED_RELEARN_WINDOW = 160
 SIGNAL_TTL = 600
@@ -303,9 +303,9 @@ def render_live_bid_feed(seed_bid, accent, mt5_symbol, ws_stream, digits, tf_str
         function applyBid(nextBid){{
           if(!Number.isFinite(nextBid)) return;
           const diff=nextBid-lastBid; bidEl.textContent=nextBid.toFixed(digits);
-          if(diff>0){{ bidEl.style.color="#e6edf7"; deltaEl.style.color="{CP_TEAL}"; deltaEl.textContent="▲ +"+Math.abs(diff).toFixed(digits); }}
+          if(diff>0){{ bidEl.style.color="{CP_TEAL}"; deltaEl.style.color="{CP_TEAL}"; deltaEl.textContent="▲ +"+Math.abs(diff).toFixed(digits); }}
           else if(diff<0){{ bidEl.style.color="{CP_SL}"; deltaEl.style.color="{CP_SL}"; deltaEl.textContent="▼ -"+Math.abs(diff).toFixed(digits); }}
-          else {{ bidEl.style.color="#e6edf7"; }}
+          else {{ bidEl.style.color="#e6edf7"; deltaEl.style.color="{CP_TEAL}"; }}
           lastBid=nextBid;
         }}
         function tickBar(){{
