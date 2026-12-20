@@ -10,7 +10,7 @@ import requests
 import streamlit as st
 import streamlit.components.v1 as components
 
-APP_VERSION = "v2.21-alpha"
+APP_VERSION = "v2.22-alpha"
 MYT = timezone(timedelta(hours=8))
 FIXED_RELEARN_WINDOW = 160
 LEARNING_TTL = 1800
@@ -354,18 +354,57 @@ def render_live_bid_feed(
     components.html(html, height=110)
 
 
-def render_signal_timer_js(start_epoch_ms: int, label_color: str, is_light: bool):
+def render_signal_card_and_timer(
+    symbol: str,
+    spread_pts: int,
+    signal: str,
+    confidence: float,
+    strategy: str,
+    start_epoch_ms: int,
+    label_color: str,
+    is_light: bool,
+):
     muted = "#475569" if is_light else "#8b9bb4"
-    bg = "rgba(255,255,255,0.9)" if is_light else "rgba(10,14,24,0.86)"
+    fg = "#0b1120" if is_light else "#e6edf7"
+    bg = "rgba(255,255,255,0.95)" if is_light else "rgba(12,17,29,0.94)"
     html = f"""
     <!DOCTYPE html><html><head>
-      <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@600;700&display=swap" rel="stylesheet">
+      <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@600;700&family=Orbitron:wght@700;900&display=swap" rel="stylesheet">
       <style>
         body {{ margin:0; background:transparent; font-family:'JetBrains Mono',monospace; font-variant-numeric:tabular-nums; }}
-        .strip {{ display:flex; justify-content:space-between; align-items:center; background:{bg}; border-left:2px solid {label_color}; border-top:1px solid rgba(252,238,10,0.2); border-right:1px solid rgba(252,238,10,0.14); border-bottom:1px solid rgba(252,238,10,0.14); padding:4px 10px; font-size:0.6rem; color:{muted}; }}
+        .sig {{
+          display:flex; justify-content:space-between; align-items:center; gap:10px;
+          background:{bg}; border-left:4px solid {label_color};
+          border-top:1px solid {label_color}; border-right:1px solid rgba(252,238,10,0.24); border-bottom:1px solid rgba(252,238,10,0.24);
+          padding:10px 12px;
+          clip-path: polygon(0 0, 100% 0, 100% calc(100% - 10px), calc(100% - 10px) 100%, 0 100%);
+        }}
+        .sym {{ font-size:0.56rem; color:{muted}; }}
+        .dir {{ font-family:'Orbitron',sans-serif; font-size:1.35rem; font-weight:900; color:{label_color}; line-height:1.1; }}
+        .r {{ text-align:right; }}
+        .conf {{ font-size:0.76rem; font-weight:700; color:{label_color}; }}
+        .strat {{ font-size:0.58rem; color:{fg}; }}
+        .clk {{ font-size:0.55rem; color:{muted}; }}
+        .strip {{
+          display:flex; justify-content:space-between; align-items:center;
+          background:{bg}; border-left:2px solid {label_color};
+          border-top:1px solid rgba(252,238,10,0.2); border-right:1px solid rgba(252,238,10,0.14); border-bottom:1px solid rgba(252,238,10,0.14);
+          padding:4px 10px; margin-top:4px; font-size:0.6rem; color:{muted};
+        }}
         .val {{ color:{label_color}; font-weight:700; letter-spacing:0.06em; }}
       </style>
     </head><body>
+      <div class="sig">
+        <div>
+          <div class="sym">{symbol}</div>
+          <div class="dir">{signal}</div>
+        </div>
+        <div class="r">
+          <div class="conf">{confidence:.1f}%</div>
+          <div class="strat">{strategy}</div>
+          <div id="sig_clk" class="clk">12:00:00 AM</div>
+        </div>
+      </div>
       <div class="strip">
         <span>SIGNAL UPTIME</span>
         <span id="sig_t" class="val">00:00:00</span>
@@ -373,6 +412,11 @@ def render_signal_timer_js(start_epoch_ms: int, label_color: str, is_light: bool
       <script>
         const startMs={start_epoch_ms};
         function up(){{
+          const now = new Date();
+          document.getElementById('sig_clk').textContent = now.toLocaleTimeString('en-US', {{
+            timeZone: 'Asia/Kuala_Lumpur',
+            hour: '2-digit', minute: '2-digit', second: '2-digit', hour12: true
+          }});
           const sec=Math.max(0,Math.floor((Date.now()-startMs)/1000));
           const h=Math.floor(sec/3600),m=Math.floor((sec%3600)/60),s=sec%60;
           const p=(n)=>String(n).padStart(2,'0');
@@ -382,7 +426,34 @@ def render_signal_timer_js(start_epoch_ms: int, label_color: str, is_light: bool
       </script>
     </body></html>
     """
-    components.html(html, height=28)
+    components.html(html, height=104)
+
+
+def render_countdown_meta_js(target_epoch_s: int, prefix: str, is_light: bool):
+    muted = "#475569" if is_light else "#8b9bb4"
+    uid = f"cd_{target_epoch_s}_{prefix.replace(' ', '_')}"
+    html = f"""
+    <!DOCTYPE html><html><head>
+      <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@600;700&display=swap" rel="stylesheet">
+      <style>
+        body {{ margin:0; background:transparent; font-family:'JetBrains Mono',monospace; font-variant-numeric:tabular-nums; text-align:right; }}
+        .t {{ font-size:0.58rem; color:{muted}; letter-spacing:0.06em; }}
+      </style>
+    </head><body>
+      <div id="{uid}" class="t">{prefix} 00:00</div>
+      <script>
+        const target = {target_epoch_s};
+        const el = document.getElementById("{uid}");
+        function tick() {{
+          const rem = Math.max(0, target - Math.floor(Date.now() / 1000));
+          const m = Math.floor(rem / 60), s = rem % 60;
+          el.textContent = "{prefix} " + String(m).padStart(2,'0') + ":" + String(s).padStart(2,'0');
+        }}
+        tick(); setInterval(tick, 1000);
+      </script>
+    </body></html>
+    """
+    components.html(html, height=20)
 
 
 # --- Sidebar ---
@@ -463,24 +534,11 @@ st.markdown(
             padding:11px 14px; margin:4px 0 8px 0;
             font-family:'Orbitron',sans-serif; font-size:0.86rem; font-weight:800; letter-spacing:0.06em;
         }}
-        .cp-acc-note {{
-            background:var(--cp-panel); border-left:2px solid var(--cp-yellow);
-            border-top:1px solid var(--cp-line); border-right:1px solid var(--cp-line); border-bottom:1px solid var(--cp-line);
-            padding:5px 9px; margin:3px 0 6px 0;
-            font-family:'JetBrains Mono',monospace; font-size:0.58rem; color:var(--cp-muted);
-        }}
         .cp-sec {{ display:flex; align-items:baseline; gap:7px; margin:11px 0 4px 0; }}
         .cp-code {{ font-family:'JetBrains Mono',monospace; font-size:0.58rem; font-weight:700; color:var(--cp-yellow); }}
         .cp-title {{ font-family:'Orbitron',sans-serif; font-size:0.63rem; font-weight:800; letter-spacing:0.1em; text-transform:uppercase; }}
         .cp-meta {{ margin-left:auto; font-family:'JetBrains Mono',monospace; font-size:0.56rem; color:var(--cp-muted); }}
-        .cp-sig {{
-            display:flex; justify-content:space-between; align-items:center; gap:10px;
-            background:var(--cp-panel); border-left:4px solid var(--cp-yellow);
-            border-top:1px solid var(--cp-yellow); border-right:1px solid var(--cp-line); border-bottom:1px solid var(--cp-line);
-            padding:10px 12px; margin:3px 0 5px 0;
-            clip-path: polygon(0 0, 100% 0, 100% calc(100% - 10px), calc(100% - 10px) 100%, 0 100%);
-        }}
-        .cp-levels {{ display:grid; grid-template-columns:repeat(6,1fr); gap:5px; margin:4px 0 6px 0; }}
+        .cp-levels {{ display:grid; grid-template-columns:repeat(6,1fr); gap:5px; margin:2px 0 6px 0; }}
         @media (max-width:640px) {{ .cp-levels {{ grid-template-columns:repeat(3,1fr); }} }}
         .cp-lvl {{ background:var(--cp-panel); border:1px solid var(--cp-line); padding:7px 4px; text-align:center; }}
         .cp-lvl-exec {{ border-color:var(--cp-yellow); }}
@@ -505,9 +563,10 @@ st.markdown(
             padding:9px 11px; margin:4px 0 6px 0; font-family:'Inter',sans-serif; font-size:0.72rem; line-height:1.45;
         }}
         .cp-summary-meta {{ font-family:'JetBrains Mono',monospace; font-size:0.56rem; color:var(--cp-yellow); margin-bottom:4px; letter-spacing:0.06em; }}
-        .cp-summary-rec {{ margin-top:6px; padding-top:6px; border-top:1px solid var(--cp-line); font-family:'JetBrains Mono',monospace; font-size:0.61rem; color:var(--cp-ink); }}
-        .cp-order-c {{ display:flex; justify-content:space-between; align-items:center; gap:8px; background:var(--cp-panel); border:1px solid var(--cp-line); padding:5px 8px; margin-bottom:4px; font-family:'JetBrains Mono',monospace; }}
-        .cp-badge {{ font-size:0.54rem; font-weight:700; padding:1px 5px; border:1px solid currentColor; }}
+        .cp-summary-24h {{ margin-top:5px; padding-top:5px; border-top:1px solid var(--cp-line); font-family:'JetBrains Mono',monospace; font-size:0.6rem; color:var(--cp-muted); }}
+        .cp-summary-rec {{ margin-top:5px; padding-top:5px; border-top:1px solid var(--cp-line); font-family:'JetBrains Mono',monospace; font-size:0.61rem; color:var(--cp-ink); }}
+        .cp-order-c {{ display:flex; justify-content:space-between; align-items:center; gap:6px; background:var(--cp-panel); border:1px solid var(--cp-line); padding:4px 7px; margin-bottom:3px; font-family:'JetBrains Mono',monospace; }}
+        .cp-badge {{ font-size:0.52rem; font-weight:700; padding:1px 4px; border:1px solid currentColor; }}
         .cp-train-c {{ display:grid; grid-template-columns:repeat(2,1fr); gap:5px; margin:4px 0 8px 0; font-family:'JetBrains Mono',monospace; }}
         @media (max-width:560px) {{ .cp-train-c {{ grid-template-columns:1fr; }} }}
         .cp-train-box {{ background:var(--cp-panel); border:1px solid var(--cp-line); padding:7px 9px; }}
@@ -806,24 +865,29 @@ def build_ai_market_summary(asset_key: str, tf: str, risk_key: str, strategy_nam
     prev_swing = float(d["Close"].iloc[-60]) if len(d) > 60 else float(d["Close"].iloc[0])
     cur_px = float(last["Close"])
     past_chg_pct = ((cur_px - prev_swing) / prev_swing * 100.0) if prev_swing else 0.0
+    atr_pct = (float(last["ATR"]) / cur_px * 100.0) if cur_px else 0.0
 
     e9, e21, e50 = float(last["EMA_9"]), float(last["EMA_21"]), float(last["EMA_50"])
     if cur_px > e9 > e21 and e21 >= e50 * 0.998:
         trend_state = "UPTREND"
-        thought = f"Price holds above stacked EMAs ({past_chg_pct:+.2f}% lookback), keeping buyers in control."
-        rec = f"Favor pullback BUY entries using {strategy_name}; trail stops after TP1."
+        today_thought = f"Today: Price holds above stacked EMAs ({past_chg_pct:+.2f}%), keeping buyers in control."
+        next_24h = f"Next 24H: Expect dip-buying continuation (~±{max(0.4, atr_pct*6):.2f}% range); watch EMA pullbacks."
+        rec = f"Favor BUY entries via {strategy_name}; lock partial profit at TP1."
     elif cur_px < e9 < e21 and e21 <= e50 * 1.002:
         trend_state = "DOWNTREND"
-        thought = f"Price remains capped below falling EMAs ({past_chg_pct:+.2f}% lookback), favoring sellers on rallies."
-        rec = f"Favor rejection SELL entries using {strategy_name}; avoid catching knives."
+        today_thought = f"Today: Price stays capped below falling EMAs ({past_chg_pct:+.2f}%), favoring sellers."
+        next_24h = f"Next 24H: Expect rally rejections (~±{max(0.4, atr_pct*6):.2f}% range); avoid early longs."
+        rec = f"Favor SELL entries via {strategy_name}; trail stops as momentum extends."
     else:
         trend_state = "RANGE / CHOP"
-        thought = f"EMAs are compressed ({past_chg_pct:+.2f}% lookback) with mixed momentum."
-        rec = "Wait for Golden Entry confirmation or reduce size until breakout."
+        today_thought = f"Today: EMAs are compressed ({past_chg_pct:+.2f}%), signaling two-way rotation."
+        next_24h = f"Next 24H: Watch for volatility expansion or false breakouts around session highs/lows."
+        rec = "Wait for Golden Entry confirmation or cut risk until breakout."
 
     return {
         "trend_state": trend_state,
-        "thought": thought,
+        "today_thought": today_thought,
+        "next_24h": next_24h,
         "rec": rec,
     }
 
@@ -1035,12 +1099,6 @@ account_mode = st.segmented_control(
     "Account Type", ["USD $", "USC ¢"], default="USD $", key="acc_mode_selector",
     width="stretch", label_visibility="collapsed",
 ) or "USD $"
-acc_detail = (
-    "Standard USD Account · 1.00 unit = $1.00 · Balanced volatility weighting"
-    if account_mode == "USD $"
-    else "Cent USC Account · 1.00 unit = $0.01 · Extra drawdown/std-dev penalty in scoring"
-)
-st.markdown(f"<div class='cp-acc-note'>{acc_detail}</div>", unsafe_allow_html=True)
 
 asset_cfg = ASSETS[asset_key]
 mt5_symbol = asset_cfg["mt5_symbol"]
@@ -1059,10 +1117,8 @@ now_epoch = int(time.time())
 epoch_30m = now_epoch // LEARNING_TTL
 epoch_5m = now_epoch // SUMMARY_TTL
 epoch_24h = now_epoch // DAY_TTL
-rem_learn_sec = max(0, (epoch_30m + 1) * LEARNING_TTL - now_epoch)
-next_learn_mins = max(1, rem_learn_sec // 60)
-learn_countdown = f"{rem_learn_sec // 60:02d}:{rem_learn_sec % 60:02d}"
-next_sum_mins = max(1, int(((epoch_5m + 1) * SUMMARY_TTL - now_epoch) // 60))
+next_learn_epoch = (epoch_30m + 1) * LEARNING_TTL
+next_sum_epoch = (epoch_5m + 1) * SUMMARY_TTL
 reset_24h_hrs = max(0, int(((epoch_24h + 1) * DAY_TTL - now_epoch) // 3600))
 
 raw_df, _ = fetch_candles(asset_key, timeframe)
@@ -1176,21 +1232,9 @@ def signal_section():
     sig = compute_current_signal_state()
     hud_label("06", "Signal Indicator", f"{timeframe.upper()} · {risk_profile.upper()}")
 
-    st.markdown(
-        f"""
-        <div class="cp-sig">
-            <div>
-                <div style="font-family:'JetBrains Mono',monospace; font-size:0.56rem; color:var(--cp-muted);">{mt5_symbol}</div>
-                <div style="font-family:'Orbitron',sans-serif; font-size:1.35rem; font-weight:900; color:var(--cp-yellow); line-height:1.1;">{sig['signal']}</div>
-            </div>
-            <div style="text-align:right; font-family:'JetBrains Mono',monospace;">
-                <div style="font-size:0.76rem; font-weight:700; color:var(--cp-yellow);">{sig['confidence']:.1f}%</div>
-                <div style="font-size:0.58rem; color:var(--cp-ink);">{strategy_name}</div>
-                <div style="font-size:0.54rem; color:var(--cp-muted);">LIVE {datetime.now(MYT).strftime('%I:%M:%S %p')}</div>
-            </div>
-        </div>
-        """,
-        unsafe_allow_html=True,
+    render_signal_card_and_timer(
+        mt5_symbol, mt5_spread_pts, sig["signal"], sig["confidence"],
+        strategy_name, sig["start_epoch_ms"], c_yellow, is_light_ui,
     )
     if sig["sl"] is not None:
         st.markdown(
@@ -1206,7 +1250,6 @@ def signal_section():
             """,
             unsafe_allow_html=True,
         )
-    render_signal_timer_js(sig["start_epoch_ms"], c_yellow, is_light_ui)
 
 
 signal_section()
@@ -1304,12 +1347,14 @@ render_slim_chart(df, mt5_digits, bar_secs, is_light_ui)
 
 # --- 09: Ai Summary ---
 summary_data = build_ai_market_summary(asset_key, timeframe, risk_profile, strategy_name, news_bias, epoch_5m)
-hud_label("09", "Ai Summary", f"REFRESH {next_sum_mins}M")
+hud_label("09", "Ai Summary")
+render_countdown_meta_js(next_sum_epoch, "REFRESH IN", is_light_ui)
 st.markdown(
     f"""
     <div class="cp-summary">
         <div class="cp-summary-meta">{summary_data['trend_state']} · {strategy_name.upper()}</div>
-        <div>{summary_data['thought']}</div>
+        <div>{summary_data['today_thought']}</div>
+        <div class="cp-summary-24h">{summary_data['next_24h']}</div>
         <div class="cp-summary-rec">REC · {summary_data['rec']}</div>
     </div>
     """,
@@ -1353,7 +1398,7 @@ closed_orders_df = hist_rows[hist_rows["Status"].isin(["TP HIT", "SL HIT"])].cop
 if closed_orders_df.empty:
     st.caption("—")
 else:
-    for _, o in closed_orders_df.head(8).iterrows():
+    for _, o in closed_orders_df.head(6).iterrows():
         is_tp = o["Status"] == "TP HIT"
         col = c_tp if is_tp else c_sl
         side_col = c_tp if o["Side"] == "BUY" else c_sl
@@ -1361,13 +1406,13 @@ else:
             f"""
             <div class="cp-order-c">
                 <div>
-                    <span style="color:{side_col};font-weight:700;">{o['Side']}</span>
-                    <span style="font-size:0.65rem;font-weight:700;"> {o['Asset']} {o['TF']}</span>
-                    <span style="font-size:0.56rem;color:var(--cp-muted);"> · E {fmt_mt5(o['Entry'], mt5_digits)} SL {fmt_mt5(o['SL'], mt5_digits)} TP3 {fmt_mt5(o['TP3'], mt5_digits)}</span>
+                    <span style="color:{side_col};font-weight:700;font-size:0.62rem;">{o['Side']}</span>
+                    <span style="font-size:0.6rem;font-weight:700;"> {o['TF']}</span>
+                    <span style="font-size:0.53rem;color:var(--cp-muted);"> {fmt_mt5(o['Entry'], mt5_digits)}→{fmt_mt5(o['TP3'], mt5_digits)}</span>
                 </div>
-                <div style="text-align:right;">
+                <div style="text-align:right;white-space:nowrap;">
                     <span class="cp-badge" style="color:{col};">{o['Status']}</span>
-                    <span style="font-size:0.64rem;font-weight:700;color:{col};margin-left:4px;">{o['R_PnL']:+.2f}R</span>
+                    <span style="font-size:0.6rem;font-weight:700;color:{col};margin-left:3px;">{o['R_PnL']:+.2f}R</span>
                 </div>
             </div>
             """,
@@ -1375,17 +1420,17 @@ else:
         )
 
 # --- 11: Ai Training Data ---
-hud_label("11", "Ai Training Data", f"RE-LEARN {learn_countdown}")
+hud_label("11", "Ai Training Data")
+render_countdown_meta_js(next_learn_epoch, "RE-LEARN IN", is_light_ui)
 pred_bias = "BUY EDGE" if ml_up_prob >= 0.54 else ("SELL EDGE" if ml_up_prob <= 0.46 else "NEUTRAL")
 st.markdown(
     f"""
     <div class="cp-train-c">
-        <div class="cp-train-box"><div class="cp-train-k">Next Re-Learn</div><div class="cp-train-v">{next_learn_mins}m ({learn_countdown})</div></div>
         <div class="cp-train-box"><div class="cp-train-k">Study Set</div><div class="cp-train-v">{FIXED_RELEARN_WINDOW} bars · 3 Assets × 5 TFs</div></div>
         <div class="cp-train-box"><div class="cp-train-k">Skill / Strategy</div><div class="cp-train-v">{strategy_name} ({best_hit_rate:.1f}%)</div></div>
         <div class="cp-train-box"><div class="cp-train-k">Entry Indicator</div><div class="cp-train-v">{best_entry_ind} · Top: {", ".join(top_indicators[:2])}</div></div>
         <div class="cp-train-box"><div class="cp-train-k">Entry Prediction</div><div class="cp-train-v">{pred_bias} · ML {ml_up_prob*100:.1f}%</div></div>
-        <div class="cp-train-box"><div class="cp-train-k">Judgment Score</div><div class="cp-train-v">{golden_score:.0f}/100 · CV {cv_acc:.1f}% · MTF {mtf_align:+.2f}</div></div>
+        <div class="cp-train-box" style="grid-column:1 / -1;"><div class="cp-train-k">Judgment Score</div><div class="cp-train-v">{golden_score:.0f}/100 · CV {cv_acc:.1f}% · MTF {mtf_align:+.2f}</div></div>
     </div>
     """,
     unsafe_allow_html=True,
