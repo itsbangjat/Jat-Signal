@@ -125,15 +125,14 @@ def hud_label(code: str, title: str, meta: str = ""):
     )
 
 
-def render_live_ticker(entry_usd, usd_myr, is_cent, accent, mt5_symbol, digits, point_sz, spread_pts, tf_str, bar_secs, light_mode: bool):
+def render_live_ticker(bid_usd, usd_myr, is_cent, accent, mt5_symbol, digits, point_sz, spread_pts, tf_str, bar_secs, light_mode: bool):
     bg = "linear-gradient(135deg, rgba(255,255,255,0.96), rgba(241,245,249,0.96))" if light_mode else "linear-gradient(135deg, rgba(13,18,30,0.96), rgba(6,9,16,0.98))"
     fg = "#0b1120" if light_mode else "#e6edf7"
     muted = "#475569" if light_mode else "#8b9bb4"
     track = "rgba(15,23,42,0.14)" if light_mode else "rgba(252,238,10,0.16)"
-    tick_step = max(entry_usd * 0.00015, point_sz)
+    tick_step = max(bid_usd * 0.00015, point_sz)
     spread_price = spread_pts * point_sz
-    bid_init = entry_usd - spread_price * 0.5
-    ask_init = entry_usd + spread_price * 0.5
+    ask_init = bid_usd + spread_price
 
     html = f"""
     <!DOCTYPE html><html><head>
@@ -154,17 +153,17 @@ def render_live_ticker(entry_usd, usd_myr, is_cent, accent, mt5_symbol, digits, 
       <div class="hud">
         <div class="top">
           <div>
-            <div class="tag">// MT5 {mt5_symbol} ({digits}D)</div>
-            <div id="p" class="price">{fmt_mt5(entry_usd, digits)}</div>
+            <div class="tag">// MT5 {mt5_symbol} BID ({digits}D)</div>
+            <div id="p" class="price">{fmt_mt5(bid_usd, digits)}</div>
           </div>
           <div class="sub">
-            <div id="pm" style="font-weight:700; color:{fg};">≈ RM {(entry_usd * usd_myr):,.2f}</div>
+            <div id="pm" style="font-weight:700; color:{fg};">≈ RM {(bid_usd * usd_myr):,.2f}</div>
             <div>{"USC ¢ MODE" if is_cent else "USD $ MODE"}</div>
           </div>
         </div>
         <div class="mt5-ba">
-          <span>BID <b id="bid" style="color:{fg};">{fmt_mt5(bid_init, digits)}</b></span>
-          <span>ASK <b id="ask" style="color:{accent};">{fmt_mt5(ask_init, digits)}</b></span>
+          <span>SELL / BID <b id="bid" style="color:{fg};">{fmt_mt5(bid_usd, digits)}</b></span>
+          <span>BUY / ASK <b id="ask" style="color:{accent};">{fmt_mt5(ask_init, digits)}</b></span>
           <span>SPR {spread_pts} pts</span>
         </div>
         <div class="bar">
@@ -174,7 +173,7 @@ def render_live_ticker(entry_usd, usd_myr, is_cent, accent, mt5_symbol, digits, 
         </div>
       </div>
       <script>
-        const base={entry_usd}, fx={usd_myr}, step={tick_step}, barSec={bar_secs}, digits={digits}, spr={spread_price};
+        const base={bid_usd}, fx={usd_myr}, step={tick_step}, barSec={bar_secs}, digits={digits}, spr={spread_price};
         let cur=base;
         function fmtN(v){{ return v.toLocaleString("en-US",{{minimumFractionDigits:digits,maximumFractionDigits:digits}}); }}
         setInterval(()=>{{
@@ -183,8 +182,8 @@ def render_live_ticker(entry_usd, usd_myr, is_cent, accent, mt5_symbol, digits, 
           const pe=document.getElementById("p");
           pe.textContent=fmtN(cur);
           pe.style.color=d>=0?"#00e5a0":"#ff2a6d";
-          document.getElementById("bid").textContent=fmtN(cur - spr*0.5);
-          document.getElementById("ask").textContent=fmtN(cur + spr*0.5);
+          document.getElementById("bid").textContent=fmtN(cur);
+          document.getElementById("ask").textContent=fmtN(cur + spr);
           document.getElementById("pm").textContent="≈ RM "+(cur*fx).toLocaleString("en-US",{{minimumFractionDigits:2,maximumFractionDigits:2}});
         }},900);
         function tick(){{
@@ -637,17 +636,20 @@ def build_orders_for_tf_risk(df: pd.DataFrame, asset_key: str, tf: str, risk_key
     cfg = ASSETS[asset_key]
     digits = cfg["mt5_digits"]
     point_sz = cfg["mt5_point"]
+    spread_px = cfg["mt5_spread_pts"] * point_sz
     pip = cfg["pip_size"]
     r_cfg = RISK_PRESETS[risk_key]
     tf_sec = TF_CFG[tf][3]
     now_myt = datetime.now(MYT)
-    last_close = round_mt5(float(df["Close"].iloc[-1]), digits)
+    last_bid = round_mt5(float(df["Close"].iloc[-1]), digits)
+    last_ask = round_mt5(last_bid + spread_px, digits)
 
     orders = []
     step_bars = 4 if risk_key == "Scalper" else 6
     for idx in range(max(30, len(df) - 36), len(df), step_bars):
         row = df.iloc[idx]
-        entry = round_mt5(float(row["Close"]), digits)
+        bar_bid = round_mt5(float(row["Close"]), digits)
+        bar_ask = round_mt5(bar_bid + spread_px, digits)
         atr = float(row["ATR"])
         sl_d = max(point_sz * 25, atr * r_cfg["atr_mult"])
         tp1_d = sl_d * (r_cfg["rr"] * 0.5)
@@ -656,44 +658,49 @@ def build_orders_for_tf_risk(df: pd.DataFrame, asset_key: str, tf: str, risk_key
         side = "BUY" if (float(row["MACD_Hist"]) + (float(row["RSI"]) - 50.0) * 0.05) >= 0 else "SELL"
 
         if side == "BUY":
-            sl = round_mt5(entry - sl_d, digits)
-            tp1 = round_mt5(entry + tp1_d, digits)
-            tp2 = round_mt5(entry + tp2_d, digits)
-            tp3 = round_mt5(entry + tp3_d, digits)
+            entry = bar_ask
+            sl = round_mt5(bar_bid - sl_d, digits)
+            tp1 = round_mt5(bar_bid + tp1_d, digits)
+            tp2 = round_mt5(bar_bid + tp2_d, digits)
+            tp3 = round_mt5(bar_bid + tp3_d, digits)
         else:
-            sl = round_mt5(entry + sl_d, digits)
-            tp1 = round_mt5(entry - tp1_d, digits)
-            tp2 = round_mt5(entry - tp2_d, digits)
-            tp3 = round_mt5(entry - tp3_d, digits)
+            entry = bar_bid
+            sl = round_mt5(bar_ask + sl_d, digits)
+            tp1 = round_mt5(bar_ask - tp1_d, digits)
+            tp2 = round_mt5(bar_ask - tp2_d, digits)
+            tp3 = round_mt5(bar_ask - tp3_d, digits)
 
         entry_ts = now_myt - timedelta(seconds=tf_sec * (len(df) - 1 - idx))
         tp1_hit_ts = None
         hit_ts = entry_ts.strftime("%d %b %H:%M")
         status = "OPEN"
-        exit_p = last_close
+        exit_p = last_bid if side == "BUY" else last_ask
         r_pnl = None
 
         for j in range(idx + 1, len(df)):
-            hi, lo = float(df["High"].iloc[j]), float(df["Low"].iloc[j])
+            bar_hi_bid = float(df["High"].iloc[j])
+            bar_lo_bid = float(df["Low"].iloc[j])
+            bar_hi_ask = bar_hi_bid + spread_px
+            bar_lo_ask = bar_lo_bid + spread_px
             bar_ts = now_myt - timedelta(seconds=tf_sec * (len(df) - 1 - j))
             ts_str = bar_ts.strftime("%d %b %H:%M")
 
             if side == "BUY":
-                if lo <= sl:
+                if bar_lo_bid <= sl:
                     status, r_pnl, exit_p, hit_ts = "SL HIT", -1.0, sl, ts_str
                     break
-                if tp1_hit_ts is None and hi >= tp1:
+                if tp1_hit_ts is None and bar_hi_bid >= tp1:
                     tp1_hit_ts = ts_str
-                if hi >= tp3:
+                if bar_hi_bid >= tp3:
                     status, r_pnl, exit_p, hit_ts = "TP HIT", r_cfg["rr"] * 1.5, tp3, ts_str
                     break
             else:
-                if hi >= sl:
+                if bar_hi_ask >= sl:
                     status, r_pnl, exit_p, hit_ts = "SL HIT", -1.0, sl, ts_str
                     break
-                if tp1_hit_ts is None and lo <= tp1:
+                if tp1_hit_ts is None and bar_lo_ask <= tp1:
                     tp1_hit_ts = ts_str
-                if lo <= tp3:
+                if bar_lo_ask <= tp3:
                     status, r_pnl, exit_p, hit_ts = "TP HIT", r_cfg["rr"] * 1.5, tp3, ts_str
                     break
 
@@ -748,7 +755,7 @@ st.markdown(
     <div class="cp-hdr">
         <div>
             <div class="cp-brand">J.A.T // <span style="color:var(--cp-yellow);">AI SIGNAL</span></div>
-            <div class="cp-ver">{APP_VERSION} · MT5 SIGNAL BRIDGE · {theme_mode.upper()}</div>
+            <div class="cp-ver">{APP_VERSION} · MT5 BID/ASK BRIDGE · {theme_mode.upper()}</div>
         </div>
         <div class="cp-live">● MT5 SYNC</div>
     </div>
@@ -802,6 +809,7 @@ mt5_symbol = asset_cfg["mt5_symbol"]
 mt5_digits = asset_cfg["mt5_digits"]
 mt5_point = asset_cfg["mt5_point"]
 mt5_spread_pts = asset_cfg["mt5_spread_pts"]
+mt5_spread_px = mt5_spread_pts * mt5_point
 is_cent = account_mode == "USC ¢"
 p = RISK_PRESETS[risk_profile]
 _, atr_sl_mult, risk_reward, conf_threshold, _, pullback_mult = (
@@ -841,7 +849,8 @@ hist_edge = ((tp_n - sl_n) / max(1, tp_n + sl_n)) * 0.06
 mem["prior_bias"] = float(np.clip(0.75 * mem["prior_bias"] + 0.25 * hist_edge, -0.08, 0.08))
 
 latest_row = df.iloc[-1]
-cur_price = round_mt5(float(latest_row["Close"]), mt5_digits)
+bid_price = round_mt5(float(latest_row["Close"]), mt5_digits)
+ask_price = round_mt5(bid_price + mt5_spread_px, mt5_digits)
 cur_atr = float(latest_row["ATR"])
 swing_hi = float(latest_row["Swing_High"])
 swing_lo = float(latest_row["Swing_Low"])
@@ -873,36 +882,41 @@ def compute_current_signal_state():
     adx_scale = 0.85 if adx_now >= 30 else (1.12 if adx_now < 20 else 1.0)
     raw_sl_d = max(mt5_point * 25, cur_atr * atr_sl_mult * adx_scale)
     pull_d = cur_atr * pullback_mult
-    spread_px = mt5_spread_pts * mt5_point
-    normal_entry = round_mt5(cur_price + (spread_px * 0.5 if signal == "BUY" else (-spread_px * 0.5 if signal == "SELL" else 0.0)), mt5_digits)
 
     if signal == "BUY":
-        golden_entry = round_mt5(cur_price - pull_d, mt5_digits)
-        struct_sl = min(swing_lo - mt5_point * 10, golden_entry - raw_sl_d * 0.7)
-        sl = round_mt5(max(golden_entry - raw_sl_d * 1.45, struct_sl), mt5_digits)
-        sl_d = max(mt5_point * 25, golden_entry - sl)
+        quote_side = "ASK"
+        normal_entry = ask_price
+        golden_entry = round_mt5(ask_price - pull_d, mt5_digits)
+        struct_sl = min(swing_lo - mt5_point * 10, golden_entry - mt5_spread_px - raw_sl_d * 0.7)
+        sl = round_mt5(max(golden_entry - mt5_spread_px - raw_sl_d * 1.45, struct_sl), mt5_digits)
+        sl_d = max(mt5_point * 25, (golden_entry - mt5_spread_px) - sl)
         tp_d = sl_d * risk_reward
         tp1 = round_mt5(golden_entry + 0.5 * tp_d, mt5_digits)
         tp2 = round_mt5(golden_entry + tp_d, mt5_digits)
         tp3 = round_mt5(golden_entry + 1.5 * tp_d, mt5_digits)
     elif signal == "SELL":
-        golden_entry = round_mt5(cur_price + pull_d, mt5_digits)
-        struct_sl = max(swing_hi + mt5_point * 10, golden_entry + raw_sl_d * 0.7)
-        sl = round_mt5(min(golden_entry + raw_sl_d * 1.45, struct_sl), mt5_digits)
-        sl_d = max(mt5_point * 25, sl - golden_entry)
+        quote_side = "BID"
+        normal_entry = bid_price
+        golden_entry = round_mt5(bid_price + pull_d, mt5_digits)
+        struct_sl = max(swing_hi + mt5_point * 10, golden_entry + mt5_spread_px + raw_sl_d * 0.7)
+        sl = round_mt5(min(golden_entry + mt5_spread_px + raw_sl_d * 1.45, struct_sl), mt5_digits)
+        sl_d = max(mt5_point * 25, sl - (golden_entry + mt5_spread_px))
         tp_d = sl_d * risk_reward
         tp1 = round_mt5(golden_entry - 0.5 * tp_d, mt5_digits)
         tp2 = round_mt5(golden_entry - tp_d, mt5_digits)
         tp3 = round_mt5(golden_entry - 1.5 * tp_d, mt5_digits)
     else:
-        golden_entry = round_mt5(cur_price - pull_d if mtf_align >= 0 else cur_price + pull_d, mt5_digits)
+        quote_side = "ASK" if mtf_align >= 0 else "BID"
+        normal_entry = ask_price if quote_side == "ASK" else bid_price
+        golden_entry = round_mt5(normal_entry - pull_d if quote_side == "ASK" else normal_entry + pull_d, mt5_digits)
         sl = tp1 = tp2 = tp3 = None
+        sl_d = tp_d = 0.0
 
     sl_pts = int(round(abs(golden_entry - sl) / mt5_point)) if sl is not None else 0
     tp3_pts = int(round(abs(tp3 - golden_entry) / mt5_point)) if tp3 is not None else 0
 
     return {
-        "signal": signal, "confidence": confidence,
+        "signal": signal, "quote_side": quote_side, "confidence": confidence,
         "golden_entry": golden_entry, "normal_entry": normal_entry,
         "sl": sl, "tp1": tp1, "tp2": tp2, "tp3": tp3,
         "sl_pts": sl_pts, "tp3_pts": tp3_pts,
@@ -914,7 +928,7 @@ def compute_current_signal_state():
 def live_feed_section():
     hud_label("05", "Live Feed", f"MT5 {mt5_symbol} · {timeframe.upper()}")
     render_live_ticker(
-        cur_price, usd_myr, is_cent, asset_cfg["accent"],
+        bid_price, usd_myr, is_cent, asset_cfg["accent"],
         mt5_symbol, mt5_digits, mt5_point, mt5_spread_pts,
         timeframe, bar_secs, is_light_ui,
     )
@@ -923,13 +937,13 @@ def live_feed_section():
 @st.fragment(run_every=run_every_val)
 def signal_section():
     sig = compute_current_signal_state()
-    hud_label("06", "Signal", f"MT5 {mt5_symbol} · {best_entry_ind}")
+    hud_label("06", "Signal", f"MT5 {mt5_symbol} · {sig['quote_side']} FEED")
 
     st.markdown(
         f"""
         <div class="cp-sig">
             <div>
-                <div style="font-family:'JetBrains Mono',monospace; font-size:0.58rem; color:var(--cp-muted);">{mt5_symbol} · {risk_profile.upper()}</div>
+                <div style="font-family:'JetBrains Mono',monospace; font-size:0.58rem; color:var(--cp-muted);">{mt5_symbol} · {sig['quote_side']} · {risk_profile.upper()}</div>
                 <div style="font-family:'Orbitron',sans-serif; font-size:1.3rem; font-weight:900; color:var(--cp-yellow); line-height:1.1;">{sig['signal']}</div>
             </div>
             <div style="text-align:right; font-family:'JetBrains Mono',monospace;">
@@ -939,12 +953,12 @@ def signal_section():
             </div>
         </div>
         <div class="cp-golden">
-            <span>★ GOLDEN: <b style="color:var(--cp-yellow);">{fmt_mt5(sig['golden_entry'], mt5_digits)}</b> · NORMAL: <b style="color:var(--cp-yellow);">{fmt_mt5(sig['normal_entry'], mt5_digits)}</b></span>
+            <span>★ GOLDEN ({sig['quote_side']}): <b style="color:var(--cp-yellow);">{fmt_mt5(sig['golden_entry'], mt5_digits)}</b> · NORMAL: <b style="color:var(--cp-yellow);">{fmt_mt5(sig['normal_entry'], mt5_digits)}</b></span>
             <span style="color:var(--cp-yellow); font-weight:700;">SL {sig['sl_pts']} pts · TP3 {sig['tp3_pts']} pts</span>
         </div>
         <div class="cp-ai-strip">
-            <span>1H USD+USC AI: next in {next_learn_mins}m · ENTRY IND: {best_entry_ind}</span>
-            <span>TOP: {', '.join(top_indicators)} · CV {cv_acc:.1f}%</span>
+            <span>BID {fmt_mt5(bid_price, mt5_digits)} / ASK {fmt_mt5(ask_price, mt5_digits)} · SPR {mt5_spread_pts} pts</span>
+            <span>1H AI: next in {next_learn_mins}m · CV {cv_acc:.1f}%</span>
         </div>
         """,
         unsafe_allow_html=True,
@@ -952,21 +966,22 @@ def signal_section():
     render_signal_timer_js(sig["start_epoch_ms"], c_yellow, is_light_ui)
 
     if sig["sl"] is not None:
+        sl_side = "BID" if sig["signal"] == "BUY" else "ASK"
         st.markdown(
             f"""
             <div class="cp-levels">
-                <div class="cp-lvl cp-lvl-exec"><div class="cp-lvl-k">GOLDEN</div><div class="cp-lvl-v" style="color:var(--cp-yellow);">{fmt_mt5(sig['golden_entry'], mt5_digits)}</div><div class="cp-lvl-s">MT5 {mt5_symbol}</div></div>
-                <div class="cp-lvl cp-lvl-exec"><div class="cp-lvl-k">NORMAL</div><div class="cp-lvl-v" style="color:var(--cp-yellow);">{fmt_mt5(sig['normal_entry'], mt5_digits)}</div><div class="cp-lvl-s">MKT REF</div></div>
-                <div class="cp-lvl cp-lvl-sl"><div class="cp-lvl-k">SMART SL</div><div class="cp-lvl-v" style="color:var(--cp-sl);">{fmt_mt5(sig['sl'], mt5_digits)}</div><div class="cp-lvl-s">{sig['sl_pts']} pts</div></div>
-                <div class="cp-lvl cp-lvl-tp"><div class="cp-lvl-k">TP1</div><div class="cp-lvl-v" style="color:var(--cp-tp);">{fmt_mt5(sig['tp1'], mt5_digits)}</div><div class="cp-lvl-s">0.5R</div></div>
-                <div class="cp-lvl cp-lvl-tp"><div class="cp-lvl-k">TP2</div><div class="cp-lvl-v" style="color:var(--cp-tp);">{fmt_mt5(sig['tp2'], mt5_digits)}</div><div class="cp-lvl-s">{risk_reward}R</div></div>
-                <div class="cp-lvl cp-lvl-tp"><div class="cp-lvl-k">TP3</div><div class="cp-lvl-v" style="color:var(--cp-tp);">{fmt_mt5(sig['tp3'], mt5_digits)}</div><div class="cp-lvl-s">{sig['tp3_pts']} pts</div></div>
+                <div class="cp-lvl cp-lvl-exec"><div class="cp-lvl-k">GOLDEN</div><div class="cp-lvl-v" style="color:var(--cp-yellow);">{fmt_mt5(sig['golden_entry'], mt5_digits)}</div><div class="cp-lvl-s">MT5 {sig['quote_side']}</div></div>
+                <div class="cp-lvl cp-lvl-exec"><div class="cp-lvl-k">NORMAL</div><div class="cp-lvl-v" style="color:var(--cp-yellow);">{fmt_mt5(sig['normal_entry'], mt5_digits)}</div><div class="cp-lvl-s">MKT {sig['quote_side']}</div></div>
+                <div class="cp-lvl cp-lvl-sl"><div class="cp-lvl-k">SMART SL</div><div class="cp-lvl-v" style="color:var(--cp-sl);">{fmt_mt5(sig['sl'], mt5_digits)}</div><div class="cp-lvl-s">{sl_side} · {sig['sl_pts']}p</div></div>
+                <div class="cp-lvl cp-lvl-tp"><div class="cp-lvl-k">TP1</div><div class="cp-lvl-v" style="color:var(--cp-tp);">{fmt_mt5(sig['tp1'], mt5_digits)}</div><div class="cp-lvl-s">{sig['quote_side']} · 0.5R</div></div>
+                <div class="cp-lvl cp-lvl-tp"><div class="cp-lvl-k">TP2</div><div class="cp-lvl-v" style="color:var(--cp-tp);">{fmt_mt5(sig['tp2'], mt5_digits)}</div><div class="cp-lvl-s">{sig['quote_side']} · {risk_reward}R</div></div>
+                <div class="cp-lvl cp-lvl-tp"><div class="cp-lvl-k">TP3</div><div class="cp-lvl-v" style="color:var(--cp-tp);">{fmt_mt5(sig['tp3'], mt5_digits)}</div><div class="cp-lvl-s">{sig['quote_side']} · {sig['tp3_pts']}p</div></div>
             </div>
             """,
             unsafe_allow_html=True,
         )
     else:
-        st.caption(f"MT5 {mt5_symbol} **{fmt_mt5(cur_price, mt5_digits)}** · Golden **{fmt_mt5(sig['golden_entry'], mt5_digits)}** · Normal **{fmt_mt5(sig['normal_entry'], mt5_digits)}**")
+        st.caption(f"MT5 BID **{fmt_mt5(bid_price, mt5_digits)}** / ASK **{fmt_mt5(ask_price, mt5_digits)}** · Golden **{fmt_mt5(sig['golden_entry'], mt5_digits)}**")
 
 
 live_feed_section()
@@ -1058,7 +1073,7 @@ else:
         )
 
 st.markdown(
-    '<div class="cp-foot">J.A.T AI SIGNAL // MT5 SIGNAL BRIDGE — EDUCATIONAL ANALYSIS ONLY</div>',
+    '<div class="cp-foot">J.A.T AI SIGNAL // MT5 BID/ASK BRIDGE — EDUCATIONAL ANALYSIS ONLY</div>',
     unsafe_allow_html=True,
 )
 
