@@ -217,7 +217,8 @@ def render_cyber_wx_clock(wx_label: str, wx_cond: str):
         .wx {{
           display:flex; justify-content:space-between; align-items:center; gap:8px;
           background:linear-gradient(90deg, rgba(252,238,10,0.08) 0%, #070a10 45%, rgba(0,240,255,0.06) 100%);
-          border:1px solid rgba(252,238,10,0.32); border-left:4px solid {CP_YELLOW};
+          border-style:solid; border-width:1px 1px 1px 4px;
+          border-color:rgba(252,238,10,0.32); border-left-color:{CP_YELLOW};
           border-radius:4px; padding:7px 11px; color:{CP_INK};
         }}
         .wx-l {{ display:flex; align-items:center; gap:6px; font-size:clamp(0.60rem, 2.2vw, 0.70rem); font-weight:700; white-space:nowrap; }}
@@ -265,7 +266,8 @@ def render_live_feed(seed_bid, mt5_symbol, ws_stream, digits, tf_str, bar_secs):
         body {{ margin:0; background:transparent; font-family:'JetBrains Mono',monospace; color:{CP_INK}; font-variant-numeric:tabular-nums; }}
         .feed {{
           background:linear-gradient(135deg, #0b101a 0%, #05070c 70%, #000000 100%);
-          border:1px solid rgba(0,240,255,0.24); border-left:4px solid {CP_TEAL};
+          border-style:solid; border-width:1px 1px 1px 4px;
+          border-color:rgba(0,240,255,0.24); border-left-color:{CP_TEAL};
           border-radius:4px; padding:10px 12px; transition:border-left-color 0.14s ease;
         }}
         .feed.is-up {{ border-left-color:{CP_TEAL}; }}
@@ -345,7 +347,8 @@ def render_signal_banner(symbol, signal, confidence, strategy, issued_epoch_ms, 
         .sig {{
           display:flex; justify-content:space-between; align-items:center; gap:8px;
           background:linear-gradient(90deg, rgba(252,238,10,0.09) 0%, #070a10 55%, #030407 100%);
-          border:1px solid rgba(252,238,10,0.28); border-left:4px solid {accent};
+          border-style:solid; border-width:1px 1px 1px 4px;
+          border-color:rgba(252,238,10,0.28); border-left-color:{accent};
           border-radius:4px; padding:8px 12px;
         }}
         .sym {{ font-size:0.56rem; color:{CP_MUTED}; }}
@@ -393,7 +396,7 @@ news_weight = st.sidebar.slider("News (%)", 0, 40, 20, 5)
 news_bias = st.sidebar.selectbox("Bias", [-0.35, 0.0, 0.35], index=1, format_func=lambda v: "-0.35" if v < 0 else ("+0.35" if v > 0 else "0.00"))
 auto_refresh = st.sidebar.selectbox("Sync", ["Off", "30s", "1m", "5m"], index=1)
 
-# --- Cyberpunk Global CSS ---
+# --- Cyberpunk Global CSS (Fixed Gaps, Borders & Mobile Spacing) ---
 st.markdown(
     f"""
     <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;600;700&family=Orbitron:wght@600;800;900&family=JetBrains+Mono:wght@500;700&display=swap" rel="stylesheet">
@@ -402,66 +405,111 @@ st.markdown(
             background:
                 radial-gradient(ellipse 90% 28% at 50% 0%, rgba(0,240,255,0.10) 0%, rgba(252,238,10,0.05) 38%, rgba(0,0,0,0) 72%),
                 linear-gradient(180deg, #06080f 0%, #020306 45%, #000000 100%) !important;
-            color:{CP_INK}; font-family:'Inter',sans-serif; font-variant-numeric:tabular-nums;
+            color:{CP_INK};
+            font-family:'Inter',sans-serif;
+            font-variant-numeric:tabular-nums;
             overflow-x:hidden;
         }}
-        .block-container {{ max-width:720px; width:100%; padding:0.7rem 0.65rem 4.2rem 0.65rem; overflow-x:hidden; }}
-        [data-testid="stVerticalBlock"] {{ gap:0.65rem !important; }}
-        [data-testid="stElementContainer"] {{ margin:0 !important; width:100% !important; }}
-
+        .block-container {{
+            max-width:720px;
+            width:100%;
+            padding:0.75rem 0.7rem 5.5rem 0.7rem !important;
+            overflow-x:hidden;
+        }}
+        [data-testid="stElementContainer"] {{
+            width:100% !important;
+            margin-bottom:0.35rem !important;
+        }}
         .cp-hdr {{
             display:flex; justify-content:space-between; align-items:center; gap:8px;
             background:linear-gradient(90deg, #0b101a 0%, #05070c 100%);
-            border:1px solid rgba(252,238,10,0.35); border-left:4px solid {CP_YELLOW};
-            border-radius:4px; padding:10px 13px;
+            border-style:solid; border-width:1px 1px 1px 4px;
+            border-color:rgba(252,238,10,0.35); border-left-color:{CP_YELLOW};
+            border-radius:4px; padding:10px 13px; margin-top:0.5rem;
         }}
         .cp-brand {{ font-family:'Orbitron',sans-serif; font-size:clamp(0.80rem, 3.2vw, 0.96rem); font-weight:900; letter-spacing:0.06em; }}
         .cp-ver {{ font-family:'JetBrains Mono',monospace; font-size:0.60rem; font-weight:700; color:{CP_CYAN}; border:1px solid rgba(0,240,255,0.35); padding:2px 7px; border-radius:3px; white-space:nowrap; }}
 
         .cp-sess {{
             display:flex; justify-content:space-between; align-items:center; gap:8px;
-            background:{CP_PANEL}; border:1px solid rgba(0,240,255,0.22); border-left:4px solid {CP_GREEN};
-            border-radius:4px; padding:8px 12px; font-family:'Orbitron',sans-serif; font-size:clamp(0.70rem, 2.8vw, 0.84rem); font-weight:800;
+            background:{CP_PANEL};
+            border-style:solid; border-width:1px 1px 1px 4px;
+            border-color:rgba(0,240,255,0.22); border-left-color:{CP_GREEN};
+            border-radius:4px; padding:9px 12px;
+            font-family:'Orbitron',sans-serif; font-size:clamp(0.68rem, 2.7vw, 0.82rem); font-weight:800;
+            margin:0.45rem 0 0.55rem 0;
         }}
-        .cp-live {{ color:{CP_RED}; border:1px solid rgba(255,23,68,0.45); background:rgba(255,23,68,0.12); padding:2px 7px; border-radius:3px; font-size:0.62rem; }}
+        .cp-live {{ color:{CP_RED}; border:1px solid rgba(255,23,68,0.45); background:rgba(255,23,68,0.12); padding:2px 7px; border-radius:3px; font-size:0.60rem; }}
 
-        .cp-sec {{ display:flex; align-items:center; gap:7px; width:100%; min-width:0; padding-top:2px; }}
-        .cp-sec-code {{ font-family:'JetBrains Mono',monospace; font-size:0.66rem; font-weight:700; color:{CP_CYAN}; flex:0 0 auto; }}
-        .cp-sec-title {{ font-family:'Orbitron',sans-serif; font-size:clamp(0.70rem, 2.6vw, 0.78rem); font-weight:800; letter-spacing:0.09em; text-transform:uppercase; color:{CP_INK}; white-space:nowrap; }}
+        .cp-sec {{
+            display:flex; align-items:center; gap:7px; width:100%; min-width:0;
+            margin:0.85rem 0 0.35rem 0;
+            padding-bottom:3px;
+            border-bottom:1px solid rgba(0,240,255,0.12);
+        }}
+        .cp-sec-code {{ font-family:'JetBrains Mono',monospace; font-size:0.64rem; font-weight:700; color:{CP_CYAN}; flex:0 0 auto; }}
+        .cp-sec-title {{ font-family:'Orbitron',sans-serif; font-size:clamp(0.68rem, 2.5vw, 0.76rem); font-weight:800; letter-spacing:0.08em; text-transform:uppercase; color:{CP_INK}; white-space:nowrap; }}
         .cp-sec-meta {{ margin-left:auto; font-family:'JetBrains Mono',monospace; font-size:clamp(0.52rem, 1.9vw, 0.60rem); color:{CP_MUTED}; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }}
 
-        .cp-grid-6 {{ display:grid; grid-template-columns:repeat(6, minmax(0, 1fr)); gap:5px; width:100%; }}
-        @media (max-width:640px) {{ .cp-grid-6 {{ grid-template-columns:repeat(3, minmax(0, 1fr)); }} }}
-        .cp-box {{ background:{CP_PANEL}; border:1px solid rgba(252,238,10,0.22); border-radius:4px; padding:6px 4px; text-align:center; min-width:0; }}
-        .cp-box-k {{ font-family:'JetBrains Mono',monospace; font-size:0.50rem; color:{CP_MUTED}; letter-spacing:0.04em; white-space:nowrap; }}
-        .cp-box-v {{ font-family:'JetBrains Mono',monospace; font-size:clamp(0.68rem, 2.4vw, 0.80rem); font-weight:700; margin-top:2px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }}
+        .cp-grid-6 {{
+            display:grid; grid-template-columns:repeat(3, minmax(0, 1fr));
+            gap:8px; width:100%; margin:0.45rem 0 0.55rem 0;
+        }}
+        @media (min-width:641px) {{
+            .cp-grid-6 {{ grid-template-columns:repeat(6, minmax(0, 1fr)); gap:6px; }}
+        }}
+        .cp-box {{
+            background:{CP_PANEL}; border:1px solid rgba(252,238,10,0.24);
+            border-radius:4px; padding:8px 6px; text-align:center; min-width:0;
+        }}
+        .cp-box-k {{ font-family:'JetBrains Mono',monospace; font-size:0.52rem; color:{CP_MUTED}; letter-spacing:0.05em; white-space:nowrap; }}
+        .cp-box-v {{ font-family:'JetBrains Mono',monospace; font-size:clamp(0.70rem, 2.6vw, 0.82rem); font-weight:700; margin-top:3px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }}
 
         .cp-panel {{
             background:linear-gradient(135deg, #0b101a 0%, #05070c 100%);
-            border:1px solid rgba(0,240,255,0.22); border-left:4px solid {CP_CYAN};
-            border-radius:4px; padding:10px 12px; font-family:'JetBrains Mono',monospace; font-size:clamp(0.58rem, 2.1vw, 0.62rem); line-height:1.54;
+            border-style:solid; border-width:1px 1px 1px 4px;
+            border-color:rgba(0,240,255,0.22); border-left-color:{CP_CYAN};
+            border-radius:4px; padding:11px 12px;
+            font-family:'JetBrains Mono',monospace; font-size:clamp(0.58rem, 2.1vw, 0.64rem); line-height:1.58;
+            margin:0.45rem 0 0.55rem 0;
         }}
         .cp-panel-top {{ display:flex; justify-content:space-between; align-items:center; gap:8px; padding-bottom:6px; margin-bottom:6px; border-bottom:1px solid rgba(255,255,255,0.08); }}
         .cp-panel-sym {{ font-family:'Orbitron',sans-serif; font-size:0.72rem; font-weight:800; color:{CP_YELLOW}; }}
         .cp-panel-act {{ font-family:'Orbitron',sans-serif; font-size:0.60rem; font-weight:900; padding:2px 7px; border:1px solid; border-radius:3px; white-space:nowrap; }}
-        .cp-panel-row {{ margin-top:4px; word-break:break-word; }}
+        .cp-panel-row {{ margin-top:5px; word-break:break-word; }}
         .cp-panel-row b {{ color:{CP_CYAN}; }}
 
-        .cp-train-grid {{ display:grid; grid-template-columns:repeat(2, minmax(0, 1fr)); gap:6px; font-family:'JetBrains Mono',monospace; }}
+        .cp-train-grid {{
+            display:grid; grid-template-columns:repeat(2, minmax(0, 1fr));
+            gap:8px; font-family:'JetBrains Mono',monospace; margin:0.45rem 0 0.55rem 0;
+        }}
         @media (max-width:560px) {{ .cp-train-grid {{ grid-template-columns:minmax(0, 1fr); }} }}
-        .cp-train-box {{ background:{CP_PANEL}; border:1px solid rgba(252,238,10,0.22); border-radius:4px; padding:7px 10px; min-width:0; }}
+        .cp-train-box {{ background:{CP_PANEL}; border:1px solid rgba(252,238,10,0.22); border-radius:4px; padding:8px 10px; min-width:0; }}
         .cp-train-k {{ font-size:0.52rem; color:{CP_MUTED}; text-transform:uppercase; }}
-        .cp-train-v {{ font-size:0.66rem; font-weight:700; color:{CP_INK}; margin-top:2px; word-break:break-word; }}
+        .cp-train-v {{ font-size:0.66rem; font-weight:700; color:{CP_INK}; margin-top:3px; word-break:break-word; }}
 
         .cp-cal {{
-            background:#060910; border:1px solid rgba(252,238,10,0.24); border-left:3px solid {CP_YELLOW};
-            border-radius:4px; padding:8px 11px; font-family:'JetBrains Mono',monospace; font-size:0.58rem; line-height:1.48; word-break:break-word;
+            background:#060910;
+            border-style:solid; border-width:1px 1px 1px 3px;
+            border-color:rgba(252,238,10,0.24); border-left-color:{CP_YELLOW};
+            border-radius:4px; padding:9px 11px;
+            font-family:'JetBrains Mono',monospace; font-size:0.58rem; line-height:1.52; word-break:break-word;
+            margin:0.4rem 0 0.65rem 0;
         }}
 
+        div[data-testid="stSegmentedControl"] > div {{
+            gap:6px !important;
+            flex-wrap:wrap !important;
+        }}
         div[data-testid="stSegmentedControl"] button {{
-            border-radius:4px !important; font-family:'JetBrains Mono',monospace !important;
-            font-size:clamp(0.56rem, 2.0vw, 0.64rem) !important; background:{CP_PANEL} !important;
-            border-color:rgba(0,240,255,0.24) !important; padding:0.26rem 0.30rem !important; min-width:0 !important;
+            border-radius:4px !important;
+            font-family:'JetBrains Mono',monospace !important;
+            font-size:clamp(0.58rem, 2.1vw, 0.66rem) !important;
+            background:{CP_PANEL} !important;
+            border:1px solid rgba(0,240,255,0.26) !important;
+            padding:0.38rem 0.35rem !important;
+            min-width:0 !important;
+            margin:0 !important;
         }}
         div[data-testid="stSegmentedControl"] button:hover {{ border-color:{CP_YELLOW} !important; }}
         div[data-testid="stSegmentedControl"] button[aria-checked="true"],
@@ -473,12 +521,14 @@ st.markdown(
         div[data-testid="stSegmentedControl"] button[aria-pressed="true"] *,
         div[data-testid="stSegmentedControl"] button[data-selected="true"] * {{ color:#05070c !important; }}
 
-        .st-key-floating_refresh_btn {{ position:fixed; bottom:12px; left:12px; z-index:9999; width:auto !important; }}
+        .st-key-floating_refresh_btn {{
+            position:fixed; bottom:68px; left:12px; z-index:9999; width:auto !important;
+        }}
         .st-key-floating_refresh_btn button {{
-            width:auto !important; padding:7px 13px !important; border-radius:4px !important;
+            width:auto !important; padding:6px 12px !important; border-radius:4px !important;
             background:{CP_YELLOW} !important; color:#05070c !important; border:1px solid {CP_YELLOW} !important;
-            font-family:'Orbitron',sans-serif !important; font-size:0.64rem !important; font-weight:900 !important;
-            box-shadow:0 6px 20px rgba(0,0,0,0.65);
+            font-family:'Orbitron',sans-serif !important; font-size:0.60rem !important; font-weight:900 !important;
+            box-shadow:0 6px 20px rgba(0,0,0,0.75);
         }}
     </style>
     """,
@@ -951,7 +1001,7 @@ def render_cyber_chart(df: pd.DataFrame, digits: int, tf_sec: int):
       <script src="https://unpkg.com/lightweight-charts@4.2.0/dist/lightweight-charts.standalone.production.js"></script>
       <style>
         body{{margin:0;background:transparent;}}
-        .lw-box{{height:204px;width:100%;border:1px solid rgba(0,240,255,0.28);border-left:4px solid {CP_CYAN};border-radius:4px;background:#04060b;overflow:hidden;}}
+        .lw-box{{height:204px;width:100%;border-style:solid;border-width:1px 1px 1px 4px;border-color:rgba(0,240,255,0.28);border-left-color:{CP_CYAN};border-radius:4px;background:#04060b;overflow:hidden;}}
         #lw_wrap{{height:100%;width:100%;}}
       </style>
     </head><body>
