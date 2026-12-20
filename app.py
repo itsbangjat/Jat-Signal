@@ -10,7 +10,7 @@ import requests
 import streamlit as st
 import streamlit.components.v1 as components
 
-APP_VERSION = "v2.46-alpha"
+APP_VERSION = "v2.47-alpha"
 MYT = timezone(timedelta(hours=8))
 FIXED_RELEARN_WINDOW = 160
 SIGNAL_TTL = 600
@@ -41,7 +41,7 @@ ASSETS = {
         "label": "Gold", "ticker": "GC=F", "mt5_symbol": "XAUUSD",
         "ws_stream": "paxgusdt@bookTicker", "ws_label": "PAXG",
         "mt5_digits": 2, "mt5_point": 0.01, "mt5_spread_pts": 33,
-        "pip_size": 0.10,
+        "pip_scale": 18.0,
         "accent": CP_YELLOW, "icon": "🥇", "session_mode": "futures_cme",
         "base": 3658.03, "crypto": False,
         "macro_bias": "Core PCE Watch · Thin Holiday Liquidity",
@@ -51,7 +51,7 @@ ASSETS = {
         "label": "Bitcoin", "ticker": "BTC-USD", "mt5_symbol": "BTCUSD",
         "ws_stream": "btcusdt@bookTicker", "ws_label": "BTC",
         "mt5_digits": 2, "mt5_point": 0.01, "mt5_spread_pts": 2976,
-        "pip_size": 10.0,
+        "pip_scale": 25.0,
         "accent": CP_YELLOW, "icon": "₿", "session_mode": "crypto_24_7",
         "base": 46425.72, "crypto": True,
         "macro_bias": "Post-Selloff Rebound · Rate & USD Headwinds",
@@ -61,7 +61,7 @@ ASSETS = {
         "label": "Oil", "ticker": "CL=F", "mt5_symbol": "USOIL",
         "ws_stream": "", "ws_label": "REST",
         "mt5_digits": 2, "mt5_point": 0.01, "mt5_spread_pts": 5,
-        "pip_size": 0.05,
+        "pip_scale": 12.0,
         "accent": CP_YELLOW, "icon": "🛢️", "session_mode": "futures_cme",
         "base": 80.50, "crypto": False,
         "macro_bias": "Gulf Tanker Risk vs. IEA Surplus Balance",
@@ -448,124 +448,94 @@ def render_signal_card_and_timer(symbol, signal, confidence, strategy, issued_ep
     components.html(html, height=86)
 
 
-def render_perf_revamp(period_label: str, pips_won: float, net_r: float, win_rate: float, signals_cnt: int, tp_cnt: int, sl_cnt: int, be_cnt: int):
-    pct = max(0.0, min(100.0, float(win_rate)))
-    circ = 2.0 * math.pi * 34.0
+def render_perf_cyber_hud(period_label: str, active_symbol: str, active_wr: float, active_sig: int, market_rows: list[dict]):
+    pct = max(0.0, min(100.0, float(active_wr)))
+    circ = 2.0 * math.pi * 22.0
     dash_off = circ * (1.0 - pct / 100.0)
-    pips_str = f"{pips_won:+.1f}" if pips_won != 0 else "0"
-    pips_col = CP_TEAL if pips_won > 0 else (CP_SL if pips_won < 0 else "#eef3fa")
-    wr_str = f"{pct:.0f}%" if signals_cnt > 0 else "—"
+    wr_txt = f"{pct:.0f}%" if active_sig > 0 else "—"
+
+    rows_html = []
+    for r in market_rows:
+        p_val = float(r["pips"])
+        p_str = f"{p_val:+.0f}" if p_val != 0 else "0"
+        p_col = CP_TEAL if p_val > 0 else (CP_SL if p_val < 0 else "#cbd5e1")
+        act_cls = " m-row is-active" if r["is_active"] else " m-row"
+        rows_html.append(
+            f"<div class='{act_cls}'>"
+            f"<div class='m-lbl'>{r['icon']} <b>{r['label']}</b> <span>{r['symbol']}</span></div>"
+            f"<div class='m-cells'>"
+            f"<div class='m-c'><span style='color:{p_col};'>{p_str}</span><small>PIPS</small></div>"
+            f"<div class='m-c'><span style='color:{CP_YELLOW};'>{r['wr']}</span><small>WIN</small></div>"
+            f"<div class='m-c'><span style='color:{CP_TP};'>{r['sig']}</span><small>SIG</small></div>"
+            f"<div class='m-c'><span style='color:{CP_OPEN_GREEN};'>{r['tp']}</span><small>TP</small></div>"
+            f"<div class='m-c'><span style='color:{CP_SL};'>{r['sl']}</span><small>SL</small></div>"
+            f"</div>"
+            f"</div>"
+        )
 
     html = f"""
     <!DOCTYPE html><html><head>
       <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@600;700;800&family=Orbitron:wght@700;800;900&display=swap" rel="stylesheet">
       <style>
-        body {{ margin:0; background:transparent; font-family:'JetBrains Mono',monospace; color:#eef3fa; font-variant-numeric:tabular-nums; }}
-        .perf-wrap {{
+        body {{ margin:0; background:transparent; font-family:'JetBrains Mono',monospace; color:#e6edf7; font-variant-numeric:tabular-nums; }}
+        .hud {{
           background:
-            radial-gradient(ellipse 85% 55% at 20% 0%, rgba(45,212,191,0.12), transparent 62%),
-            radial-gradient(ellipse 75% 55% at 85% 25%, rgba(252,238,10,0.08), transparent 65%),
-            linear-gradient(180deg, #090d16 0%, #03050a 70%, #000000 100%);
+            radial-gradient(ellipse 90% 60% at 15% 0%, rgba(252,238,10,0.12), transparent 60%),
+            repeating-linear-gradient(0deg, rgba(252,238,10,0.025) 0px, rgba(252,238,10,0.025) 1px, transparent 1px, transparent 4px),
+            linear-gradient(180deg, #090c12 0%, #020305 65%, #000000 100%);
           border-left:4px solid {CP_YELLOW};
-          border-top:1px solid rgba(252,238,10,0.34);
-          border-right:1px solid rgba(252,238,10,0.16);
-          border-bottom:1px solid rgba(252,238,10,0.18);
-          clip-path:polygon(0 0, calc(100% - 16px) 0, 100% 16px, 100% 100%, 14px 100%, 0 calc(100% - 14px));
-          padding:12px 12px 13px 12px;
+          border-top:1px solid rgba(252,238,10,0.36); border-right:1px solid rgba(252,238,10,0.16); border-bottom:1px solid rgba(252,238,10,0.18);
+          clip-path:polygon(0 0, calc(100% - 14px) 0, 100% 14px, 100% 100%, 10px 100%, 0 calc(100% - 10px));
+          padding:8px 9px;
         }}
-        .top-row {{
-          display:grid; grid-template-columns:1.45fr 1fr; gap:10px; align-items:stretch;
+        .top-strip {{
+          display:flex; justify-content:space-between; align-items:center; gap:8px;
+          padding:2px 4px 7px 4px; border-bottom:1px solid rgba(252,238,10,0.16);
         }}
-        @media (max-width:560px) {{ .top-row {{ grid-template-columns:1fr; }} }}
-        .pips-card {{
-          position:relative;
-          background:rgba(10,16,28,0.88);
-          border:1px solid rgba(45,212,191,0.28);
-          border-left:4px solid {CP_TP};
-          border-radius:14px;
-          padding:14px 16px;
-          display:flex; flex-direction:column; justify-content:space-between;
-          box-shadow:inset 0 1px 0 rgba(255,255,255,0.06);
+        .top-meta {{ font-size:0.58rem; color:#8b9bb4; letter-spacing:0.05em; }}
+        .top-meta b {{ color:{CP_YELLOW}; font-family:'Orbitron',sans-serif; font-size:0.62rem; }}
+        .ring-mini {{ display:flex; align-items:center; gap:6px; }}
+        .ring-box {{ position:relative; width:40px; height:40px; display:flex; align-items:center; justify-content:center; }}
+        .ring-box svg {{ position:absolute; inset:0; width:40px; height:40px; transform:rotate(-90deg); }}
+        .ring-txt {{ position:relative; z-index:2; font-family:'Orbitron',sans-serif; font-size:0.58rem; font-weight:900; color:{CP_TP}; }}
+        .m-list {{ display:grid; grid-template-columns:1fr; gap:5px; margin-top:7px; }}
+        .m-row {{
+          background:rgba(6,9,16,0.92);
+          border:1px solid rgba(252,238,10,0.16); border-left:3px solid rgba(252,238,10,0.45);
+          clip-path:polygon(0 0, calc(100% - 8px) 0, 100% 8px, 100% 100%, 0 100%);
+          padding:5px 7px;
         }}
-        .pips-lbl {{
-          font-family:'Orbitron',sans-serif; font-size:0.66rem; font-weight:700;
-          letter-spacing:0.12em; color:#9fb0c9; text-transform:uppercase;
+        .m-row.is-active {{ border-color:{CP_YELLOW}; border-left:3px solid {CP_YELLOW}; background:rgba(252,238,10,0.05); }}
+        .m-lbl {{ display:flex; align-items:center; gap:5px; font-size:0.58rem; color:#cbd5e1; margin-bottom:4px; }}
+        .m-lbl span {{ color:#8b9bb4; font-size:0.52rem; }}
+        .m-cells {{ display:grid; grid-template-columns:repeat(5,1fr); gap:3px; }}
+        .m-c {{
+          background:rgba(0,0,0,0.65); border:1px solid rgba(255,255,255,0.08);
+          padding:3px 2px; text-align:center; line-height:1.15;
         }}
-        .pips-val {{
-          font-family:'Orbitron',sans-serif; font-size:2.35rem; font-weight:900;
-          line-height:1.05; color:{pips_col}; margin:8px 0 4px 0;
-        }}
-        .pips-sub {{ font-size:0.64rem; color:#8b9bb4; }}
-        .ring-card {{
-          background:rgba(10,16,28,0.72);
-          border:1px solid rgba(252,238,10,0.20);
-          border-radius:14px;
-          padding:10px;
-          display:flex; align-items:center; justify-content:center;
-          box-shadow:0 0 24px rgba(0,168,255,0.10);
-        }}
-        .ring-box {{ position:relative; width:96px; height:96px; display:flex; align-items:center; justify-content:center; }}
-        .ring-box svg {{ position:inset:0; width:96px; height:96px; transform:rotate(-90deg); }}
-        .ring-inner {{ position:relative; text-align:center; z-index:2; }}
-        .ring-num {{ font-family:'Orbitron',sans-serif; font-size:1.15rem; font-weight:900; color:{CP_TP}; line-height:1.05; }}
-        .ring-lbl {{ font-size:0.50rem; font-weight:700; letter-spacing:0.1em; color:#cbd5e1; margin-top:2px; }}
-        .bot-grid {{
-          display:grid; grid-template-columns:repeat(4,1fr); gap:8px; margin-top:10px;
-        }}
-        @media (max-width:560px) {{ .bot-grid {{ grid-template-columns:repeat(2,1fr); }} }}
-        .stat-card {{
-          position:relative;
-          border-radius:13px; padding:12px 8px 10px 8px; text-align:center;
-          background:rgba(9,13,22,0.92); border:1px solid rgba(255,255,255,0.12);
-          overflow:hidden;
-        }}
-        .stat-card::before {{
-          content:""; position:absolute; top:0; left:18%; right:18%; height:4px;
-          border-radius:0 0 8px 8px;
-        }}
-        .c-sig {{ border-color:rgba(0,168,255,0.45); background:linear-gradient(180deg, rgba(0,168,255,0.16) 0%, rgba(7,10,18,0.95) 75%); }}
-        .c-sig::before {{ background:{CP_TP}; box-shadow:0 0 12px {CP_TP}; }}
-        .c-tp {{ border-color:rgba(0,230,118,0.45); background:linear-gradient(180deg, rgba(0,230,118,0.16) 0%, rgba(7,10,18,0.95) 75%); }}
-        .c-tp::before {{ background:{CP_OPEN_GREEN}; box-shadow:0 0 12px {CP_OPEN_GREEN}; }}
-        .c-sl {{ border-color:rgba(255,23,68,0.45); background:linear-gradient(180deg, rgba(255,23,68,0.16) 0%, rgba(7,10,18,0.95) 75%); }}
-        .c-sl::before {{ background:{CP_SL}; box-shadow:0 0 12px {CP_SL}; }}
-        .c-be {{ border-color:rgba(252,238,10,0.42); background:linear-gradient(180deg, rgba(252,238,10,0.14) 0%, rgba(7,10,18,0.95) 75%); }}
-        .c-be::before {{ background:{CP_YELLOW}; box-shadow:0 0 12px {CP_YELLOW}; }}
-        .stat-n {{ font-family:'Orbitron',sans-serif; font-size:1.35rem; font-weight:900; line-height:1.15; margin-top:4px; }}
-        .stat-k {{ font-family:'Orbitron',sans-serif; font-size:0.56rem; font-weight:700; letter-spacing:0.08em; color:#cbd5e1; margin-top:6px; }}
+        .m-c span {{ display:block; font-family:'Orbitron',sans-serif; font-size:0.64rem; font-weight:800; }}
+        .m-c small {{ display:block; font-size:0.44rem; color:#8b9bb4; letter-spacing:0.04em; }}
       </style>
     </head><body>
-      <div class="perf-wrap">
-        <div class="top-row">
-          <div class="pips-card">
-            <div class="pips-lbl">PIPS WON · {period_label}</div>
-            <div class="pips-val">{pips_str}</div>
-            <div class="pips-sub">NET R: {net_r:+.2f}R · TRACKED CYCLE</div>
-          </div>
-          <div class="ring-card">
+      <div class="hud">
+        <div class="top-strip">
+          <div class="top-meta"><b>{period_label}</b> · ACTIVE {active_symbol}</div>
+          <div class="ring-mini">
             <div class="ring-box">
-              <svg viewBox="0 0 84 84">
-                <circle cx="42" cy="42" r="34" fill="none" stroke="rgba(148,163,184,0.18)" stroke-width="6"/>
-                <circle cx="42" cy="42" r="34" fill="none" stroke="{CP_TP}" stroke-width="6"
+              <svg viewBox="0 0 54 54">
+                <circle cx="27" cy="27" r="22" fill="none" stroke="rgba(148,163,184,0.20)" stroke-width="4.5"/>
+                <circle cx="27" cy="27" r="22" fill="none" stroke="{CP_TP}" stroke-width="4.5"
                   stroke-linecap="round" stroke-dasharray="{circ:.2f}" stroke-dashoffset="{dash_off:.2f}"/>
               </svg>
-              <div class="ring-inner">
-                <div class="ring-num">{wr_str}</div>
-                <div class="ring-lbl">WIN RATE</div>
-              </div>
+              <div class="ring-txt">{wr_txt}</div>
             </div>
           </div>
         </div>
-        <div class="bot-grid">
-          <div class="stat-card c-sig"><div class="stat-n" style="color:{CP_TP};">{signals_cnt}</div><div class="stat-k">SIGNALS</div></div>
-          <div class="stat-card c-tp"><div class="stat-n" style="color:{CP_OPEN_GREEN};">{tp_cnt}</div><div class="stat-k">TP HIT</div></div>
-          <div class="stat-card c-sl"><div class="stat-n" style="color:{CP_SL};">{sl_cnt}</div><div class="stat-k">SL HIT</div></div>
-          <div class="stat-card c-be"><div class="stat-n" style="color:{CP_YELLOW};">{be_cnt}</div><div class="stat-k">BREAK EVEN</div></div>
-        </div>
+        <div class="m-list">{''.join(rows_html)}</div>
       </div>
     </body></html>
     """
-    components.html(html, height=238)
+    components.html(html, height=236)
 
 
 # --- Sidebar (Dark-only, no theme picker) ---
@@ -671,9 +641,9 @@ st.markdown(
         div[data-testid="stSegmentedControl"] {{ margin-bottom: 2px; }}
         div[data-testid="stSegmentedControl"] button {{
             border-radius:0 !important; font-family:'JetBrains Mono',monospace !important;
-            font-size:0.64rem !important;
+            font-size:0.62rem !important;
             background: var(--cp-hud-surface) !important;
-            border-color:var(--cp-line) !important; padding:0.25rem 0.42rem !important;
+            border-color:var(--cp-line) !important; padding:0.24rem 0.36rem !important;
             clip-path:polygon(0 0, calc(100% - 6px) 0, 100% 6px, 100% 100%, 0 100%) !important;
             transition: background-color 0.15s ease, color 0.15s ease;
         }}
@@ -1389,9 +1359,8 @@ if sig_pack["signal"] in ("BUY", "SELL") and sig_pack["smart_sl"] is not None:
         st.session_state["running_signal_log"] = log[-200:]
 
 run_df = pd.DataFrame(st.session_state["running_signal_log"])
-perf_df = run_df[(run_df["Asset"] == mt5_symbol) & (run_df["TF"] == timeframe) & (run_df["Risk"] == risk_profile)].copy() if not run_df.empty else pd.DataFrame()
 
-# --- 07: Performance (Revamped inspired by image_0194bd.jpg) ---
+# --- 07: Performance (Compact Cyberpunk HUD per Market, no Break Even) ---
 hud_label("07", "Performance", target_epoch=next_reset_epoch, prefix="RESET IN", spacing="cp-sec-wide")
 perf_period = st.segmented_control(
     "Performance Period",
@@ -1402,32 +1371,49 @@ perf_period = st.segmented_control(
     label_visibility="collapsed",
 ) or "TODAY"
 
-if perf_df.empty:
-    sub_p = pd.DataFrame()
+if run_df.empty:
+    period_df = pd.DataFrame()
 else:
-    if "Epoch" not in perf_df.columns:
-        perf_df["Epoch"] = now_epoch
+    if "Epoch" not in run_df.columns:
+        run_df["Epoch"] = now_epoch
     today_start_ep = int(now_myt.replace(hour=0, minute=0, second=0, microsecond=0).timestamp())
     yday_start_ep = today_start_ep - 86400
     if perf_period == "TODAY":
-        sub_p = perf_df[perf_df["Epoch"] >= today_start_ep]
+        period_df = run_df[run_df["Epoch"] >= today_start_ep]
     elif perf_period == "YESTERDAY":
-        sub_p = perf_df[(perf_df["Epoch"] >= yday_start_ep) & (perf_df["Epoch"] < today_start_ep)]
+        period_df = run_df[(run_df["Epoch"] >= yday_start_ep) & (run_df["Epoch"] < today_start_ep)]
     elif perf_period == "7 DAYS":
-        sub_p = perf_df[perf_df["Epoch"] >= now_epoch - 7 * 86400]
+        period_df = run_df[run_df["Epoch"] >= now_epoch - 7 * 86400]
     else:
-        sub_p = perf_df[perf_df["Epoch"] >= now_epoch - 30 * 86400]
+        period_df = run_df[run_df["Epoch"] >= now_epoch - 30 * 86400]
 
-signals_cnt = int(len(sub_p)) if len(sub_p) else 0
-tp_cnt = int(sub_p["Status"].isin(["TP HIT", "TP1 HIT"]).sum()) if signals_cnt else 0
-sl_cnt = int((sub_p["Status"] == "SL HIT").sum()) if signals_cnt else 0
-be_cnt = int((sub_p["Status"] == "OPEN").sum()) if signals_cnt else 0
-net_r = float(sub_p["R_PnL"].sum()) if signals_cnt else 0.0
-pip_scale = 18.0 if mt5_symbol == "XAUUSD" else (25.0 if mt5_symbol == "BTCUSD" else 12.0)
-pips_won = net_r * pip_scale
-win_rate = (tp_cnt / (tp_cnt + sl_cnt) * 100.0) if (tp_cnt + sl_cnt) > 0 else 0.0
+market_rows = []
+active_wr, active_sig = 0.0, 0
+for k, cfg in ASSETS.items():
+    sym = cfg["mt5_symbol"]
+    sub_m = period_df[period_df["Asset"] == sym] if not period_df.empty else pd.DataFrame()
+    sig_m = int(len(sub_m)) if len(sub_m) else 0
+    tp_m = int(sub_m["Status"].isin(["TP HIT", "TP1 HIT"]).sum()) if sig_m else 0
+    sl_m = int((sub_m["Status"] == "SL HIT").sum()) if sig_m else 0
+    r_m = float(sub_m["R_PnL"].sum()) if sig_m else 0.0
+    pips_m = r_m * float(cfg["pip_scale"])
+    wr_m = (tp_m / (tp_m + sl_m) * 100.0) if (tp_m + sl_m) > 0 else 0.0
+    is_act = (k == asset_key)
+    if is_act:
+        active_wr, active_sig = wr_m, sig_m
+    market_rows.append({
+        "icon": cfg["icon"],
+        "label": cfg["label"].upper(),
+        "symbol": sym,
+        "pips": pips_m,
+        "wr": f"{wr_m:.0f}%" if (tp_m + sl_m) > 0 else "—",
+        "sig": sig_m,
+        "tp": tp_m,
+        "sl": sl_m,
+        "is_active": is_act,
+    })
 
-render_perf_revamp(perf_period, pips_won, net_r, win_rate, signals_cnt, tp_cnt, sl_cnt, be_cnt)
+render_perf_cyber_hud(perf_period, mt5_symbol, active_wr, active_sig, market_rows)
 
 # --- 08: Chart ---
 hud_label("08", "Chart", f"{mt5_symbol} · {timeframe.upper()} · {candle_model_now['model']}")
