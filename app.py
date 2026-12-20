@@ -10,7 +10,7 @@ import requests
 import streamlit as st
 import streamlit.components.v1 as components
 
-APP_VERSION = "v3.0-cp"
+APP_VERSION = "v3.1-cp"
 MYT = timezone(timedelta(hours=8))
 
 FIXED_RELEARN_WINDOW = 160
@@ -215,15 +215,15 @@ def render_cyber_wx_clock(wx_label: str, wx_cond: str):
       <style>
         body {{ margin:0; background:transparent; font-family:'JetBrains Mono',monospace; font-variant-numeric:tabular-nums; }}
         .wx {{
-          display:flex; justify-content:space-between; align-items:center; gap:8px;
+          display:flex; justify-content:space-between; align-items:center; gap:6px;
           background:linear-gradient(90deg, rgba(252,238,10,0.08) 0%, #070a10 45%, rgba(0,240,255,0.06) 100%);
-          border-style:solid; border-width:1px 1px 1px 4px;
+          border-style:solid; border-width:1px 1px 1px 3px;
           border-color:rgba(252,238,10,0.32); border-left-color:{CP_YELLOW};
-          border-radius:4px; padding:7px 11px; color:{CP_INK};
+          border-radius:4px; padding:5px 10px; color:{CP_INK};
         }}
-        .wx-l {{ display:flex; align-items:center; gap:6px; font-size:clamp(0.60rem, 2.2vw, 0.70rem); font-weight:700; white-space:nowrap; }}
-        .wx-tag {{ font-size:0.52rem; color:{CP_CYAN}; border:1px solid rgba(0,240,255,0.35); padding:1px 5px; border-radius:2px; }}
-        .wx-clk {{ font-family:'Orbitron',sans-serif; font-size:clamp(0.68rem, 2.5vw, 0.80rem); font-weight:800; color:{CP_YELLOW}; white-space:nowrap; }}
+        .wx-l {{ display:flex; align-items:center; gap:5px; font-size:clamp(0.58rem, 2.1vw, 0.68rem); font-weight:700; white-space:nowrap; }}
+        .wx-tag {{ font-size:0.50rem; color:{CP_CYAN}; border:1px solid rgba(0,240,255,0.35); padding:1px 5px; border-radius:2px; }}
+        .wx-clk {{ font-family:'Orbitron',sans-serif; font-size:clamp(0.66rem, 2.4vw, 0.78rem); font-weight:800; color:{CP_YELLOW}; white-space:nowrap; }}
       </style>
     </head><body>
       <div class="wx">
@@ -240,7 +240,7 @@ def render_cyber_wx_clock(wx_label: str, wx_cond: str):
       </script>
     </body></html>
     """
-    components.html(html, height=44)
+    components.html(html, height=38)
 
 
 def fetch_seed_bid(key: str, fallback_bid: float) -> tuple[float, str]:
@@ -266,31 +266,31 @@ def render_live_feed(seed_bid, mt5_symbol, ws_stream, digits, tf_str, bar_secs):
         body {{ margin:0; background:transparent; font-family:'JetBrains Mono',monospace; color:{CP_INK}; font-variant-numeric:tabular-nums; }}
         .feed {{
           background:linear-gradient(135deg, #0b101a 0%, #05070c 70%, #000000 100%);
-          border-style:solid; border-width:1px 1px 1px 4px;
+          border-style:solid; border-width:1px 1px 1px 3px;
           border-color:rgba(0,240,255,0.24); border-left-color:{CP_TEAL};
-          border-radius:4px; padding:10px 12px; transition:border-left-color 0.14s ease;
+          border-radius:4px; padding:8px 10px; transition:border-left-color 0.14s ease;
         }}
         .feed.is-up {{ border-left-color:{CP_TEAL}; }}
         .feed.is-dn {{ border-left-color:{CP_RED}; }}
-        .top {{ display:flex; justify-content:space-between; align-items:flex-start; gap:8px; }}
-        .sym {{ font-family:'Orbitron',sans-serif; font-size:0.68rem; font-weight:800; letter-spacing:0.12em; color:{CP_CYAN}; }}
-        .pline {{ display:flex; align-items:baseline; gap:8px; margin-top:2px; flex-wrap:wrap; }}
-        .bid {{ font-family:'Orbitron',sans-serif; font-size:clamp(1.32rem, 5.2vw, 1.76rem); font-weight:900; line-height:1.08; color:{CP_TEAL}; }}
+        .top {{ display:flex; justify-content:space-between; align-items:flex-start; gap:6px; }}
+        .sym {{ font-family:'Orbitron',sans-serif; font-size:0.62rem; font-weight:800; letter-spacing:0.10em; color:{CP_CYAN}; }}
+        .pline {{ display:flex; align-items:baseline; gap:6px; margin-top:1px; flex-wrap:wrap; }}
+        .bid {{ font-family:'Orbitron',sans-serif; font-size:clamp(1.20rem, 4.8vw, 1.56rem); font-weight:900; line-height:1.05; color:{CP_TEAL}; }}
         .feed.is-dn .bid {{ color:{CP_RED}; }}
-        .delta {{ display:none; font-size:0.70rem; font-weight:700; }}
+        .delta {{ display:none; font-size:0.66rem; font-weight:700; }}
         .feed.is-up .delta {{ display:inline; color:{CP_TEAL}; }}
         .feed.is-dn .delta {{ display:inline; color:{CP_RED}; }}
-        .cd {{ font-size:0.72rem; font-weight:700; color:{CP_YELLOW}; background:rgba(252,238,10,0.08); border:1px solid rgba(252,238,10,0.35); padding:3px 8px; border-radius:3px; white-space:nowrap; }}
-        .bar {{ margin-top:8px; display:flex; align-items:center; gap:8px; background:rgba(0,0,0,0.65); border:1px solid rgba(255,255,255,0.09); padding:4px 8px; border-radius:3px; }}
-        .blbl {{ font-size:0.58rem; font-weight:700; letter-spacing:0.08em; color:{CP_MUTED}; white-space:nowrap; }}
-        .track {{ flex:1; height:5px; background:rgba(15,23,42,0.95); overflow:hidden; border-radius:2px; }}
+        .cd {{ font-size:0.66rem; font-weight:700; color:{CP_YELLOW}; background:rgba(252,238,10,0.08); border:1px solid rgba(252,238,10,0.35); padding:2px 7px; border-radius:3px; white-space:nowrap; }}
+        .bar {{ margin-top:6px; display:flex; align-items:center; gap:7px; background:rgba(0,0,0,0.65); border:1px solid rgba(255,255,255,0.09); padding:3px 7px; border-radius:3px; }}
+        .blbl {{ font-size:0.54rem; font-weight:700; letter-spacing:0.06em; color:{CP_MUTED}; white-space:nowrap; }}
+        .track {{ flex:1; height:4px; background:rgba(15,23,42,0.95); overflow:hidden; border-radius:2px; }}
         .fill {{ height:100%; width:0%; background:linear-gradient(90deg, {CP_CYAN} 0%, {CP_YELLOW} 60%, {CP_RED} 100%); transition:width 0.3s linear; }}
       </style>
     </head><body>
       <div id="feed_box" class="feed is-up">
         <div class="top">
           <div>
-            <div class="sym">{mt5_symbol} // TELEMETRY</div>
+            <div class="sym">{mt5_symbol} // LIVE</div>
             <div class="pline">
               <span id="bid_val" class="bid">{seed_str}</span>
               <span id="bid_delta" class="delta"></span>
@@ -335,7 +335,7 @@ def render_live_feed(seed_bid, mt5_symbol, ws_stream, digits, tf_str, bar_secs):
       </script>
     </body></html>
     """
-    components.html(html, height=112)
+    components.html(html, height=96)
 
 
 def render_signal_banner(symbol, signal, confidence, strategy, issued_epoch_ms, accent):
@@ -347,20 +347,20 @@ def render_signal_banner(symbol, signal, confidence, strategy, issued_epoch_ms, 
         .sig {{
           display:flex; justify-content:space-between; align-items:center; gap:8px;
           background:linear-gradient(90deg, rgba(252,238,10,0.09) 0%, #070a10 55%, #030407 100%);
-          border-style:solid; border-width:1px 1px 1px 4px;
+          border-style:solid; border-width:1px 1px 1px 3px;
           border-color:rgba(252,238,10,0.28); border-left-color:{accent};
-          border-radius:4px; padding:8px 12px;
+          border-radius:4px; padding:7px 10px;
         }}
-        .sym {{ font-size:0.56rem; color:{CP_MUTED}; }}
-        .dir {{ font-family:'Orbitron',sans-serif; font-size:clamp(1.08rem, 4.4vw, 1.28rem); font-weight:900; color:{accent}; line-height:1.1; }}
+        .sym {{ font-size:0.54rem; color:{CP_MUTED}; }}
+        .dir {{ font-family:'Orbitron',sans-serif; font-size:clamp(1.02rem, 4.2vw, 1.22rem); font-weight:900; color:{accent}; line-height:1.08; }}
         .r {{ text-align:right; min-width:0; }}
-        .conf {{ font-size:0.74rem; font-weight:700; color:{accent}; }}
-        .strat {{ font-size:0.56rem; color:{CP_INK}; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; max-width:190px; }}
-        .clk {{ font-size:0.52rem; color:{CP_MUTED}; }}
+        .conf {{ font-size:0.70rem; font-weight:700; color:{accent}; }}
+        .strat {{ font-size:0.54rem; color:{CP_INK}; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; max-width:190px; }}
+        .clk {{ font-size:0.50rem; color:{CP_MUTED}; }}
         .strip {{
           display:flex; justify-content:space-between; align-items:center;
           background:#05070c; border:1px solid rgba(0,240,255,0.16); border-radius:3px;
-          padding:4px 10px; margin-top:4px; font-size:0.55rem; color:{CP_MUTED};
+          padding:3px 9px; margin-top:3px; font-size:0.52rem; color:{CP_MUTED};
         }}
         .val {{ color:{CP_CYAN}; font-weight:700; letter-spacing:0.05em; }}
       </style>
@@ -373,7 +373,7 @@ def render_signal_banner(symbol, signal, confidence, strategy, issued_epoch_ms, 
           <div id="sig_clk" class="clk">12:00:00 AM</div>
         </div>
       </div>
-      <div class="strip"><span>10M CYCLE UPTIME</span><span id="sig_t" class="val">00:00:00</span></div>
+      <div class="strip"><span>10M UPTIME</span><span id="sig_t" class="val">00:00:00</span></div>
       <script>
         const issuedMs={issued_epoch_ms};
         function up(){{
@@ -387,7 +387,7 @@ def render_signal_banner(symbol, signal, confidence, strategy, issued_epoch_ms, 
       </script>
     </body></html>
     """
-    components.html(html, height=84)
+    components.html(html, height=76)
 
 
 # --- Sidebar Controls ---
@@ -396,120 +396,113 @@ news_weight = st.sidebar.slider("News (%)", 0, 40, 20, 5)
 news_bias = st.sidebar.selectbox("Bias", [-0.35, 0.0, 0.35], index=1, format_func=lambda v: "-0.35" if v < 0 else ("+0.35" if v > 0 else "0.00"))
 auto_refresh = st.sidebar.selectbox("Sync", ["Off", "30s", "1m", "5m"], index=1)
 
-# --- Cyberpunk Global CSS (Fixed Gaps, Borders & Mobile Spacing) ---
+# --- Compact Cyberpunk CSS ---
 st.markdown(
     f"""
     <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;600;700&family=Orbitron:wght@600;800;900&family=JetBrains+Mono:wght@500;700&display=swap" rel="stylesheet">
     <style>
         .stApp, [data-testid="stAppViewContainer"] {{
             background:
-                radial-gradient(ellipse 90% 28% at 50% 0%, rgba(0,240,255,0.10) 0%, rgba(252,238,10,0.05) 38%, rgba(0,0,0,0) 72%),
+                radial-gradient(ellipse 90% 24% at 50% 0%, rgba(0,240,255,0.09) 0%, rgba(252,238,10,0.04) 38%, rgba(0,0,0,0) 72%),
                 linear-gradient(180deg, #06080f 0%, #020306 45%, #000000 100%) !important;
-            color:{CP_INK};
-            font-family:'Inter',sans-serif;
-            font-variant-numeric:tabular-nums;
+            color:{CP_INK}; font-family:'Inter',sans-serif; font-variant-numeric:tabular-nums;
             overflow-x:hidden;
         }}
         .block-container {{
-            max-width:720px;
-            width:100%;
-            padding:0.75rem 0.7rem 5.5rem 0.7rem !important;
+            max-width:720px; width:100%;
+            padding:0.45rem 0.55rem 4.2rem 0.55rem !important;
             overflow-x:hidden;
         }}
-        [data-testid="stElementContainer"] {{
-            width:100% !important;
-            margin-bottom:0.35rem !important;
-        }}
+        [data-testid="stElementContainer"] {{ width:100% !important; margin-bottom:0.18rem !important; }}
+
         .cp-hdr {{
-            display:flex; justify-content:space-between; align-items:center; gap:8px;
+            display:flex; justify-content:space-between; align-items:center; gap:6px;
             background:linear-gradient(90deg, #0b101a 0%, #05070c 100%);
-            border-style:solid; border-width:1px 1px 1px 4px;
+            border-style:solid; border-width:1px 1px 1px 3px;
             border-color:rgba(252,238,10,0.35); border-left-color:{CP_YELLOW};
-            border-radius:4px; padding:10px 13px; margin-top:0.5rem;
+            border-radius:4px; padding:7px 11px; margin-top:0.25rem;
         }}
-        .cp-brand {{ font-family:'Orbitron',sans-serif; font-size:clamp(0.80rem, 3.2vw, 0.96rem); font-weight:900; letter-spacing:0.06em; }}
-        .cp-ver {{ font-family:'JetBrains Mono',monospace; font-size:0.60rem; font-weight:700; color:{CP_CYAN}; border:1px solid rgba(0,240,255,0.35); padding:2px 7px; border-radius:3px; white-space:nowrap; }}
+        .cp-brand {{ font-family:'Orbitron',sans-serif; font-size:clamp(0.76rem, 3.0vw, 0.90rem); font-weight:900; letter-spacing:0.05em; }}
+        .cp-ver {{ font-family:'JetBrains Mono',monospace; font-size:0.56rem; font-weight:700; color:{CP_CYAN}; border:1px solid rgba(0,240,255,0.35); padding:1px 6px; border-radius:3px; white-space:nowrap; }}
 
         .cp-sess {{
-            display:flex; justify-content:space-between; align-items:center; gap:8px;
-            background:{CP_PANEL};
-            border-style:solid; border-width:1px 1px 1px 4px;
+            display:flex; justify-content:space-between; align-items:center; gap:6px;
+            background:{CP_PANEL}; border-style:solid; border-width:1px 1px 1px 3px;
             border-color:rgba(0,240,255,0.22); border-left-color:{CP_GREEN};
-            border-radius:4px; padding:9px 12px;
-            font-family:'Orbitron',sans-serif; font-size:clamp(0.68rem, 2.7vw, 0.82rem); font-weight:800;
-            margin:0.45rem 0 0.55rem 0;
+            border-radius:4px; padding:6px 10px;
+            font-family:'Orbitron',sans-serif; font-size:clamp(0.64rem, 2.5vw, 0.76rem); font-weight:800;
+            margin:0.2rem 0 0.25rem 0;
         }}
-        .cp-live {{ color:{CP_RED}; border:1px solid rgba(255,23,68,0.45); background:rgba(255,23,68,0.12); padding:2px 7px; border-radius:3px; font-size:0.60rem; }}
+        .cp-live {{ color:{CP_RED}; border:1px solid rgba(255,23,68,0.45); background:rgba(255,23,68,0.12); padding:1px 6px; border-radius:3px; font-size:0.56rem; }}
 
         .cp-sec {{
-            display:flex; align-items:center; gap:7px; width:100%; min-width:0;
-            margin:0.85rem 0 0.35rem 0;
-            padding-bottom:3px;
+            display:flex; align-items:center; gap:5px; width:100%; min-width:0;
+            margin:0.42rem 0 0.16rem 0; padding-bottom:2px;
             border-bottom:1px solid rgba(0,240,255,0.12);
         }}
-        .cp-sec-code {{ font-family:'JetBrains Mono',monospace; font-size:0.64rem; font-weight:700; color:{CP_CYAN}; flex:0 0 auto; }}
-        .cp-sec-title {{ font-family:'Orbitron',sans-serif; font-size:clamp(0.68rem, 2.5vw, 0.76rem); font-weight:800; letter-spacing:0.08em; text-transform:uppercase; color:{CP_INK}; white-space:nowrap; }}
-        .cp-sec-meta {{ margin-left:auto; font-family:'JetBrains Mono',monospace; font-size:clamp(0.52rem, 1.9vw, 0.60rem); color:{CP_MUTED}; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }}
+        .cp-sec-code {{ font-family:'JetBrains Mono',monospace; font-size:0.60rem; font-weight:700; color:{CP_CYAN}; flex:0 0 auto; }}
+        .cp-sec-title {{ font-family:'Orbitron',sans-serif; font-size:clamp(0.64rem, 2.4vw, 0.72rem); font-weight:800; letter-spacing:0.07em; text-transform:uppercase; color:{CP_INK}; white-space:nowrap; }}
+        .cp-sec-meta {{ margin-left:auto; font-family:'JetBrains Mono',monospace; font-size:clamp(0.50rem, 1.8vw, 0.58rem); color:{CP_MUTED}; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }}
 
         .cp-grid-6 {{
             display:grid; grid-template-columns:repeat(3, minmax(0, 1fr));
-            gap:8px; width:100%; margin:0.45rem 0 0.55rem 0;
+            gap:5px; width:100%; margin:0.2rem 0 0.28rem 0;
         }}
-        @media (min-width:641px) {{
-            .cp-grid-6 {{ grid-template-columns:repeat(6, minmax(0, 1fr)); gap:6px; }}
-        }}
-        .cp-box {{
-            background:{CP_PANEL}; border:1px solid rgba(252,238,10,0.24);
-            border-radius:4px; padding:8px 6px; text-align:center; min-width:0;
-        }}
-        .cp-box-k {{ font-family:'JetBrains Mono',monospace; font-size:0.52rem; color:{CP_MUTED}; letter-spacing:0.05em; white-space:nowrap; }}
-        .cp-box-v {{ font-family:'JetBrains Mono',monospace; font-size:clamp(0.70rem, 2.6vw, 0.82rem); font-weight:700; margin-top:3px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }}
+        @media (min-width:641px) {{ .cp-grid-6 {{ grid-template-columns:repeat(6, minmax(0, 1fr)); gap:5px; }} }}
+        .cp-box {{ background:{CP_PANEL}; border:1px solid rgba(252,238,10,0.24); border-radius:4px; padding:5px 4px; text-align:center; min-width:0; }}
+        .cp-box-k {{ font-family:'JetBrains Mono',monospace; font-size:0.48rem; color:{CP_MUTED}; letter-spacing:0.04em; white-space:nowrap; }}
+        .cp-box-v {{ font-family:'JetBrains Mono',monospace; font-size:clamp(0.66rem, 2.4vw, 0.78rem); font-weight:700; margin-top:1px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }}
 
+        /* Compact 1-row 3-pill summary bar */
+        .st-key-summary_market_tab div[data-testid="stSegmentedControl"] > div {{
+            display:grid !important;
+            grid-template-columns:repeat(3, minmax(0, 1fr)) !important;
+            gap:4px !important;
+        }}
+        .st-key-summary_market_tab div[data-testid="stSegmentedControl"] button {{
+            padding:0.24rem 0.22rem !important;
+            font-size:clamp(0.50rem, 1.85vw, 0.58rem) !important;
+            white-space:nowrap !important;
+        }}
+
+        /* Bigger, crisper AI Summary context text */
         .cp-panel {{
             background:linear-gradient(135deg, #0b101a 0%, #05070c 100%);
-            border-style:solid; border-width:1px 1px 1px 4px;
+            border-style:solid; border-width:1px 1px 1px 3px;
             border-color:rgba(0,240,255,0.22); border-left-color:{CP_CYAN};
-            border-radius:4px; padding:11px 12px;
-            font-family:'JetBrains Mono',monospace; font-size:clamp(0.58rem, 2.1vw, 0.64rem); line-height:1.58;
-            margin:0.45rem 0 0.55rem 0;
+            border-radius:4px; padding:10px 12px;
+            font-family:'JetBrains Mono',monospace; font-size:clamp(0.72rem, 2.7vw, 0.80rem); line-height:1.56;
+            margin:0.22rem 0 0.30rem 0;
         }}
-        .cp-panel-top {{ display:flex; justify-content:space-between; align-items:center; gap:8px; padding-bottom:6px; margin-bottom:6px; border-bottom:1px solid rgba(255,255,255,0.08); }}
-        .cp-panel-sym {{ font-family:'Orbitron',sans-serif; font-size:0.72rem; font-weight:800; color:{CP_YELLOW}; }}
-        .cp-panel-act {{ font-family:'Orbitron',sans-serif; font-size:0.60rem; font-weight:900; padding:2px 7px; border:1px solid; border-radius:3px; white-space:nowrap; }}
+        .cp-panel-top {{ display:flex; justify-content:space-between; align-items:center; gap:8px; padding-bottom:5px; margin-bottom:5px; border-bottom:1px solid rgba(255,255,255,0.08); }}
+        .cp-panel-sym {{ font-family:'Orbitron',sans-serif; font-size:clamp(0.76rem, 2.9vw, 0.84rem); font-weight:800; color:{CP_YELLOW}; }}
+        .cp-panel-act {{ font-family:'Orbitron',sans-serif; font-size:0.64rem; font-weight:900; padding:2px 8px; border:1px solid; border-radius:3px; white-space:nowrap; }}
         .cp-panel-row {{ margin-top:5px; word-break:break-word; }}
         .cp-panel-row b {{ color:{CP_CYAN}; }}
 
         .cp-train-grid {{
             display:grid; grid-template-columns:repeat(2, minmax(0, 1fr));
-            gap:8px; font-family:'JetBrains Mono',monospace; margin:0.45rem 0 0.55rem 0;
+            gap:5px; font-family:'JetBrains Mono',monospace; margin:0.2rem 0 0.25rem 0;
         }}
         @media (max-width:560px) {{ .cp-train-grid {{ grid-template-columns:minmax(0, 1fr); }} }}
-        .cp-train-box {{ background:{CP_PANEL}; border:1px solid rgba(252,238,10,0.22); border-radius:4px; padding:8px 10px; min-width:0; }}
-        .cp-train-k {{ font-size:0.52rem; color:{CP_MUTED}; text-transform:uppercase; }}
-        .cp-train-v {{ font-size:0.66rem; font-weight:700; color:{CP_INK}; margin-top:3px; word-break:break-word; }}
+        .cp-train-box {{ background:{CP_PANEL}; border:1px solid rgba(252,238,10,0.22); border-radius:4px; padding:6px 9px; min-width:0; }}
+        .cp-train-k {{ font-size:0.50rem; color:{CP_MUTED}; text-transform:uppercase; }}
+        .cp-train-v {{ font-size:0.64rem; font-weight:700; color:{CP_INK}; margin-top:2px; word-break:break-word; }}
 
         .cp-cal {{
-            background:#060910;
-            border-style:solid; border-width:1px 1px 1px 3px;
+            background:#060910; border-style:solid; border-width:1px 1px 1px 3px;
             border-color:rgba(252,238,10,0.24); border-left-color:{CP_YELLOW};
-            border-radius:4px; padding:9px 11px;
-            font-family:'JetBrains Mono',monospace; font-size:0.58rem; line-height:1.52; word-break:break-word;
-            margin:0.4rem 0 0.65rem 0;
+            border-radius:4px; padding:7px 10px;
+            font-family:'JetBrains Mono',monospace; font-size:0.56rem; line-height:1.45; word-break:break-word;
+            margin:0.2rem 0 0.35rem 0;
         }}
 
-        div[data-testid="stSegmentedControl"] > div {{
-            gap:6px !important;
-            flex-wrap:wrap !important;
-        }}
+        div[data-testid="stSegmentedControl"] > div {{ gap:4px !important; flex-wrap:nowrap !important; }}
         div[data-testid="stSegmentedControl"] button {{
-            border-radius:4px !important;
-            font-family:'JetBrains Mono',monospace !important;
-            font-size:clamp(0.58rem, 2.1vw, 0.66rem) !important;
-            background:{CP_PANEL} !important;
-            border:1px solid rgba(0,240,255,0.26) !important;
-            padding:0.38rem 0.35rem !important;
-            min-width:0 !important;
-            margin:0 !important;
+            border-radius:4px !important; font-family:'JetBrains Mono',monospace !important;
+            font-size:clamp(0.54rem, 1.95vw, 0.64rem) !important; background:{CP_PANEL} !important;
+            border:1px solid rgba(0,240,255,0.26) !important; padding:0.28rem 0.25rem !important;
+            min-width:0 !important; margin:0 !important;
         }}
         div[data-testid="stSegmentedControl"] button:hover {{ border-color:{CP_YELLOW} !important; }}
         div[data-testid="stSegmentedControl"] button[aria-checked="true"],
@@ -521,8 +514,9 @@ st.markdown(
         div[data-testid="stSegmentedControl"] button[aria-pressed="true"] *,
         div[data-testid="stSegmentedControl"] button[data-selected="true"] * {{ color:#05070c !important; }}
 
+        /* Lower-left refresh button */
         .st-key-floating_refresh_btn {{
-            position:fixed; bottom:68px; left:12px; z-index:9999; width:auto !important;
+            position:fixed; bottom:12px; left:12px; z-index:9999; width:auto !important;
         }}
         .st-key-floating_refresh_btn button {{
             width:auto !important; padding:6px 12px !important; border-radius:4px !important;
@@ -986,39 +980,37 @@ def build_market_tabs_data(tf: str, risk_key: str, account_mode: str, news_bias_
     return out
 
 
-def render_cyber_chart(df: pd.DataFrame, digits: int, tf_sec: int):
-    tail = df.tail(90).reset_index(drop=True)
+def render_slim_lite_chart(df: pd.DataFrame, digits: int, tf_sec: int):
+    tail = df.tail(65).reset_index(drop=True)
     now_s = int(time.time())
-    candles, ema9, ema21 = [], [], []
+    candles, ema9 = [], []
     for i, row in tail.iterrows():
         t_val = now_s - (len(tail) - 1 - i) * tf_sec
         candles.append({"time": t_val, "open": round(float(row["Open"]), digits), "high": round(float(row["High"]), digits), "low": round(float(row["Low"]), digits), "close": round(float(row["Close"]), digits)})
         ema9.append({"time": t_val, "value": round(float(row["EMA_9"]), digits)})
-        ema21.append({"time": t_val, "value": round(float(row["EMA_21"]), digits)})
 
     html = f"""
     <!DOCTYPE html><html><head>
       <script src="https://unpkg.com/lightweight-charts@4.2.0/dist/lightweight-charts.standalone.production.js"></script>
       <style>
         body{{margin:0;background:transparent;}}
-        .lw-box{{height:204px;width:100%;border-style:solid;border-width:1px 1px 1px 4px;border-color:rgba(0,240,255,0.28);border-left-color:{CP_CYAN};border-radius:4px;background:#04060b;overflow:hidden;}}
+        .lw-box{{height:152px;width:100%;border-style:solid;border-width:1px 1px 1px 3px;border-color:rgba(0,240,255,0.26);border-left-color:{CP_CYAN};border-radius:4px;background:#04060b;overflow:hidden;}}
         #lw_wrap{{height:100%;width:100%;}}
       </style>
     </head><body>
       <div class="lw-box"><div id="lw_wrap"></div></div>
       <script>
         const el=document.getElementById('lw_wrap');
-        const chart=LightweightCharts.createChart(el,{{width:el.clientWidth,height:204,layout:{{background:{{type:'solid',color:'#04060b'}},textColor:'{CP_MUTED}',fontSize:10}},grid:{{vertLines:{{color:'rgba(0,240,255,0.06)'}},horzLines:{{color:'rgba(0,240,255,0.06)'}}}},rightPriceScale:{{borderVisible:false}},timeScale:{{borderVisible:false,timeVisible:true,secondsVisible:false}},crosshair:{{mode:0}}}});
+        const chart=LightweightCharts.createChart(el,{{width:el.clientWidth,height:152,layout:{{background:{{type:'solid',color:'#04060b'}},textColor:'{CP_MUTED}',fontSize:9}},grid:{{vertLines:{{visible:false}},horzLines:{{color:'rgba(0,240,255,0.06)'}}}},rightPriceScale:{{borderVisible:false}},timeScale:{{borderVisible:false,timeVisible:true,secondsVisible:false}},crosshair:{{mode:0}}}});
         const cs=chart.addCandlestickSeries({{upColor:'{CP_TEAL}',downColor:'{CP_RED}',borderUpColor:'{CP_TEAL}',borderDownColor:'{CP_RED}',wickUpColor:'{CP_TEAL}',wickDownColor:'{CP_RED}'}});
         cs.setData({json.dumps(candles)});
-        chart.addLineSeries({{color:'{CP_YELLOW}',lineWidth:1.5,priceLineVisible:false}}).setData({json.dumps(ema9)});
-        chart.addLineSeries({{color:'{CP_CYAN}',lineWidth:1.2,priceLineVisible:false}}).setData({json.dumps(ema21)});
+        chart.addLineSeries({{color:'{CP_YELLOW}',lineWidth:1.4,priceLineVisible:false}}).setData({json.dumps(ema9)});
         chart.timeScale().fitContent();
         window.addEventListener('resize',()=>chart.applyOptions({{width:el.clientWidth}}));
       </script>
     </body></html>
     """
-    components.html(html, height=212)
+    components.html(html, height=158)
 
 
 # --- 00: Top Cyber Header (Muar Weather + Clock + Session) ---
@@ -1212,15 +1204,15 @@ st.markdown(
 
 # --- 08: Chart ---
 section_bar("08", "Chart", f"{mt5_symbol} · {timeframe.upper()} · {candle_model_now['model']}", now_epoch=now_epoch)
-render_cyber_chart(df, mt5_digits, bar_secs)
+render_slim_lite_chart(df, mt5_digits, bar_secs)
 
-# --- 09: AI Summary (Clickable Market Tabs) ---
+# --- 09: AI Summary (Compact 1-Row 3-Pill Selector + Larger Context) ---
 tabs_data = build_market_tabs_data(timeframe, risk_profile, account_mode, news_bias, epoch_5m)
 section_bar("09", "AI Summary", target_epoch=next_sum_epoch, prefix="SYNC", now_epoch=now_epoch)
 
 tab_key = st.segmented_control(
     "Summary Market Tab", list(ASSETS.keys()), default=asset_key, key="summary_market_tab",
-    format_func=lambda k: f"{ASSETS[k]['icon']} {ASSETS[k]['mt5_symbol']} · {tabs_data[k]['action']}",
+    format_func=lambda k: f"{ASSETS[k]['icon']} {ASSETS[k]['mt5_symbol']} {tabs_data[k]['action']}",
     width="stretch", label_visibility="collapsed",
 ) or asset_key
 
