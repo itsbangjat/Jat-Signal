@@ -9,14 +9,14 @@ import requests
 import streamlit as st
 import streamlit.components.v1 as components
 
-APP_VERSION = "v2.8-alpha"
+APP_VERSION = "v2.9-alpha"
 MYT = timezone(timedelta(hours=8))
 FALLBACK_FX = 4.1834
 FIXED_RELEARN_WINDOW = 160
 LEARNING_TTL = 1800  # 30-minute AI learning cycle
 
 st.set_page_config(
-    page_title="J.A.T Ai Signal · v2.8-alpha",
+    page_title="J.A.T Ai Signal · v2.9-alpha",
     page_icon="⚡",
     layout="centered",
     initial_sidebar_state="collapsed",
@@ -27,19 +27,19 @@ ASSETS = {
         "label": "Gold", "ticker": "GC=F", "tv_symbol": "OANDA:XAUUSD",
         "mt5_symbol": "XAUUSD", "mt5_digits": 2, "mt5_point": 0.01, "mt5_spread_pts": 25,
         "accent": "#fcee0a", "icon": "🥇", "session_mode": "futures_cme",
-        "pip_size": 0.1, "base": 2680.0, "crypto": False,
+        "pip_size": 0.1, "base": 2680.00, "crypto": False,
     },
     "BITCOIN": {
         "label": "Bitcoin", "ticker": "BTC-USD", "tv_symbol": "BINANCE:BTCUSDT",
         "mt5_symbol": "BTCUSD", "mt5_digits": 2, "mt5_point": 0.01, "mt5_spread_pts": 1800,
         "accent": "#fcee0a", "icon": "₿", "session_mode": "crypto_24_7",
-        "pip_size": 1.0, "base": 94500.0, "crypto": True,
+        "pip_size": 1.0, "base": 94500.00, "crypto": True,
     },
     "OIL": {
         "label": "Oil", "ticker": "CL=F", "tv_symbol": "TVC:USOIL",
         "mt5_symbol": "USOIL", "mt5_digits": 2, "mt5_point": 0.01, "mt5_spread_pts": 5,
         "accent": "#fcee0a", "icon": "🛢️", "session_mode": "futures_cme",
-        "pip_size": 0.01, "base": 71.4, "crypto": False,
+        "pip_size": 0.01, "base": 71.40, "crypto": False,
     },
 }
 
@@ -76,12 +76,13 @@ INDICATOR_COLS = [
 ]
 
 
-def round_mt5(val: float, digits: int) -> float:
+def round_mt5(val: float, digits: int = 2) -> float:
     return round(float(val), digits)
 
 
-def fmt_mt5(val: float, digits: int) -> str:
-    return f"{float(val):,.{digits}f}"
+def fmt_mt5(val: float, digits: int = 2) -> str:
+    """Exact MT5 chart price format: plain digits + 2 decimals, no thousand commas (e.g. 46465.32)."""
+    return f"{float(val):.{digits}f}"
 
 
 def _fmt_remaining(delta: timedelta) -> str:
@@ -140,24 +141,29 @@ def render_live_ticker(bid_usd, usd_myr, is_cent, accent, mt5_symbol, digits, po
       <style>
         body {{ margin:0; background:transparent; font-family:'JetBrains Mono',monospace; color:{fg}; font-variant-numeric:tabular-nums; }}
         .hud {{ background:{bg}; border-left:3px solid {accent}; border-top:1px solid rgba(252,238,10,0.28); border-right:1px solid rgba(252,238,10,0.16); border-bottom:1px solid rgba(252,238,10,0.16); clip-path:polygon(0 0, calc(100% - 12px) 0, 100% 12px, 100% 100%, 12px 100%, 0 calc(100% - 12px)); padding:8px 12px; }}
-        .top {{ display:flex; justify-content:space-between; align-items:baseline; gap:10px; }}
-        .price {{ font-family:'Orbitron',sans-serif; font-size:1.15rem; font-weight:900; color:#00e5a0; }}
-        .tag {{ font-size:0.58rem; color:{accent}; letter-spacing:0.12em; font-weight:700; }}
+        .top {{ display:flex; justify-content:space-between; align-items:center; gap:10px; }}
+        .tag {{ font-size:0.58rem; color:{accent}; letter-spacing:0.12em; font-weight:700; margin-bottom:2px; }}
+        .mt5-tag {{ display:inline-block; background:#1fa187; color:#04100d; padding:3px 8px; border-radius:2px; line-height:1.15; }}
+        .mt5-px {{ font-size:1.05rem; font-weight:800; letter-spacing:0.02em; display:block; }}
+        .mt5-cd {{ font-size:0.78rem; font-weight:700; opacity:0.92; display:block; }}
         .sub {{ font-size:0.64rem; color:{muted}; text-align:right; }}
-        .mt5-ba {{ margin-top:4px; display:flex; justify-content:space-between; gap:8px; font-size:0.62rem; color:{muted}; }}
+        .mt5-ba {{ margin-top:5px; display:flex; justify-content:space-between; gap:8px; font-size:0.62rem; color:{muted}; }}
         .bar {{ margin-top:5px; display:flex; align-items:center; gap:8px; font-size:0.6rem; color:{muted}; }}
         .track {{ flex:1; height:3px; background:{track}; overflow:hidden; }}
-        .fill {{ height:100%; width:0%; background:{accent}; }}
+        .fill {{ height:100%; width:0%; background:#1fa187; }}
       </style>
     </head><body>
       <div class="hud">
         <div class="top">
           <div>
-            <div class="tag">// MT5 {mt5_symbol} BID ({digits}D)</div>
-            <div id="p" class="price">{fmt_mt5(bid_usd, digits)}</div>
+            <div class="tag">// MT5 {mt5_symbol} CHART BID</div>
+            <div id="mt5_box" class="mt5-tag">
+              <span id="p" class="mt5-px">{fmt_mt5(bid_usd, digits)}</span>
+              <span id="cd" class="mt5-cd">00:00</span>
+            </div>
           </div>
           <div class="sub">
-            <div id="pm" style="font-weight:700; color:{fg};">≈ RM {(bid_usd * usd_myr):,.2f}</div>
+            <div id="pm" style="font-weight:700; color:{fg};">≈ RM {(bid_usd * usd_myr):.2f}</div>
             <div>{"USC ¢ MODE" if is_cent else "USD $ MODE"}</div>
           </div>
         </div>
@@ -169,22 +175,23 @@ def render_live_ticker(bid_usd, usd_myr, is_cent, accent, mt5_symbol, digits, po
         <div class="bar">
           <span>{tf_str.upper()}</span>
           <div class="track"><div id="bar" class="fill"></div></div>
-          <span id="cd" style="color:{fg}; font-weight:700; min-width:52px; text-align:right;">--:--</span>
+          <span style="color:{fg}; font-weight:700;">MT5 {digits}D</span>
         </div>
       </div>
       <script>
         const base={bid_usd}, fx={usd_myr}, step={tick_step}, barSec={bar_secs}, digits={digits}, spr={spread_price};
         let cur=base;
-        function fmtN(v){{ return v.toLocaleString("en-US",{{minimumFractionDigits:digits,maximumFractionDigits:digits}}); }}
+        function fmtMT5(v){{ return Number(v).toFixed(digits); }}
         setInterval(()=>{{
           const d=(Math.random()-0.495)*step;
           cur=Math.max(base*0.992,Math.min(base*1.008,cur+d));
-          const pe=document.getElementById("p");
-          pe.textContent=fmtN(cur);
-          pe.style.color=d>=0?"#00e5a0":"#ff2a6d";
-          document.getElementById("bid").textContent=fmtN(cur);
-          document.getElementById("ask").textContent=fmtN(cur + spr);
-          document.getElementById("pm").textContent="≈ RM "+(cur*fx).toLocaleString("en-US",{{minimumFractionDigits:2,maximumFractionDigits:2}});
+          const box=document.getElementById("mt5_box");
+          document.getElementById("p").textContent=fmtMT5(cur);
+          box.style.background=d>=0?"#1fa187":"#e11d48";
+          box.style.color=d>=0?"#04100d":"#ffffff";
+          document.getElementById("bid").textContent=fmtMT5(cur);
+          document.getElementById("ask").textContent=fmtMT5(cur + spr);
+          document.getElementById("pm").textContent="≈ RM "+(cur*fx).toFixed(2);
         }},900);
         function tick(){{
           const now=Math.floor(Date.now()/1000), el=now%barSec, rem=barSec-el;
@@ -196,7 +203,7 @@ def render_live_ticker(bid_usd, usd_myr, is_cent, accent, mt5_symbol, digits, po
       </script>
     </body></html>
     """
-    components.html(html, height=96)
+    components.html(html, height=108)
 
 
 def render_signal_timer_js(start_epoch_ms: int, label_color: str, is_light: bool):
@@ -550,7 +557,6 @@ def learn_30m_matrix(active_key: str, tf: str, risk_key: str, news_bias_val: flo
                 h_r = r_preset["horizon"]
                 m_r = r_preset["atr_mult"]
                 atr_safe = d_scan["ATR"].replace(0, np.nan)
-                # Spread-adjusted forward edge in R units for MT5 execution
                 fwd_r = ((d_scan["Close"].shift(-h_r) - d_scan["Close"]).abs() - spread_px_k) / (atr_safe * m_r)
                 fwd_dir = (d_scan["Close"].shift(-h_r) - d_scan["Close"]) / (atr_safe * m_r)
                 pool = [s for s in STRATEGY_NAMES if s.startswith("Scalp")] + STRATEGY_NAMES if rk == "Scalper" else STRATEGY_NAMES
@@ -770,7 +776,7 @@ st.markdown(
     <div class="cp-hdr">
         <div>
             <div class="cp-brand">J.A.T // <span style="color:var(--cp-yellow);">AI SIGNAL</span></div>
-            <div class="cp-ver">{APP_VERSION} · MT5 ALL-MARKET ENGINE · {theme_mode.upper()}</div>
+            <div class="cp-ver">{APP_VERSION} · MT5 EXACT FORMAT (00000.00) · {theme_mode.upper()}</div>
         </div>
         <div class="cp-live">● MT5 30M AI</div>
     </div>
@@ -894,7 +900,6 @@ def compute_current_signal_state():
     if tracker_key not in tracker or tracker[tracker_key]["signal"] != signal:
         tracker[tracker_key] = {"signal": signal, "start_epoch_ms": int(time.time() * 1000)}
 
-    # Refine entry pullback distance by volatility regime (ADX & ATR)
     adx_scale = 0.82 if adx_now >= 30 else (1.15 if adx_now < 20 else 1.0)
     raw_sl_d = max(mt5_point * 25, cur_atr * atr_sl_mult * adx_scale)
     pull_d = cur_atr * pullback_mult * (0.85 if adx_now >= 28 else 1.05)
