@@ -9,14 +9,14 @@ import requests
 import streamlit as st
 import streamlit.components.v1 as components
 
-APP_VERSION = "v2.10-alpha"
+APP_VERSION = "v2.11-alpha"
 MYT = timezone(timedelta(hours=8))
 FALLBACK_FX = 4.1834
 FIXED_RELEARN_WINDOW = 160
 LEARNING_TTL = 1800  # 30-minute AI learning cycle
 
 st.set_page_config(
-    page_title="Multi-Market Signal · v2.10-alpha",
+    page_title="Multi-Market Signal · v2.11-alpha",
     page_icon="⚡",
     layout="centered",
     initial_sidebar_state="collapsed",
@@ -81,21 +81,17 @@ def round_mt5(val: float, digits: int = 2) -> float:
 
 
 def fmt_mt5(val: float, digits: int = 2) -> str:
-    """Exact MT5 chart/quotes price format: plain digits + 2 decimals, no commas (e.g. 3658.03)."""
+    """Exact MT5 price format: plain digits + 2 decimals, no thousand commas."""
     return f"{float(val):.{digits}f}"
 
 
 def fmt_mt5_mobile(val: float, digits: int = 2, color: str = "inherit", scale: float = 1.0) -> str:
-    """MT5 mobile Quotes typography: smaller integer + dot, larger last 2 decimals."""
+    """Old-style uniform MT5 readout without bolded fractional digits."""
     s = fmt_mt5(val, digits)
-    if "." in s:
-        head, tail = s.split(".", 1)
-        return (
-            f"<span style='color:{color};font-family:JetBrains Mono,monospace;font-variant-numeric:tabular-nums;'>"
-            f"<span style='font-size:{0.76 * scale:.2f}em;font-weight:600;'>{head}.</span>"
-            f"<span style='font-size:{1.12 * scale:.2f}em;font-weight:800;'>{tail}</span></span>"
-        )
-    return f"<span style='color:{color};font-weight:800;'>{s}</span>"
+    return (
+        f"<span style='color:{color};font-family:JetBrains Mono,monospace;"
+        f"font-variant-numeric:tabular-nums;font-size:{scale:.2f}em;font-weight:700;'>{s}</span>"
+    )
 
 
 def _fmt_remaining(delta: timedelta) -> str:
@@ -139,86 +135,81 @@ def hud_label(code: str, title: str, meta: str = ""):
     )
 
 
-def render_live_ticker(bid_usd, low_usd, high_usd, usd_myr, is_cent, accent, mt5_symbol, digits, point_sz, spread_pts, tf_str, bar_secs, light_mode: bool):
-    bg = "linear-gradient(135deg, rgba(255,255,255,0.96), rgba(241,245,249,0.96))" if light_mode else "linear-gradient(135deg, rgba(13,18,30,0.96), rgba(6,9,16,0.98))"
+def render_live_ticker(
+    bid_usd, low_usd, high_usd, accent, mt5_symbol, digits,
+    point_sz, spread_pts, tf_str, bar_secs, source_tag, light_mode: bool,
+):
+    bg = (
+        "linear-gradient(135deg, rgba(255,255,255,0.97), rgba(241,245,249,0.97))"
+        if light_mode
+        else "linear-gradient(135deg, rgba(13,18,30,0.97), rgba(6,9,16,0.99))"
+    )
     fg = "#0b1120" if light_mode else "#e6edf7"
     muted = "#475569" if light_mode else "#8b9bb4"
     track = "rgba(15,23,42,0.14)" if light_mode else "rgba(252,238,10,0.16)"
-    tick_step = max(bid_usd * 0.00015, point_sz)
-    spread_price = spread_pts * point_sz
-    ask_init = bid_usd + spread_price
+    ask_price = bid_usd + spread_pts * point_sz
+    bid_str = fmt_mt5(bid_usd, digits)
+    ask_str = fmt_mt5(ask_price, digits)
+    low_str = fmt_mt5(low_usd, digits)
+    high_str = fmt_mt5(high_usd, digits)
 
     html = f"""
     <!DOCTYPE html><html><head>
-      <link href="https://fonts.googleapis.com/css2?family=Orbitron:wght@700;900&family=JetBrains+Mono:wght@600;700;800&display=swap" rel="stylesheet">
+      <link href="https://fonts.googleapis.com/css2?family=Orbitron:wght@700;900&family=JetBrains+Mono:wght@600;700&display=swap" rel="stylesheet">
       <style>
         body {{ margin:0; background:transparent; font-family:'JetBrains Mono',monospace; color:{fg}; font-variant-numeric:tabular-nums; }}
-        .hud {{ background:{bg}; border-left:3px solid {accent}; border-top:1px solid rgba(252,238,10,0.28); border-right:1px solid rgba(252,238,10,0.16); border-bottom:1px solid rgba(252,238,10,0.16); clip-path:polygon(0 0, calc(100% - 12px) 0, 100% 12px, 100% 100%, 12px 100%, 0 calc(100% - 12px)); padding:8px 12px; }}
-        .top {{ display:flex; justify-content:space-between; align-items:flex-start; gap:10px; }}
-        .tag {{ font-size:0.58rem; color:{accent}; letter-spacing:0.12em; font-weight:700; margin-bottom:2px; }}
-        .qrow {{ display:flex; align-items:baseline; gap:14px; }}
+        .hud {{
+          background:{bg}; border-left:4px solid {accent};
+          border-top:1px solid rgba(252,238,10,0.28); border-right:1px solid rgba(252,238,10,0.16); border-bottom:1px solid rgba(252,238,10,0.16);
+          clip-path:polygon(0 0, calc(100% - 14px) 0, 100% 14px, 100% 100%, 14px 100%, 0 calc(100% - 14px));
+          padding:12px 15px;
+        }}
+        .top {{ display:flex; justify-content:space-between; align-items:flex-start; gap:12px; }}
+        .tag {{ font-size:0.62rem; color:{accent}; letter-spacing:0.12em; font-weight:700; margin-bottom:6px; }}
+        .qrow {{ display:flex; align-items:baseline; gap:24px; }}
         .qcol {{ display:flex; flex-direction:column; }}
-        .qlbl {{ font-size:0.52rem; color:{muted}; letter-spacing:0.08em; }}
-        .qnum {{ line-height:1.05; }}
-        .qnum .int {{ font-size:0.86rem; font-weight:600; }}
-        .qnum .dec {{ font-size:1.22rem; font-weight:800; }}
-        .lh {{ font-size:0.58rem; color:{muted}; margin-top:2px; }}
-        .sub {{ font-size:0.62rem; color:{muted}; text-align:right; }}
-        .mt5-badge {{ display:inline-block; background:#1fa187; color:#04100d; font-size:0.56rem; font-weight:800; padding:1px 6px; border-radius:2px; margin-top:3px; }}
-        .bar {{ margin-top:6px; display:flex; align-items:center; gap:8px; font-size:0.6rem; color:{muted}; }}
-        .track {{ flex:1; height:3px; background:{track}; overflow:hidden; }}
+        .qlbl {{ font-size:0.58rem; color:{muted}; letter-spacing:0.1em; }}
+        .qnum {{ font-size:1.52rem; font-weight:700; line-height:1.12; color:{fg}; }}
+        .qnum.ask {{ color:#1fa187; }}
+        .lh {{ font-size:0.64rem; color:{muted}; margin-top:4px; }}
+        .meta {{ text-align:right; font-size:0.64rem; color:{muted}; line-height:1.5; }}
+        .cd {{ display:inline-block; background:#1fa187; color:#04100d; font-size:0.66rem; font-weight:700; padding:2px 8px; border-radius:2px; margin-top:4px; }}
+        .bar {{ margin-top:10px; display:flex; align-items:center; gap:10px; font-size:0.62rem; color:{muted}; }}
+        .track {{ flex:1; height:4px; background:{track}; overflow:hidden; }}
         .fill {{ height:100%; width:0%; background:#1fa187; }}
       </style>
     </head><body>
       <div class="hud">
         <div class="top">
           <div>
-            <div class="tag">// MT5 MOBILE QUOTES · {mt5_symbol}</div>
+            <div class="tag">// {source_tag} · {mt5_symbol}</div>
             <div class="qrow">
               <div class="qcol">
                 <span class="qlbl">BID</span>
-                <span id="bid_box" class="qnum" style="color:#e6edf7;"></span>
-                <span class="lh">L: {fmt_mt5(low_usd, digits)}</span>
+                <span class="qnum">{bid_str}</span>
+                <span class="lh">L: {low_str}</span>
               </div>
               <div class="qcol">
                 <span class="qlbl">ASK</span>
-                <span id="ask_box" class="qnum" style="color:#e6edf7;"></span>
-                <span class="lh">H: {fmt_mt5(high_usd, digits)}</span>
+                <span class="qnum ask">{ask_str}</span>
+                <span class="lh">H: {high_str}</span>
               </div>
             </div>
           </div>
-          <div class="sub">
-            <div id="pm" style="font-weight:700; color:{fg};">≈ RM {(bid_usd * usd_myr):.2f}</div>
-            <div>SPR {spread_pts} pts</div>
-            <div id="cd_badge" class="mt5-badge">00:00</div>
+          <div class="meta">
+            <div>SPR <b style="color:{fg};">{spread_pts} pts</b></div>
+            <div>{digits} DECIMALS</div>
+            <div id="cd_badge" class="cd">00:00</div>
           </div>
         </div>
         <div class="bar">
           <span>{tf_str.upper()}</span>
           <div class="track"><div id="bar" class="fill"></div></div>
-          <span style="color:{fg}; font-weight:700;">{"USC ¢" if is_cent else "USD $"}</span>
+          <span style="color:{fg}; font-weight:700;">MT5 TICK</span>
         </div>
       </div>
       <script>
-        const base={bid_usd}, fx={usd_myr}, step={tick_step}, barSec={bar_secs}, digits={digits}, spr={spread_price};
-        let cur=base;
-        function renderQ(elId, v, col){{
-          const s = Number(v).toFixed(digits);
-          const parts = s.split(".");
-          const el = document.getElementById(elId);
-          el.style.color = col;
-          el.innerHTML = `<span class="int">${{parts[0]}}.</span><span class="dec">${{parts[1]||""}}</span>`;
-        }}
-        renderQ("bid_box", base, "#e6edf7");
-        renderQ("ask_box", base + spr, "#e6edf7");
-        setInterval(()=>{{
-          const d=(Math.random()-0.495)*step;
-          cur=Math.max(base*0.992,Math.min(base*1.008,cur+d));
-          const col = d>=0 ? "#1fa187" : "#ef4444";
-          renderQ("bid_box", cur, col);
-          renderQ("ask_box", cur + spr, col);
-          document.getElementById("pm").textContent="≈ RM "+(cur*fx).toFixed(2);
-        }},900);
+        const barSec={bar_secs};
         function tick(){{
           const now=Math.floor(Date.now()/1000), el=now%barSec, rem=barSec-el;
           document.getElementById("bar").style.width=Math.min(100,(el/barSec)*100).toFixed(1)+"%";
@@ -230,7 +221,7 @@ def render_live_ticker(bid_usd, low_usd, high_usd, usd_myr, is_cent, accent, mt5
       </script>
     </body></html>
     """
-    components.html(html, height=112)
+    components.html(html, height=136)
 
 
 def render_signal_timer_js(start_epoch_ms: int, label_color: str, is_light: bool):
@@ -307,7 +298,7 @@ c_sl = "#e11d48" if is_light_ui else "#ff2a6d"
 
 st.markdown(
     f"""
-    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;600;700&family=Orbitron:wght@600;800;900&family=JetBrains+Mono:wght@500;700;800&display=swap" rel="stylesheet">
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;600;700&family=Orbitron:wght@600;800;900&family=JetBrains+Mono:wght@500;700&display=swap" rel="stylesheet">
     <style>
         .stApp {{
             --cp-bg: radial-gradient(circle at 8% 0%, rgba(252, 238, 10, 0.09) 0%, transparent 40%),
@@ -332,16 +323,9 @@ st.markdown(
         .cp-gap-down {{ height: 6px; margin-bottom: 4px; }}
         .cp-brand {{ font-family:'Orbitron',sans-serif; font-size:0.95rem; font-weight:900; letter-spacing:0.06em; }}
         .cp-ver {{ font-family:'JetBrains Mono',monospace; font-size:0.58rem; color:var(--cp-yellow); letter-spacing:0.08em; }}
-        .cp-live {{ display:inline-flex; align-items:center; gap:5px; font-family:'JetBrains Mono',monospace; font-size:0.62rem; font-weight:800; color:#00e5a0; background:rgba(0,229,160,0.12); border:1px solid #00e5a0; padding:2px 8px; letter-spacing:0.08em; }}
-        .cp-dot {{ width:6px; height:6px; border-radius:50%; background:#00e5a0; }}
-        .cp-sess {{ display:flex; justify-content:space-between; align-items:center; background:var(--cp-panel); border:1px solid var(--cp-line); padding:5px 10px; margin-bottom:5px; font-family:'JetBrains Mono',monospace; font-size:0.63rem; color:var(--cp-muted); }}
-        .cp-quotes {{ display:grid; grid-template-columns:repeat(3,1fr); gap:5px; margin-bottom:6px; font-family:'JetBrains Mono',monospace; }}
-        @media (max-width:600px) {{ .cp-quotes {{ grid-template-columns:1fr; }} }}
-        .cp-qcard {{ background:var(--cp-panel); border:1px solid var(--cp-line); padding:6px 8px; display:flex; justify-content:space-between; align-items:center; }}
-        .cp-qsym {{ font-size:0.64rem; font-weight:800; color:var(--cp-ink); }}
-        .cp-qlh {{ font-size:0.52rem; color:var(--cp-muted); }}
-        .cp-qba {{ text-align:right; line-height:1.15; }}
-        .cp-sec {{ display:flex; align-items:baseline; gap:7px; margin:10px 0 4px 0; }}
+        .cp-live {{ font-family:'JetBrains Mono',monospace; font-size:0.6rem; font-weight:700; color:var(--cp-yellow); border:1px solid var(--cp-yellow); padding:2px 7px; letter-spacing:0.08em; }}
+        .cp-sess {{ display:flex; justify-content:space-between; align-items:center; background:var(--cp-panel); border:1px solid var(--cp-line); padding:5px 10px; margin-bottom:6px; font-family:'JetBrains Mono',monospace; font-size:0.63rem; color:var(--cp-muted); }}
+        .cp-sec {{ display:flex; align-items:baseline; gap:7px; margin:11px 0 4px 0; }}
         .cp-code {{ font-family:'JetBrains Mono',monospace; font-size:0.6rem; font-weight:700; color:var(--cp-yellow); }}
         .cp-title {{ font-family:'Orbitron',sans-serif; font-size:0.65rem; font-weight:800; letter-spacing:0.1em; text-transform:uppercase; }}
         .cp-meta {{ margin-left:auto; font-family:'JetBrains Mono',monospace; font-size:0.56rem; color:var(--cp-muted); }}
@@ -365,19 +349,19 @@ st.markdown(
         .cp-lvl-tp {{ border-color:rgba(0,229,160,0.35); }}
         .cp-lvl-sl {{ border-color:rgba(255,42,109,0.35); }}
         .cp-lvl-k {{ font-family:'JetBrains Mono',monospace; font-size:0.54rem; color:var(--cp-muted); letter-spacing:0.08em; }}
-        .cp-lvl-v {{ font-family:'JetBrains Mono',monospace; font-size:0.82rem; font-weight:700; margin-top:1px; }}
+        .cp-lvl-v {{ font-family:'JetBrains Mono',monospace; font-size:0.84rem; font-weight:700; margin-top:1px; }}
         .cp-lvl-s {{ font-family:'JetBrains Mono',monospace; font-size:0.54rem; color:var(--cp-muted); }}
         .cp-perf {{ display:grid; grid-template-columns:repeat(6,1fr); gap:5px; margin:3px 0 8px 0; }}
         @media (max-width:560px) {{ .cp-perf {{ grid-template-columns:repeat(3,1fr); }} }}
         .cp-cell {{ background:var(--cp-panel); border:1px solid var(--cp-line); padding:6px 4px; text-align:center; font-family:'JetBrains Mono',monospace; }}
         .cp-cell-k {{ font-size:0.54rem; color:var(--cp-muted); letter-spacing:0.08em; }}
-        .cp-cell-v {{ font-size:0.86rem; font-weight:800; margin-top:1px; }}
+        .cp-cell-v {{ font-size:0.86rem; font-weight:700; margin-top:1px; }}
         .cp-trend {{ background:var(--cp-panel); border-left:3px solid var(--cp-yellow); border-top:1px solid var(--cp-line); border-right:1px solid var(--cp-line); border-bottom:1px solid var(--cp-line); padding:6px 10px; margin:4px 0 6px 0; font-family:'JetBrains Mono',monospace; font-size:0.62rem; color:var(--cp-muted); }}
         .cp-conds {{ display:grid; grid-template-columns:repeat(3,1fr); gap:5px; margin-bottom:8px; }}
         @media (max-width:560px) {{ .cp-conds {{ grid-template-columns:repeat(2,1fr); }} }}
         .cp-cond {{ background:var(--cp-panel); border:1px solid var(--cp-line); padding:7px 9px; }}
         .cp-cond-k {{ font-family:'JetBrains Mono',monospace; font-size:0.55rem; color:var(--cp-muted); letter-spacing:0.08em; }}
-        .cp-cond-v {{ font-family:'JetBrains Mono',monospace; font-size:0.84rem; font-weight:800; margin-top:1px; }}
+        .cp-cond-v {{ font-family:'JetBrains Mono',monospace; font-size:0.84rem; font-weight:700; margin-top:1px; }}
         .cp-cond-s {{ font-size:0.59rem; color:var(--cp-muted); margin-top:1px; }}
         .cp-order {{ display:flex; justify-content:space-between; align-items:center; gap:8px; background:var(--cp-panel); border:1px solid var(--cp-line); padding:7px 10px; margin-bottom:5px; }}
         .cp-badge {{ font-family:'JetBrains Mono',monospace; font-size:0.58rem; font-weight:700; padding:2px 6px; border:1px solid currentColor; }}
@@ -405,16 +389,18 @@ st.markdown(
 
 
 @st.cache_data(ttl=25, show_spinner=False)
-def fetch_candles(key: str, tf: str) -> pd.DataFrame:
+def fetch_candles(key: str, tf: str) -> tuple[pd.DataFrame, str]:
     cfg = ASSETS[key]
     interval, rng, _, _ = TF_CFG[tf]
     rows = []
+    source_tag = "MT5 FEED"
     try:
         if cfg["crypto"]:
             b_tf = {"1m": "1m", "5m": "5m", "15m": "15m", "1h": "1h", "1d": "1d"}[tf]
             r = requests.get("https://api.binance.com/api/v3/klines", params={"symbol": "BTCUSDT", "interval": b_tf, "limit": 260}, timeout=6)
             r.raise_for_status()
             rows = [{"Open": float(x[1]), "High": float(x[2]), "Low": float(x[3]), "Close": float(x[4]), "Vol": float(x[5])} for x in r.json()]
+            source_tag = "MT5 · BINANCE"
         else:
             r = requests.get(
                 f"https://query1.finance.yahoo.com/v8/finance/chart/{quote(cfg['ticker'])}",
@@ -426,6 +412,7 @@ def fetch_candles(key: str, tf: str) -> pd.DataFrame:
             for o, h, l, c, v in zip(q["open"], q["high"], q["low"], q["close"], vols):
                 if None not in (o, h, l, c):
                     rows.append({"Open": float(o), "High": float(h), "Low": float(l), "Close": float(c), "Vol": float(v or 1.0)})
+            source_tag = "MT5 · YAHOO"
     except Exception:
         rows = []
 
@@ -438,11 +425,12 @@ def fetch_candles(key: str, tf: str) -> pd.DataFrame:
             o, c = cur, max(base * 0.7, cur + step)
             rows.append({"Open": o, "High": max(o, c) + base * 0.001, "Low": min(o, c) - base * 0.001, "Close": c, "Vol": 100.0 + (i % 15) * 12.0})
             cur = c
+        source_tag = "MT5 · CACHE"
     df_out = pd.DataFrame(rows[-260:])
     digits = cfg["mt5_digits"]
     for col in ("Open", "High", "Low", "Close"):
         df_out[col] = df_out[col].astype(float).round(digits)
-    return df_out
+    return df_out, source_tag
 
 
 @st.cache_data(ttl=180, show_spinner=False)
@@ -583,7 +571,8 @@ def learn_30m_matrix(active_key: str, tf: str, risk_key: str, news_bias_val: flo
     for k, cfg_k in ASSETS.items():
         spread_px_k = cfg_k["mt5_spread_pts"] * cfg_k["mt5_point"]
         for tf_scan in TIMEFRAMES:
-            d_scan = compute_indicators(fetch_candles(k, tf_scan))
+            c_scan, _ = fetch_candles(k, tf_scan)
+            d_scan = compute_indicators(c_scan)
             if k == active_key:
                 mtf_biases.append(float(np.sign(float(d_scan["EMA_Spread"].iloc[-1]) + 0.002 * (float(d_scan["RSI"].iloc[-1]) - 50.0) / 50.0)))
             for rk, r_preset in RISK_PRESETS.items():
@@ -628,7 +617,8 @@ def learn_30m_matrix(active_key: str, tf: str, risk_key: str, news_bias_val: flo
         (active_key, tf, risk_key, "USD $"), (STRATEGY_NAMES[0], 50.0, "EMA_Spread")
     )
 
-    df = compute_indicators(fetch_candles(active_key, tf))
+    c_active, _ = fetch_candles(active_key, tf)
+    df = compute_indicators(c_active)
     win = df.tail(FIXED_RELEARN_WINDOW).copy()
     horizon = RISK_PRESETS[risk_key]["horizon"]
     fwd_ret = (win["Close"].shift(-horizon) - win["Close"]) / win["Close"].replace(0, np.nan)
@@ -779,7 +769,8 @@ def build_orders_for_tf_risk(df: pd.DataFrame, asset_key: str, tf: str, risk_key
 def build_all_tf_risk_orders(asset_key: str, close_sig: tuple):
     rows = []
     for tf_k in TIMEFRAMES:
-        d_tf = compute_indicators(fetch_candles(asset_key, tf_k))
+        c_tf, _ = fetch_candles(asset_key, tf_k)
+        d_tf = compute_indicators(c_tf)
         for r_k in RISK_PRESETS:
             rows.extend(build_orders_for_tf_risk(d_tf, asset_key, tf_k, r_k))
     return pd.DataFrame(rows)
@@ -803,15 +794,15 @@ def render_tradingview(sym, interval, tv_theme_mode: str):
     components.html(html, height=350)
 
 
-# --- Header + LIVE Badge ---
+# --- Header (Old Style + Multi-Market Signal + LIVE Badge) ---
 st.markdown(
     f"""
     <div class="cp-hdr">
         <div>
-            <div class="cp-brand">Multi-Market Signal</div>
-            <div class="cp-ver">{APP_VERSION} · MT5 MOBILE QUOTES · {theme_mode.upper()}</div>
+            <div class="cp-brand">J.A.T // <span style="color:var(--cp-yellow);">Multi-Market Signal</span></div>
+            <div class="cp-ver">{APP_VERSION} · MT5 TICK FORMAT · {theme_mode.upper()}</div>
         </div>
-        <div class="cp-live"><span class="cp-dot"></span>LIVE</div>
+        <div class="cp-live">● LIVE</div>
     </div>
     <div class="cp-gap-down"></div>
     """,
@@ -830,28 +821,6 @@ st.markdown(
     """,
     unsafe_allow_html=True,
 )
-
-# --- MT5 Mobile Quotes Strip (XAUUSD / BTCUSD / USOIL) ---
-tf_for_quotes = st.session_state.get("tf_selector", "1m") or "1m"
-quote_cards = []
-for k_q, cfg_q in ASSETS.items():
-    df_q = fetch_candles(k_q, tf_for_quotes)
-    d_q = cfg_q["mt5_digits"]
-    spr_q = cfg_q["mt5_spread_pts"] * cfg_q["mt5_point"]
-    bid_q = round_mt5(float(df_q["Close"].iloc[-1]), d_q)
-    ask_q = round_mt5(bid_q + spr_q, d_q)
-    lo_q = round_mt5(float(df_q["Low"].min()), d_q)
-    hi_q = round_mt5(float(df_q["High"].max()), d_q)
-    chg_q = bid_q - float(df_q["Open"].iloc[-1])
-    col_q = "#00e5a0" if chg_q >= 0 else "#ef4444"
-    quote_cards.append(
-        f"<div class='cp-qcard'>"
-        f"<div><div class='cp-qsym'>{cfg_q['icon']} {cfg_q['mt5_symbol']}</div>"
-        f"<div class='cp-qlh'>L: {fmt_mt5(lo_q, d_q)} · H: {fmt_mt5(hi_q, d_q)}</div></div>"
-        f"<div class='cp-qba'>{fmt_mt5_mobile(bid_q, d_q, col_q, 0.85)} &nbsp; {fmt_mt5_mobile(ask_q, d_q, col_q, 0.85)}</div>"
-        f"</div>"
-    )
-st.markdown(f"<div class='cp-quotes'>{''.join(quote_cards)}</div>", unsafe_allow_html=True)
 
 # --- Separated Selector Sections ---
 hud_label("01", "Market")
@@ -886,7 +855,6 @@ mt5_digits = asset_cfg["mt5_digits"]
 mt5_point = asset_cfg["mt5_point"]
 mt5_spread_pts = asset_cfg["mt5_spread_pts"]
 mt5_spread_px = mt5_spread_pts * mt5_point
-is_cent = account_mode == "USC ¢"
 p = RISK_PRESETS[risk_profile]
 _, atr_sl_mult, risk_reward, conf_threshold, _, pullback_mult = (
     p["risk_pct"], p["atr_mult"], p["rr"], p["conf"], p["horizon"], p["pullback"]
@@ -898,8 +866,7 @@ now_epoch = int(time.time())
 epoch_30m = now_epoch // LEARNING_TTL
 next_learn_mins = max(1, int(((epoch_30m + 1) * LEARNING_TTL - now_epoch) // 60))
 
-usd_myr = fetch_fx()
-raw_df = fetch_candles(asset_key, timeframe)
+raw_df, feed_source_tag = fetch_candles(asset_key, timeframe)
 df = compute_indicators(raw_df)
 close_tail = tuple(np.round(df["Close"].tail(12).values, mt5_digits))
 
@@ -1003,11 +970,11 @@ def compute_current_signal_state():
 
 @st.fragment(run_every=run_every_val)
 def live_feed_section():
-    hud_label("05", "Live Feed", f"MT5 {mt5_symbol} · {timeframe.upper()}")
+    hud_label("05", "Live Feed", f"{feed_source_tag} · {timeframe.upper()}")
     render_live_ticker(
-        bid_price, low_price, high_price, usd_myr, is_cent, asset_cfg["accent"],
+        bid_price, low_price, high_price, asset_cfg["accent"],
         mt5_symbol, mt5_digits, mt5_point, mt5_spread_pts,
-        timeframe, bar_secs, is_light_ui,
+        timeframe, bar_secs, feed_source_tag, is_light_ui,
     )
 
 
@@ -1030,7 +997,7 @@ def signal_section():
             </div>
         </div>
         <div class="cp-golden">
-            <span>★ GOLDEN ({sig['quote_side']}): {fmt_mt5_mobile(sig['golden_entry'], mt5_digits, c_yellow, 0.92)} · NORMAL: {fmt_mt5_mobile(sig['normal_entry'], mt5_digits, c_yellow, 0.92)}</span>
+            <span>★ GOLDEN ({sig['quote_side']}): {fmt_mt5_mobile(sig['golden_entry'], mt5_digits, c_yellow, 0.96)} · NORMAL: {fmt_mt5_mobile(sig['normal_entry'], mt5_digits, c_yellow, 0.96)}</span>
             <span style="color:var(--cp-yellow); font-weight:700;">SL {sig['sl_pts']} pts · TP3 {sig['tp3_pts']} pts</span>
         </div>
         <div class="cp-ai-strip">
@@ -1047,12 +1014,12 @@ def signal_section():
         st.markdown(
             f"""
             <div class="cp-levels">
-                <div class="cp-lvl cp-lvl-exec"><div class="cp-lvl-k">GOLDEN</div><div class="cp-lvl-v">{fmt_mt5_mobile(sig['golden_entry'], mt5_digits, c_yellow, 0.95)}</div><div class="cp-lvl-s">MT5 {sig['quote_side']}</div></div>
-                <div class="cp-lvl cp-lvl-exec"><div class="cp-lvl-k">NORMAL</div><div class="cp-lvl-v">{fmt_mt5_mobile(sig['normal_entry'], mt5_digits, c_yellow, 0.95)}</div><div class="cp-lvl-s">MKT {sig['quote_side']}</div></div>
-                <div class="cp-lvl cp-lvl-sl"><div class="cp-lvl-k">SMART SL</div><div class="cp-lvl-v">{fmt_mt5_mobile(sig['sl'], mt5_digits, c_sl, 0.95)}</div><div class="cp-lvl-s">{sl_side} · {sig['sl_pts']}p</div></div>
-                <div class="cp-lvl cp-lvl-tp"><div class="cp-lvl-k">TP1</div><div class="cp-lvl-v">{fmt_mt5_mobile(sig['tp1'], mt5_digits, c_tp, 0.95)}</div><div class="cp-lvl-s">{sig['quote_side']} · 0.5R</div></div>
-                <div class="cp-lvl cp-lvl-tp"><div class="cp-lvl-k">TP2</div><div class="cp-lvl-v">{fmt_mt5_mobile(sig['tp2'], mt5_digits, c_tp, 0.95)}</div><div class="cp-lvl-s">{sig['quote_side']} · {risk_reward}R</div></div>
-                <div class="cp-lvl cp-lvl-tp"><div class="cp-lvl-k">TP3</div><div class="cp-lvl-v">{fmt_mt5_mobile(sig['tp3'], mt5_digits, c_tp, 0.95)}</div><div class="cp-lvl-s">{sig['quote_side']} · {sig['tp3_pts']}p</div></div>
+                <div class="cp-lvl cp-lvl-exec"><div class="cp-lvl-k">GOLDEN</div><div class="cp-lvl-v">{fmt_mt5_mobile(sig['golden_entry'], mt5_digits, c_yellow, 0.98)}</div><div class="cp-lvl-s">MT5 {sig['quote_side']}</div></div>
+                <div class="cp-lvl cp-lvl-exec"><div class="cp-lvl-k">NORMAL</div><div class="cp-lvl-v">{fmt_mt5_mobile(sig['normal_entry'], mt5_digits, c_yellow, 0.98)}</div><div class="cp-lvl-s">MKT {sig['quote_side']}</div></div>
+                <div class="cp-lvl cp-lvl-sl"><div class="cp-lvl-k">SMART SL</div><div class="cp-lvl-v">{fmt_mt5_mobile(sig['sl'], mt5_digits, c_sl, 0.98)}</div><div class="cp-lvl-s">{sl_side} · {sig['sl_pts']}p</div></div>
+                <div class="cp-lvl cp-lvl-tp"><div class="cp-lvl-k">TP1</div><div class="cp-lvl-v">{fmt_mt5_mobile(sig['tp1'], mt5_digits, c_tp, 0.98)}</div><div class="cp-lvl-s">{sig['quote_side']} · 0.5R</div></div>
+                <div class="cp-lvl cp-lvl-tp"><div class="cp-lvl-k">TP2</div><div class="cp-lvl-v">{fmt_mt5_mobile(sig['tp2'], mt5_digits, c_tp, 0.98)}</div><div class="cp-lvl-s">{sig['quote_side']} · {risk_reward}R</div></div>
+                <div class="cp-lvl cp-lvl-tp"><div class="cp-lvl-k">TP3</div><div class="cp-lvl-v">{fmt_mt5_mobile(sig['tp3'], mt5_digits, c_tp, 0.98)}</div><div class="cp-lvl-s">{sig['quote_side']} · {sig['tp3_pts']}p</div></div>
             </div>
             """,
             unsafe_allow_html=True,
@@ -1150,7 +1117,7 @@ else:
         )
 
 st.markdown(
-    '<div class="cp-foot">Multi-Market Signal // MT5 MOBILE QUOTES — EDUCATIONAL ANALYSIS ONLY</div>',
+    '<div class="cp-foot">J.A.T // Multi-Market Signal — EDUCATIONAL ANALYSIS ONLY</div>',
     unsafe_allow_html=True,
 )
 
