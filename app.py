@@ -9,7 +9,7 @@ import requests
 import streamlit as st
 import streamlit.components.v1 as components
 
-APP_VERSION = "v2.14-alpha"
+APP_VERSION = "v2.15-alpha"
 MYT = timezone(timedelta(hours=8))
 FIXED_RELEARN_WINDOW = 160
 LEARNING_TTL = 1800
@@ -98,33 +98,33 @@ def _fmt_remaining(delta: timedelta) -> str:
     total_mins = max(0, int(delta.total_seconds() // 60))
     days, rem = divmod(total_mins, 1440)
     hours, mins = divmod(rem, 60)
-    return f"{days}d {hours}h {mins}m" if days > 0 else f"{hours}h {mins}m"
+    return f"{days}d {hours}h" if days > 0 else f"{hours}h {mins}m"
 
 
 def get_market_session_simple(mode: str, now_myt: datetime):
     if mode == "crypto_24_7":
-        return "#00e5a0", "24/7", "LIVE"
+        return "#00e5a0", "OPEN · 24/7", "LIVE"
 
     wd = now_myt.weekday()
     day_start = now_myt.replace(hour=0, minute=0, second=0, microsecond=0)
-    open_today = day_start + timedelta(hours=7)
-    close_today = day_start + timedelta(hours=6)
+    open_today = day_start + timedelta(hours=7)      # 07:00 AM
+    close_today = day_start + timedelta(hours=6)     # 06:00 AM
 
-    if wd == 5:
+    if wd == 5:  # Saturday
         if now_myt < close_today:
-            return "#00e5a0", "SAT 06:00", _fmt_remaining(close_today - now_myt)
+            return "#00e5a0", "OPEN · 06:00 AM", _fmt_remaining(close_today - now_myt)
         next_open = day_start + timedelta(days=2, hours=7)
-        return "#ff2a6d", "MON 07:00", _fmt_remaining(next_open - now_myt)
-    if wd == 6:
+        return "#ff2a6d", "CLOSED · MON 07:00 AM", _fmt_remaining(next_open - now_myt)
+    if wd == 6:  # Sunday
         next_open = day_start + timedelta(days=1, hours=7)
-        return "#ff2a6d", "MON 07:00", _fmt_remaining(next_open - now_myt)
+        return "#ff2a6d", "CLOSED · MON 07:00 AM", _fmt_remaining(next_open - now_myt)
     if wd == 0 and now_myt < open_today:
-        return "#ff2a6d", "07:00", _fmt_remaining(open_today - now_myt)
+        return "#ff2a6d", "CLOSED · 07:00 AM", _fmt_remaining(open_today - now_myt)
     if 1 <= wd <= 4 and close_today <= now_myt < open_today:
-        return "#fcee0a", "07:00", _fmt_remaining(open_today - now_myt)
+        return "#fcee0a", "CLOSED · 07:00 AM", _fmt_remaining(open_today - now_myt)
 
     next_close = close_today if now_myt < close_today else (day_start + timedelta(days=1, hours=6))
-    return "#00e5a0", "06:00", _fmt_remaining(next_close - now_myt)
+    return "#00e5a0", "OPEN · 06:00 AM", _fmt_remaining(next_close - now_myt)
 
 
 def hud_label(code: str, title: str, meta: str = ""):
@@ -284,15 +284,14 @@ def render_signal_timer_js(start_epoch_ms: int, label_color: str, is_light: bool
     </head><body>
       <div class="strip">
         <span>UPTIME</span>
-        <span id="sig_t" class="val">00:00:00</span>
+        <span id="sig_t" class="val">12:00:00 AM</span>
       </div>
       <script>
         const startMs={start_epoch_ms};
         function up(){{
-          const e=Math.max(0,Math.floor((Date.now()-startMs)/1000));
-          const h=Math.floor(e/3600),m=Math.floor((e%3600)/60),s=e%60;
-          const p=(n)=>String(n).padStart(2,'0');
-          document.getElementById('sig_t').textContent=`${{p(h)}}:${{p(m)}}:${{p(s)}}`;
+          const d=new Date(startMs);
+          const t=d.toLocaleTimeString('en-US',{{hour:'2-digit',minute:'2-digit',second:'2-digit',hour12:true}});
+          document.getElementById('sig_t').textContent=t;
         }}
         up(); setInterval(up,1000);
       </script>
@@ -350,9 +349,9 @@ st.markdown(
             --cp-bg: radial-gradient(circle at 8% 0%, rgba(252, 238, 10, 0.09) 0%, transparent 40%),
                      radial-gradient(circle at 92% 4%, rgba(252, 238, 10, 0.06) 0%, transparent 35%),
                      linear-gradient(180deg, #070a12 0%, #04060b 100%);
-            --cp-panel: rgba(12, 17, 29, 0.93);
+            --cp-panel: rgba(12, 17, 29, 0.94);
             --cp-ink: #e6edf7; --cp-muted: #8b9bb4;
-            --cp-line: rgba(252, 238, 10, 0.22);
+            --cp-line: rgba(252, 238, 10, 0.24);
             --cp-yellow: #fcee0a; --cp-tp: #00e5a0; --cp-sl: #ff2a6d;
             background: var(--cp-bg); color: var(--cp-ink);
             font-family: 'Inter', sans-serif; font-variant-numeric: tabular-nums;
@@ -360,16 +359,20 @@ st.markdown(
         {mode_css}
         .block-container {{ max-width: 720px; padding: 0.45rem 0.7rem 4.2rem 0.7rem; }}
         .cp-hdr {{
-            display:flex; justify-content:space-between; align-items:center;
-            background: var(--cp-panel); border-left:4px solid var(--cp-yellow);
-            border-bottom:1px solid var(--cp-line); padding:10px 13px;
-            clip-path: polygon(0 0, calc(100% - 16px) 0, 100% 16px, 100% 100%, 0 100%);
+            position:relative; display:flex; justify-content:space-between; align-items:center;
+            background: linear-gradient(90deg, rgba(252,238,10,0.12) 0%, var(--cp-panel) 38%, var(--cp-panel) 100%);
+            border-left:4px solid var(--cp-yellow);
+            border-top:1px solid rgba(252,238,10,0.38);
+            border-bottom:2px solid var(--cp-yellow);
+            padding:10px 13px;
+            box-shadow: 0 0 18px rgba(252,238,10,0.08);
+            clip-path: polygon(0 0, calc(100% - 18px) 0, 100% 18px, 100% 100%, 10px 100%, 0 calc(100% - 10px));
         }}
         .cp-hdr-r {{ display:flex; align-items:center; gap:6px; }}
-        .cp-ver-pill {{ font-family:'JetBrains Mono',monospace; font-size:0.58rem; color:var(--cp-muted); border:1px solid var(--cp-line); padding:2px 6px; }}
+        .cp-ver-pill {{ font-family:'JetBrains Mono',monospace; font-size:0.58rem; font-weight:700; color:var(--cp-ink); background:rgba(255,255,255,0.05); border:1px solid var(--cp-line); padding:2px 6px; }}
         .cp-gap-down {{ height: 6px; margin-bottom: 4px; }}
-        .cp-brand {{ font-family:'Orbitron',sans-serif; font-size:0.92rem; font-weight:900; letter-spacing:0.05em; }}
-        .cp-live {{ font-family:'JetBrains Mono',monospace; font-size:0.58rem; font-weight:700; color:var(--cp-yellow); border:1px solid var(--cp-yellow); padding:2px 7px; letter-spacing:0.08em; }}
+        .cp-brand {{ font-family:'Orbitron',sans-serif; font-size:0.9rem; font-weight:900; letter-spacing:0.06em; text-shadow:0 0 12px rgba(252,238,10,0.22); }}
+        .cp-live {{ font-family:'JetBrains Mono',monospace; font-size:0.58rem; font-weight:700; color:#070a12; background:var(--cp-yellow); padding:2px 7px; letter-spacing:0.08em; }}
         .cp-sess {{ display:flex; justify-content:space-between; align-items:center; background:var(--cp-panel); border:1px solid var(--cp-line); padding:5px 10px; margin-bottom:6px; font-family:'JetBrains Mono',monospace; font-size:0.62rem; color:var(--cp-muted); }}
         .cp-sec {{ display:flex; align-items:baseline; gap:7px; margin:11px 0 4px 0; }}
         .cp-code {{ font-family:'JetBrains Mono',monospace; font-size:0.58rem; font-weight:700; color:var(--cp-yellow); }}
@@ -749,7 +752,7 @@ def build_orders_for_tf_risk(df: pd.DataFrame, asset_key: str, tf: str, risk_key
 
         entry_ts = now_myt - timedelta(seconds=tf_sec * (len(df) - 1 - idx))
         tp1_hit_ts = None
-        hit_ts = entry_ts.strftime("%d %b %H:%M")
+        hit_ts = entry_ts.strftime("%d %b %I:%M %p")
         status = "OPEN"
         exit_p = last_bid if side == "BUY" else last_ask
         r_pnl = None
@@ -760,7 +763,7 @@ def build_orders_for_tf_risk(df: pd.DataFrame, asset_key: str, tf: str, risk_key
             bar_hi_ask = bar_hi_bid + spread_px
             bar_lo_ask = bar_lo_bid + spread_px
             bar_ts = now_myt - timedelta(seconds=tf_sec * (len(df) - 1 - j))
-            ts_str = bar_ts.strftime("%d %b %H:%M")
+            ts_str = bar_ts.strftime("%d %b %I:%M %p")
 
             if side == "BUY":
                 if bar_lo_bid <= sl:
@@ -1011,7 +1014,7 @@ render_live_bid_feed(
 @st.fragment(run_every=run_every_val)
 def signal_section():
     sig = compute_current_signal_state()
-    hud_label("06", "Signal", f"{sig['quote_side']}")
+    hud_label("06", "Signal Indicator", f"{sig['quote_side']}")
 
     st.markdown(
         f"""
@@ -1023,11 +1026,11 @@ def signal_section():
             <div style="text-align:right; font-family:'JetBrains Mono',monospace;">
                 <div style="font-size:0.74rem; font-weight:700; color:var(--cp-yellow);">{sig['confidence']:.1f}% · {golden_score:.0f}/100</div>
                 <div style="font-size:0.58rem; color:var(--cp-ink);">{strategy_name}</div>
-                <div style="font-size:0.54rem; color:var(--cp-muted);">{sig['now_myt'].strftime('%H:%M:%S')}</div>
+                <div style="font-size:0.54rem; color:var(--cp-muted);">{sig['now_myt'].strftime('%I:%M:%S %p')}</div>
             </div>
         </div>
         <div class="cp-golden">
-            <span>★ {fmt_mt5_mobile(sig['golden_entry'], mt5_digits, c_yellow, 0.96)} · MKT {fmt_mt5_mobile(sig['normal_entry'], mt5_digits, c_yellow, 0.96)}</span>
+            <span>★ {fmt_mt5_mobile(sig['golden_entry'], mt5_digits, c_yellow, 0.96)} · ENTRY {fmt_mt5_mobile(sig['normal_entry'], mt5_digits, c_yellow, 0.96)}</span>
             <span style="color:var(--cp-yellow); font-weight:700;">SL {sig['sl_pts']}p · TP3 {sig['tp3_pts']}p</span>
         </div>
         <div class="cp-ai-strip">
@@ -1045,7 +1048,7 @@ def signal_section():
             f"""
             <div class="cp-levels">
                 <div class="cp-lvl cp-lvl-exec"><div class="cp-lvl-k">GOLDEN</div><div class="cp-lvl-v">{fmt_mt5_mobile(sig['golden_entry'], mt5_digits, c_yellow, 0.98)}</div><div class="cp-lvl-s">{sig['quote_side']}</div></div>
-                <div class="cp-lvl cp-lvl-exec"><div class="cp-lvl-k">NORMAL</div><div class="cp-lvl-v">{fmt_mt5_mobile(sig['normal_entry'], mt5_digits, c_yellow, 0.98)}</div><div class="cp-lvl-s">{sig['quote_side']}</div></div>
+                <div class="cp-lvl cp-lvl-exec"><div class="cp-lvl-k">ENTRY</div><div class="cp-lvl-v">{fmt_mt5_mobile(sig['normal_entry'], mt5_digits, c_yellow, 0.98)}</div><div class="cp-lvl-s">{sig['quote_side']}</div></div>
                 <div class="cp-lvl cp-lvl-sl"><div class="cp-lvl-k">SL</div><div class="cp-lvl-v">{fmt_mt5_mobile(sig['sl'], mt5_digits, c_sl, 0.98)}</div><div class="cp-lvl-s">{sl_side} · {sig['sl_pts']}p</div></div>
                 <div class="cp-lvl cp-lvl-tp"><div class="cp-lvl-k">TP1</div><div class="cp-lvl-v">{fmt_mt5_mobile(sig['tp1'], mt5_digits, c_tp, 0.98)}</div><div class="cp-lvl-s">0.5R</div></div>
                 <div class="cp-lvl cp-lvl-tp"><div class="cp-lvl-k">TP2</div><div class="cp-lvl-v">{fmt_mt5_mobile(sig['tp2'], mt5_digits, c_tp, 0.98)}</div><div class="cp-lvl-s">{risk_reward}R</div></div>
