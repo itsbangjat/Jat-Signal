@@ -10,7 +10,7 @@ import requests
 import streamlit as st
 import streamlit.components.v1 as components
 
-APP_VERSION = "v2.24-alpha"
+APP_VERSION = "v2.25-alpha"
 MYT = timezone(timedelta(hours=8))
 FIXED_RELEARN_WINDOW = 160
 SIGNAL_TTL = 600
@@ -302,7 +302,7 @@ def render_live_bid_feed(seed_bid, accent, mt5_symbol, ws_stream, digits, tf_str
     components.html(html, height=106)
 
 
-def render_signal_card_and_timer(symbol, signal, confidence, strategy, start_epoch_ms, label_color, is_light):
+def render_signal_card_and_timer(symbol, signal, confidence, strategy, issued_epoch_ms, label_color, is_light):
     muted = "#475569" if is_light else "#8b9bb4"
     fg = "#0b1120" if is_light else "#e6edf7"
     bg = "rgba(255,255,255,0.95)" if is_light else "rgba(12,17,29,0.94)"
@@ -328,7 +328,7 @@ def render_signal_card_and_timer(symbol, signal, confidence, strategy, start_epo
           display:flex; justify-content:space-between; align-items:center;
           background:{bg}; border-left:2px solid {label_color};
           border-top:1px solid rgba(252,238,10,0.18); border-right:1px solid rgba(252,238,10,0.12); border-bottom:1px solid rgba(252,238,10,0.12);
-          padding:4px 10px; margin-top:4px; font-size:0.58rem; color:{muted};
+          padding:4px 10px; margin-top:3px; font-size:0.58rem; color:{muted};
         }}
         .val {{ color:{label_color}; font-weight:700; letter-spacing:0.05em; }}
       </style>
@@ -341,14 +341,14 @@ def render_signal_card_and_timer(symbol, signal, confidence, strategy, start_epo
           <div id="sig_clk" class="clk">12:00:00 AM</div>
         </div>
       </div>
-      <div class="strip"><span>SIGNAL UPTIME</span><span id="sig_t" class="val">00:00:00</span></div>
+      <div class="strip"><span>SIGNAL UPTIME (10M CYCLE)</span><span id="sig_t" class="val">00:00:00</span></div>
       <script>
-        const startMs={start_epoch_ms};
+        const issuedMs={issued_epoch_ms};
         function up(){{
           document.getElementById('sig_clk').textContent=new Date().toLocaleTimeString('en-US',{{
             timeZone:'Asia/Kuala_Lumpur',hour:'2-digit',minute:'2-digit',second:'2-digit',hour12:true
           }});
-          const sec=Math.max(0,Math.floor((Date.now()-startMs)/1000));
+          const sec=Math.max(0,Math.min(600,Math.floor((Date.now()-issuedMs)/1000)));
           const h=Math.floor(sec/3600),m=Math.floor((sec%3600)/60),s=sec%60;
           const p=(n)=>String(n).padStart(2,'0');
           document.getElementById('sig_t').textContent=`${{p(h)}}:${{p(m)}}:${{p(s)}}`;
@@ -357,7 +357,7 @@ def render_signal_card_and_timer(symbol, signal, confidence, strategy, start_epo
       </script>
     </body></html>
     """
-    components.html(html, height=100)
+    components.html(html, height=99)
 
 
 # --- Sidebar ---
@@ -433,14 +433,14 @@ st.markdown(
         .cp-code {{ font-family:'JetBrains Mono',monospace; font-size:0.58rem; font-weight:700; color:var(--cp-yellow); flex:0 0 auto; }}
         .cp-title {{ font-family:'Orbitron',sans-serif; font-size:0.63rem; font-weight:800; letter-spacing:0.09em; text-transform:uppercase; flex:0 0 auto; }}
         .cp-meta {{ margin-left:auto; font-family:'JetBrains Mono',monospace; font-size:0.56rem; color:var(--cp-muted); white-space:nowrap; }}
-        .cp-levels {{ display:grid; grid-template-columns:repeat(6,1fr); gap:5px; margin:2px 0 6px 0; }}
+        .cp-levels {{ display:grid; grid-template-columns:repeat(6,1fr); gap:2px; margin:2px 0 4px 0; }}
         @media (max-width:640px) {{ .cp-levels {{ grid-template-columns:repeat(3,1fr); }} }}
-        .cp-lvl {{ background:var(--cp-panel); border:1px solid var(--cp-line); padding:7px 4px; text-align:center; }}
+        .cp-lvl {{ background:var(--cp-panel); border:1px solid var(--cp-line); padding:5px 2px; text-align:center; }}
         .cp-lvl-exec {{ border-color:var(--cp-yellow); }}
         .cp-lvl-tp {{ border-color:rgba(0,229,160,0.35); }}
         .cp-lvl-sl {{ border-color:rgba(255,42,109,0.35); }}
-        .cp-lvl-k {{ font-family:'JetBrains Mono',monospace; font-size:0.52rem; color:var(--cp-muted); }}
-        .cp-lvl-v {{ font-family:'JetBrains Mono',monospace; font-size:0.84rem; font-weight:700; margin-top:2px; }}
+        .cp-lvl-k {{ font-family:'JetBrains Mono',monospace; font-size:0.5rem; color:var(--cp-muted); }}
+        .cp-lvl-v {{ font-family:'JetBrains Mono',monospace; font-size:0.82rem; font-weight:700; margin-top:1px; }}
         .cp-wk-grid {{ display:grid; grid-template-columns:repeat(7,1fr); gap:4px; margin:4px 0 6px 0; }}
         @media (max-width:600px) {{ .cp-wk-grid {{ grid-template-columns:repeat(4,1fr); }} }}
         .cp-wk-box {{ background:var(--cp-panel); border:1px solid var(--cp-line); padding:6px 3px; text-align:center; font-family:'JetBrains Mono',monospace; }}
@@ -746,7 +746,6 @@ def evaluate_10m_signal_pack(
     pat_now = float(last["Pattern_Score"])
     e9, e21, e50 = float(last["EMA_9"]), float(last["EMA_21"]), float(last["EMA_50"])
 
-    # Study chart structure + indicator confluence before issuing the 10-minute signal
     chart_score = 0.0
     if e9 > e21 > e50:
         chart_score += 0.08
@@ -1033,7 +1032,7 @@ else:
 hud_label("08", "Chart", f"{mt5_symbol} · {timeframe.upper()}")
 render_slim_chart(df, mt5_digits, bar_secs, is_light_ui)
 
-# --- 09: Ai Summary (Expanded, No Refresh Button) ---
+# --- 09: Ai Summary ---
 summary_data = build_ai_market_summary(asset_key, timeframe, strategy_name, news_bias, ml_up_prob, mtf_align, epoch_5m)
 hud_label("09", "Ai Summary", target_epoch=next_sum_epoch, prefix="REFRESH IN")
 st.markdown(
