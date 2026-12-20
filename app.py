@@ -10,7 +10,7 @@ import requests
 import streamlit as st
 import streamlit.components.v1 as components
 
-APP_VERSION = "v2.39-alpha"
+APP_VERSION = "v2.40-alpha"
 MYT = timezone(timedelta(hours=8))
 FIXED_RELEARN_WINDOW = 160
 SIGNAL_TTL = 600
@@ -260,82 +260,76 @@ def render_live_bid_feed(seed_bid, accent, mt5_symbol, ws_stream, digits, tf_str
         .cp-feed {{
           position:relative;
           background:
-            radial-gradient(ellipse 90% 60% at 15% 0%, rgba(252,238,10,0.14), transparent 60%),
-            repeating-linear-gradient(0deg, rgba(252,238,10,0.025) 0px, rgba(252,238,10,0.025) 1px, transparent 1px, transparent 4px),
+            repeating-linear-gradient(0deg, rgba(255,255,255,0.02) 0px, rgba(255,255,255,0.02) 1px, transparent 1px, transparent 4px),
             linear-gradient(180deg, #090c12 0%, #020305 55%, #000000 100%);
-          border-left:4px solid {CP_YELLOW};
-          border-top:1px solid rgba(252,238,10,0.45);
-          border-right:1px solid rgba(252,238,10,0.16);
-          border-bottom:1px solid rgba(252,238,10,0.22);
+          border-left:4px solid {CP_TEAL};
+          border-top:1px solid rgba(255,255,255,0.12);
+          border-right:1px solid rgba(255,255,255,0.08);
+          border-bottom:1px solid rgba(255,255,255,0.10);
           clip-path:polygon(0 0, calc(100% - 16px) 0, 100% 16px, 100% 100%, 14px 100%, 0 calc(100% - 14px));
           padding:11px 14px 12px 14px;
-          box-shadow:inset 0 1px 0 rgba(252,238,10,0.14);
-          transition:border-left-color 0.16s ease, box-shadow 0.16s ease;
+          transition:border-left-color 0.14s ease;
         }}
-        .cp-feed.is-up {{
-          border-left-color:{CP_TEAL};
-          box-shadow:inset 0 1px 0 rgba(45,212,191,0.22);
-        }}
-        .cp-feed.is-dn {{
-          border-left-color:{CP_SL};
-          box-shadow:inset 0 1px 0 rgba(255,23,68,0.24);
-        }}
+        .cp-feed.is-up {{ border-left-color:{CP_TEAL}; }}
+        .cp-feed.is-dn {{ border-left-color:{CP_SL}; }}
         .top-row {{ display:flex; justify-content:space-between; align-items:flex-start; gap:10px; }}
         .sym {{
           font-family:'Orbitron',sans-serif; font-size:0.72rem; font-weight:800;
-          letter-spacing:0.12em; color:{CP_YELLOW};
+          letter-spacing:0.12em; color:#eef3fa;
         }}
         .price-line {{ display:flex; align-items:baseline; gap:10px; margin-top:4px; }}
         .bid {{
           font-family:'Orbitron',sans-serif; font-size:1.88rem; font-weight:900;
-          line-height:1.08; color:#f4f7fb; letter-spacing:0.02em;
-          transition:color 0.16s ease;
+          line-height:1.08; color:{CP_TEAL}; letter-spacing:0.02em;
+          transition:color 0.14s ease;
         }}
         .cp-feed.is-up .bid {{ color:{CP_TEAL}; }}
         .cp-feed.is-dn .bid {{ color:{CP_SL}; }}
         .delta {{
+          display:none;
           font-size:0.72rem; font-weight:700; letter-spacing:0.05em;
-          padding:2px 7px; border:1px solid rgba(252,238,10,0.32);
-          color:{CP_YELLOW}; background:rgba(252,238,10,0.07);
-          transition:all 0.16s ease;
+          padding:2px 7px;
+          transition:all 0.14s ease;
         }}
         .cp-feed.is-up .delta {{
-          color:{CP_TEAL}; border-color:rgba(45,212,191,0.45); background:rgba(45,212,191,0.10);
+          display:inline-block;
+          color:{CP_TEAL}; border:1px solid rgba(45,212,191,0.45); background:rgba(45,212,191,0.10);
         }}
         .cp-feed.is-dn .delta {{
-          color:{CP_SL}; border-color:rgba(255,23,68,0.48); background:rgba(255,23,68,0.12);
+          display:inline-block;
+          color:{CP_SL}; border:1px solid rgba(255,23,68,0.48); background:rgba(255,23,68,0.12);
         }}
         .cd-pill {{
           font-family:'JetBrains Mono',monospace; font-size:0.78rem; font-weight:700;
-          color:{CP_YELLOW}; background:rgba(0,0,0,0.88);
-          border:1px solid rgba(252,238,10,0.42); padding:5px 10px;
+          color:#eef3fa; background:rgba(0,0,0,0.88);
+          border:1px solid rgba(255,255,255,0.22); padding:5px 10px;
           clip-path:polygon(0 0, calc(100% - 7px) 0, 100% 7px, 100% 100%, 0 100%);
           white-space:nowrap;
         }}
         .bar-wrap {{
           margin-top:10px; display:flex; align-items:center; gap:9px;
-          background:rgba(0,0,0,0.72); border:1px solid rgba(252,238,10,0.18);
+          background:rgba(0,0,0,0.72); border:1px solid rgba(255,255,255,0.10);
           padding:5px 9px;
         }}
         .bar-lbl {{
           font-size:0.62rem; font-weight:700; letter-spacing:0.08em;
-          color:#cbd5e1; white-space:nowrap;
+          color:#eef3fa; white-space:nowrap;
         }}
         .track {{ flex:1; height:6px; background:rgba(15,23,42,0.95); overflow:hidden; }}
         .fill {{
           height:100%; width:0%;
-          background:linear-gradient(90deg, {CP_YELLOW} 0%, {CP_EMBER} 100%);
+          background:linear-gradient(90deg, {CP_TEAL} 0%, {CP_SL} 100%);
           transition:width 0.3s linear;
         }}
       </style>
     </head><body>
-      <div id="feed_box" class="cp-feed">
+      <div id="feed_box" class="cp-feed is-up">
         <div class="top-row">
           <div>
             <div class="sym">{mt5_symbol}</div>
             <div class="price-line">
               <span id="bid_val" class="bid">{seed_str}</span>
-              <span id="bid_delta" class="delta">= FLAT</span>
+              <span id="bid_delta" class="delta"></span>
             </div>
           </div>
           <span id="cd_txt" class="cd-pill">00:00</span>
@@ -356,15 +350,14 @@ def render_live_bid_feed(seed_bid, accent, mt5_symbol, ws_stream, digits, tf_str
           if(!Number.isFinite(nextBid)) return;
           const diff=nextBid-lastBid;
           bidEl.textContent=nextBid.toFixed(digits);
-          boxEl.classList.remove("is-up","is-dn");
           if(diff>0){{
+            boxEl.classList.remove("is-dn");
             boxEl.classList.add("is-up");
             deltaEl.textContent="▲ +"+Math.abs(diff).toFixed(digits);
           }} else if(diff<0){{
+            boxEl.classList.remove("is-up");
             boxEl.classList.add("is-dn");
             deltaEl.textContent="▼ -"+Math.abs(diff).toFixed(digits);
-          }} else {{
-            deltaEl.textContent="= FLAT";
           }}
           lastBid=nextBid;
         }}
