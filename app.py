@@ -10,7 +10,7 @@ import requests
 import streamlit as st
 import streamlit.components.v1 as components
 
-APP_VERSION = "v2.20-alpha"
+APP_VERSION = "v2.21-alpha"
 MYT = timezone(timedelta(hours=8))
 FIXED_RELEARN_WINDOW = 160
 LEARNING_TTL = 1800
@@ -463,6 +463,12 @@ st.markdown(
             padding:11px 14px; margin:4px 0 8px 0;
             font-family:'Orbitron',sans-serif; font-size:0.86rem; font-weight:800; letter-spacing:0.06em;
         }}
+        .cp-acc-note {{
+            background:var(--cp-panel); border-left:2px solid var(--cp-yellow);
+            border-top:1px solid var(--cp-line); border-right:1px solid var(--cp-line); border-bottom:1px solid var(--cp-line);
+            padding:5px 9px; margin:3px 0 6px 0;
+            font-family:'JetBrains Mono',monospace; font-size:0.58rem; color:var(--cp-muted);
+        }}
         .cp-sec {{ display:flex; align-items:baseline; gap:7px; margin:11px 0 4px 0; }}
         .cp-code {{ font-family:'JetBrains Mono',monospace; font-size:0.58rem; font-weight:700; color:var(--cp-yellow); }}
         .cp-title {{ font-family:'Orbitron',sans-serif; font-size:0.63rem; font-weight:800; letter-spacing:0.1em; text-transform:uppercase; }}
@@ -502,11 +508,11 @@ st.markdown(
         .cp-summary-rec {{ margin-top:6px; padding-top:6px; border-top:1px solid var(--cp-line); font-family:'JetBrains Mono',monospace; font-size:0.61rem; color:var(--cp-ink); }}
         .cp-order-c {{ display:flex; justify-content:space-between; align-items:center; gap:8px; background:var(--cp-panel); border:1px solid var(--cp-line); padding:5px 8px; margin-bottom:4px; font-family:'JetBrains Mono',monospace; }}
         .cp-badge {{ font-size:0.54rem; font-weight:700; padding:1px 5px; border:1px solid currentColor; }}
-        .cp-train-c {{ display:grid; grid-template-columns:repeat(3,1fr); gap:4px; margin:4px 0 6px 0; font-family:'JetBrains Mono',monospace; }}
-        @media (max-width:560px) {{ .cp-train-c {{ grid-template-columns:repeat(2,1fr); }} }}
-        .cp-train-box {{ background:var(--cp-panel); border:1px solid var(--cp-line); padding:6px 8px; }}
-        .cp-train-k {{ font-size:0.5rem; color:var(--cp-muted); text-transform:uppercase; }}
-        .cp-train-v {{ font-size:0.72rem; font-weight:700; color:var(--cp-ink); margin-top:1px; }}
+        .cp-train-c {{ display:grid; grid-template-columns:repeat(2,1fr); gap:5px; margin:4px 0 8px 0; font-family:'JetBrains Mono',monospace; }}
+        @media (max-width:560px) {{ .cp-train-c {{ grid-template-columns:1fr; }} }}
+        .cp-train-box {{ background:var(--cp-panel); border:1px solid var(--cp-line); padding:7px 9px; }}
+        .cp-train-k {{ font-size:0.52rem; color:var(--cp-muted); text-transform:uppercase; letter-spacing:0.05em; }}
+        .cp-train-v {{ font-size:0.72rem; font-weight:700; color:var(--cp-ink); margin-top:2px; }}
         div[data-testid="stSegmentedControl"] button {{ border-radius:0 !important; font-family:'JetBrains Mono',monospace !important; font-size:0.66rem !important; border-color: var(--cp-line) !important; padding: 0.24rem 0.45rem !important; }}
         div[data-testid="stSegmentedControl"] button[aria-checked="true"],
         div[data-testid="stSegmentedControl"] button[aria-pressed="true"] {{
@@ -1017,9 +1023,9 @@ timeframe = st.segmented_control(
     width="stretch", label_visibility="collapsed",
 ) or "1m"
 
-hud_label("03", "Risk")
+hud_label("03", "Risk Level")
 risk_profile = st.segmented_control(
-    "Risk", ["Low", "Mid", "High", "Scalper"], default="Mid", key="risk_selector",
+    "Risk Level", ["Low", "Mid", "High", "Scalper"], default="Mid", key="risk_selector",
     format_func=lambda x: f"{'🟢' if x == 'Low' else ('🟡' if x == 'Mid' else ('🔴' if x == 'High' else '⚡'))} {x}",
     width="stretch", label_visibility="collapsed",
 ) or "Mid"
@@ -1029,6 +1035,12 @@ account_mode = st.segmented_control(
     "Account Type", ["USD $", "USC ¢"], default="USD $", key="acc_mode_selector",
     width="stretch", label_visibility="collapsed",
 ) or "USD $"
+acc_detail = (
+    "Standard USD Account · 1.00 unit = $1.00 · Balanced volatility weighting"
+    if account_mode == "USD $"
+    else "Cent USC Account · 1.00 unit = $0.01 · Extra drawdown/std-dev penalty in scoring"
+)
+st.markdown(f"<div class='cp-acc-note'>{acc_detail}</div>", unsafe_allow_html=True)
 
 asset_cfg = ASSETS[asset_key]
 mt5_symbol = asset_cfg["mt5_symbol"]
@@ -1047,7 +1059,9 @@ now_epoch = int(time.time())
 epoch_30m = now_epoch // LEARNING_TTL
 epoch_5m = now_epoch // SUMMARY_TTL
 epoch_24h = now_epoch // DAY_TTL
-next_learn_mins = max(1, int(((epoch_30m + 1) * LEARNING_TTL - now_epoch) // 60))
+rem_learn_sec = max(0, (epoch_30m + 1) * LEARNING_TTL - now_epoch)
+next_learn_mins = max(1, rem_learn_sec // 60)
+learn_countdown = f"{rem_learn_sec // 60:02d}:{rem_learn_sec % 60:02d}"
 next_sum_mins = max(1, int(((epoch_5m + 1) * SUMMARY_TTL - now_epoch) // 60))
 reset_24h_hrs = max(0, int(((epoch_24h + 1) * DAY_TTL - now_epoch) // 3600))
 
@@ -1166,13 +1180,13 @@ def signal_section():
         f"""
         <div class="cp-sig">
             <div>
-                <div style="font-family:'JetBrains Mono',monospace; font-size:0.56rem; color:var(--cp-muted);">{mt5_symbol} · {mt5_spread_pts}p</div>
+                <div style="font-family:'JetBrains Mono',monospace; font-size:0.56rem; color:var(--cp-muted);">{mt5_symbol}</div>
                 <div style="font-family:'Orbitron',sans-serif; font-size:1.35rem; font-weight:900; color:var(--cp-yellow); line-height:1.1;">{sig['signal']}</div>
             </div>
             <div style="text-align:right; font-family:'JetBrains Mono',monospace;">
                 <div style="font-size:0.76rem; font-weight:700; color:var(--cp-yellow);">{sig['confidence']:.1f}%</div>
                 <div style="font-size:0.58rem; color:var(--cp-ink);">{strategy_name}</div>
-                <div style="font-size:0.54rem; color:var(--cp-muted);">{sig['now_myt'].strftime('%I:%M:%S %p')}</div>
+                <div style="font-size:0.54rem; color:var(--cp-muted);">LIVE {datetime.now(MYT).strftime('%I:%M:%S %p')}</div>
             </div>
         </div>
         """,
@@ -1238,7 +1252,7 @@ if not run_df.empty:
 else:
     perf_df = orders_df.copy()
 
-# --- 07: Performance (Running Signal Data, 24h Reset Label Only) ---
+# --- 07: Performance ---
 hud_label("07", "Performance", f"24H RESET {reset_24h_hrs}H")
 perf_view = st.segmented_control(
     "Performance View", ["Today", "Weekly"], default="Today", key="perf_view_selector",
@@ -1288,7 +1302,7 @@ else:
 hud_label("08", "Chart", f"{mt5_symbol} · {timeframe.upper()}")
 render_slim_chart(df, mt5_digits, bar_secs, is_light_ui)
 
-# --- 09: Ai Summary (Numbered Section, Thoughts + Recommendation, 5m Refresh) ---
+# --- 09: Ai Summary ---
 summary_data = build_ai_market_summary(asset_key, timeframe, risk_profile, strategy_name, news_bias, epoch_5m)
 hud_label("09", "Ai Summary", f"REFRESH {next_sum_mins}M")
 st.markdown(
@@ -1305,7 +1319,7 @@ if st.button("↻ REFRESH SUMMARY", key="refresh_summary_btn", use_container_wid
     build_ai_market_summary.clear()
     st.rerun()
 
-# --- 10: Order History (24h Window, Today / Weekly Tabs, Compact) ---
+# --- 10: Order History ---
 hud_label("10", "Order History", "24H")
 hist_tab = st.segmented_control(
     "Order History Tab", ["Today", "Weekly"], default="Today", key="order_hist_tab",
@@ -1313,10 +1327,28 @@ hist_tab = st.segmented_control(
 ) or "Today"
 
 orders_24h = orders_df[orders_df["Age_Sec"] <= DAY_TTL].copy() if not orders_df.empty else pd.DataFrame()
-if hist_tab == "Today" and not orders_24h.empty:
-    orders_24h = orders_24h[orders_24h["Weekday"] == today_lbl]
+if hist_tab == "Today":
+    hist_rows = orders_24h[orders_24h["Weekday"] == today_lbl] if not orders_24h.empty else pd.DataFrame()
+else:
+    hist_rows = orders_df.copy()
+    tp_w = int((hist_rows["Status"] == "TP HIT").sum()) if len(hist_rows) else 0
+    sl_w = int((hist_rows["Status"] == "SL HIT").sum()) if len(hist_rows) else 0
+    r_w = float(hist_rows["R_PnL"].sum()) if len(hist_rows) else 0.0
+    wr_w = (tp_w / (tp_w + sl_w) * 100.0) if (tp_w + sl_w) > 0 else 0.0
+    rw_col = c_tp if r_w > 0 else (c_sl if r_w < 0 else "var(--cp-muted)")
+    st.markdown(
+        f"""
+        <div class="cp-today-grid">
+            <div class="cp-today-box"><div class="cp-today-k">WK WIN</div><div class="cp-today-v" style="color:var(--cp-yellow);">{wr_w:.1f}%</div></div>
+            <div class="cp-today-box"><div class="cp-today-k">WK NET R</div><div class="cp-today-v" style="color:{rw_col};">{r_w:+.2f}R</div></div>
+            <div class="cp-today-box"><div class="cp-today-k">WK TP</div><div class="cp-today-v" style="color:{c_tp};">{tp_w}</div></div>
+            <div class="cp-today-box"><div class="cp-today-k">WK SL</div><div class="cp-today-v" style="color:{c_sl};">{sl_w}</div></div>
+        </div>
+        """,
+        unsafe_allow_html=True,
+    )
 
-closed_orders_df = orders_24h[orders_24h["Status"].isin(["TP HIT", "SL HIT"])].copy() if not orders_24h.empty else pd.DataFrame()
+closed_orders_df = hist_rows[hist_rows["Status"].isin(["TP HIT", "SL HIT"])].copy() if not hist_rows.empty else pd.DataFrame()
 
 if closed_orders_df.empty:
     st.caption("—")
@@ -1342,25 +1374,22 @@ else:
             unsafe_allow_html=True,
         )
 
-# --- 11: Ai Training Data (Compact + Re-Learn Refresh) ---
-hud_label("11", "Ai Training Data", f"{next_learn_mins}M")
+# --- 11: Ai Training Data ---
+hud_label("11", "Ai Training Data", f"RE-LEARN {learn_countdown}")
+pred_bias = "BUY EDGE" if ml_up_prob >= 0.54 else ("SELL EDGE" if ml_up_prob <= 0.46 else "NEUTRAL")
 st.markdown(
     f"""
     <div class="cp-train-c">
-        <div class="cp-train-box"><div class="cp-train-k">Strategy</div><div class="cp-train-v">{strategy_name}</div></div>
-        <div class="cp-train-box"><div class="cp-train-k">Hit Rate</div><div class="cp-train-v">{best_hit_rate:.1f}%</div></div>
-        <div class="cp-train-box"><div class="cp-train-k">CV Acc</div><div class="cp-train-v">{cv_acc:.1f}%</div></div>
-        <div class="cp-train-box"><div class="cp-train-k">Entry Ind</div><div class="cp-train-v">{best_entry_ind}</div></div>
-        <div class="cp-train-box"><div class="cp-train-k">ML Up</div><div class="cp-train-v">{ml_up_prob * 100.0:.1f}%</div></div>
-        <div class="cp-train-box"><div class="cp-train-k">MTF Align</div><div class="cp-train-v">{mtf_align:+.2f}</div></div>
+        <div class="cp-train-box"><div class="cp-train-k">Next Re-Learn</div><div class="cp-train-v">{next_learn_mins}m ({learn_countdown})</div></div>
+        <div class="cp-train-box"><div class="cp-train-k">Study Set</div><div class="cp-train-v">{FIXED_RELEARN_WINDOW} bars · 3 Assets × 5 TFs</div></div>
+        <div class="cp-train-box"><div class="cp-train-k">Skill / Strategy</div><div class="cp-train-v">{strategy_name} ({best_hit_rate:.1f}%)</div></div>
+        <div class="cp-train-box"><div class="cp-train-k">Entry Indicator</div><div class="cp-train-v">{best_entry_ind} · Top: {", ".join(top_indicators[:2])}</div></div>
+        <div class="cp-train-box"><div class="cp-train-k">Entry Prediction</div><div class="cp-train-v">{pred_bias} · ML {ml_up_prob*100:.1f}%</div></div>
+        <div class="cp-train-box"><div class="cp-train-k">Judgment Score</div><div class="cp-train-v">{golden_score:.0f}/100 · CV {cv_acc:.1f}% · MTF {mtf_align:+.2f}</div></div>
     </div>
     """,
     unsafe_allow_html=True,
 )
-if st.button("↻ RE-LEARN REFRESH", key="relearn_refresh_btn", use_container_width=True):
-    learn_30m_matrix.clear()
-    build_all_tf_risk_orders.clear()
-    st.rerun()
 
 # --- Bottom Header ---
 st.markdown(
