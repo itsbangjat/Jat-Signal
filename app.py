@@ -1,6 +1,7 @@
 from datetime import datetime, timedelta, timezone
 import json
 import math
+import platform
 import time
 from urllib.parse import quote
 
@@ -10,7 +11,7 @@ import requests
 import streamlit as st
 import streamlit.components.v1 as components
 
-APP_VERSION = "v2.25-alpha"
+APP_VERSION = "v2.26-alpha"
 MYT = timezone(timedelta(hours=8))
 FIXED_RELEARN_WINDOW = 160
 SIGNAL_TTL = 600
@@ -165,6 +166,32 @@ def fetch_muar_weather() -> tuple[str, str]:
         return "☁ MUAR, JOHOR —", "WX"
 
 
+@st.cache_data(ttl=600, show_spinner=False)
+def fetch_server_ip_meta() -> dict:
+    fallback_os = f"{platform.system() or 'Host'} {platform.release() or ''}".strip()
+    try:
+        r = requests.get("https://ipwho.is/", timeout=4)
+        r.raise_for_status()
+        data = r.json()
+        if data.get("success", True) and data.get("ip"):
+            city = data.get("city") or ""
+            country = data.get("country_code") or ""
+            loc = f"{city}, {country}".strip(", ")
+            return {
+                "ip": str(data.get("ip")),
+                "loc": loc or "EDGE",
+                "host_os": fallback_os,
+            }
+    except Exception:
+        pass
+    try:
+        r = requests.get("https://api.ipify.org?format=json", timeout=3)
+        r.raise_for_status()
+        return {"ip": str(r.json().get("ip", "UNAVAILABLE")), "loc": "EDGE", "host_os": fallback_os}
+    except Exception:
+        return {"ip": "UNAVAILABLE", "loc": "LOCAL", "host_os": fallback_os}
+
+
 def render_top_wx_clock(wx_label: str, wx_cond: str, accent_color: str, is_light: bool):
     bg = "rgba(255,255,255,0.95)" if is_light else "rgba(12,17,29,0.95)"
     fg = "#0b1120" if is_light else "#e6edf7"
@@ -178,12 +205,12 @@ def render_top_wx_clock(wx_label: str, wx_cond: str, accent_color: str, is_light
           display:flex; justify-content:space-between; align-items:center; gap:8px;
           background:{bg}; border-left:4px solid {accent_color};
           border-top:1px solid rgba(252,238,10,0.3); border-right:1px solid rgba(252,238,10,0.16); border-bottom:1px solid rgba(252,238,10,0.24);
-          clip-path:polygon(0 0, calc(100% - 14px) 0, 100% 14px, 100% 100%, 0 100%);
-          padding:8px 12px; color:{fg};
+          clip-path:polygon(0 0, calc(100% - 12px) 0, 100% 12px, 100% 100%, 0 100%);
+          padding:6px 11px; color:{fg};
         }}
-        .wx-l {{ display:flex; align-items:center; gap:7px; font-size:0.7rem; font-weight:700; white-space:nowrap; }}
-        .wx-tag {{ font-size:0.56rem; color:{muted}; border:1px solid rgba(252,238,10,0.25); padding:1px 5px; }}
-        .wx-clk {{ font-family:'Orbitron',sans-serif; font-size:0.8rem; font-weight:800; color:{accent_color}; white-space:nowrap; }}
+        .wx-l {{ display:flex; align-items:center; gap:6px; font-size:0.68rem; font-weight:700; white-space:nowrap; }}
+        .wx-tag {{ font-size:0.54rem; color:{muted}; border:1px solid rgba(252,238,10,0.25); padding:1px 5px; }}
+        .wx-clk {{ font-family:'Orbitron',sans-serif; font-size:0.76rem; font-weight:800; color:{accent_color}; white-space:nowrap; }}
       </style>
     </head><body>
       <div class="wx">
@@ -200,7 +227,7 @@ def render_top_wx_clock(wx_label: str, wx_cond: str, accent_color: str, is_light
       </script>
     </body></html>
     """
-    components.html(html, height=46)
+    components.html(html, height=40)
 
 
 def fetch_seed_bid(key: str, fallback_bid: float) -> tuple[float, str]:
@@ -237,16 +264,16 @@ def render_live_bid_feed(seed_bid, accent, mt5_symbol, ws_stream, digits, tf_str
         .box {{
           background:{bg}; border-left:4px solid {accent};
           border-top:1px solid rgba(252,238,10,0.25); border-right:1px solid rgba(252,238,10,0.14); border-bottom:1px solid rgba(252,238,10,0.14);
-          clip-path:polygon(0 0, calc(100% - 12px) 0, 100% 12px, 100% 100%, 12px 100%, 0 calc(100% - 12px));
-          padding:11px 14px;
+          clip-path:polygon(0 0, calc(100% - 10px) 0, 100% 10px, 100% 100%, 10px 100%, 0 calc(100% - 10px));
+          padding:8px 12px;
         }}
-        .row {{ display:flex; justify-content:space-between; align-items:baseline; gap:10px; }}
-        .lbl {{ font-size:0.56rem; color:{muted}; letter-spacing:0.1em; font-weight:700; }}
-        .bid {{ font-size:1.82rem; font-weight:700; line-height:1.1; color:{fg}; }}
-        .delta {{ font-size:0.78rem; font-weight:700; }}
-        .cd {{ font-size:0.7rem; font-weight:700; color:#04100d; background:#00e5a0; padding:2px 8px; }}
-        .bar {{ margin-top:9px; display:flex; align-items:center; gap:8px; font-size:0.6rem; color:{muted}; }}
-        .track {{ flex:1; height:4px; background:{track}; overflow:hidden; }}
+        .row {{ display:flex; justify-content:space-between; align-items:baseline; gap:8px; }}
+        .lbl {{ font-size:0.54rem; color:{muted}; letter-spacing:0.1em; font-weight:700; }}
+        .bid {{ font-size:1.58rem; font-weight:700; line-height:1.08; color:{fg}; }}
+        .delta {{ font-size:0.72rem; font-weight:700; }}
+        .cd {{ font-size:0.66rem; font-weight:700; color:#04100d; background:#00e5a0; padding:2px 7px; }}
+        .bar {{ margin-top:6px; display:flex; align-items:center; gap:7px; font-size:0.56rem; color:{muted}; }}
+        .track {{ flex:1; height:3px; background:{track}; overflow:hidden; }}
         .fill {{ height:100%; width:0%; background:#00e5a0; transition:width 0.3s linear; }}
       </style>
     </head><body>
@@ -254,7 +281,7 @@ def render_live_bid_feed(seed_bid, accent, mt5_symbol, ws_stream, digits, tf_str
         <div class="row">
           <div>
             <div class="lbl">{mt5_symbol} · {source_tag}</div>
-            <div style="display:flex; align-items:baseline; gap:8px; margin-top:2px;">
+            <div style="display:flex; align-items:baseline; gap:7px; margin-top:1px;">
               <span id="bid_val" class="bid">{seed_str}</span>
               <span id="bid_delta" class="delta" style="color:{muted};">•</span>
             </div>
@@ -299,7 +326,7 @@ def render_live_bid_feed(seed_bid, accent, mt5_symbol, ws_stream, digits, tf_str
       </script>
     </body></html>
     """
-    components.html(html, height=106)
+    components.html(html, height=88)
 
 
 def render_signal_card_and_timer(symbol, signal, confidence, strategy, issued_epoch_ms, label_color, is_light):
@@ -312,23 +339,23 @@ def render_signal_card_and_timer(symbol, signal, confidence, strategy, issued_ep
       <style>
         body {{ margin:0; background:transparent; font-family:'JetBrains Mono',monospace; font-variant-numeric:tabular-nums; }}
         .sig {{
-          display:flex; justify-content:space-between; align-items:center; gap:10px;
+          display:flex; justify-content:space-between; align-items:center; gap:8px;
           background:{bg}; border-left:4px solid {label_color};
           border-top:1px solid {label_color}; border-right:1px solid rgba(252,238,10,0.22); border-bottom:1px solid rgba(252,238,10,0.22);
-          padding:9px 12px;
-          clip-path:polygon(0 0, 100% 0, 100% calc(100% - 10px), calc(100% - 10px) 100%, 0 100%);
+          padding:7px 11px;
+          clip-path:polygon(0 0, 100% 0, 100% calc(100% - 8px), calc(100% - 8px) 100%, 0 100%);
         }}
-        .sym {{ font-size:0.56rem; color:{muted}; }}
-        .dir {{ font-family:'Orbitron',sans-serif; font-size:1.32rem; font-weight:900; color:{label_color}; line-height:1.1; }}
+        .sym {{ font-size:0.54rem; color:{muted}; }}
+        .dir {{ font-family:'Orbitron',sans-serif; font-size:1.22rem; font-weight:900; color:{label_color}; line-height:1.08; }}
         .r {{ text-align:right; }}
-        .conf {{ font-size:0.75rem; font-weight:700; color:{label_color}; }}
-        .strat {{ font-size:0.58rem; color:{fg}; }}
-        .clk {{ font-size:0.55rem; color:{muted}; }}
+        .conf {{ font-size:0.72rem; font-weight:700; color:{label_color}; }}
+        .strat {{ font-size:0.56rem; color:{fg}; }}
+        .clk {{ font-size:0.53rem; color:{muted}; }}
         .strip {{
           display:flex; justify-content:space-between; align-items:center;
           background:{bg}; border-left:2px solid {label_color};
           border-top:1px solid rgba(252,238,10,0.18); border-right:1px solid rgba(252,238,10,0.12); border-bottom:1px solid rgba(252,238,10,0.12);
-          padding:4px 10px; margin-top:3px; font-size:0.58rem; color:{muted};
+          padding:3px 9px; margin-top:2px; font-size:0.56rem; color:{muted};
         }}
         .val {{ color:{label_color}; font-weight:700; letter-spacing:0.05em; }}
       </style>
@@ -357,7 +384,66 @@ def render_signal_card_and_timer(symbol, signal, confidence, strategy, issued_ep
       </script>
     </body></html>
     """
-    components.html(html, height=99)
+    components.html(html, height=88)
+
+
+def render_telemetry_card(server_ip: str, server_loc: str, host_os: str, is_light: bool):
+    bg = "rgba(255,255,255,0.95)" if is_light else "rgba(12,17,29,0.94)"
+    fg = "#0b1120" if is_light else "#e6edf7"
+    muted = "#475569" if is_light else "#8b9bb4"
+    teal = "#0d9488" if is_light else "#2dd4bf"
+    line = "rgba(180,83,9,0.25)" if is_light else "rgba(252,238,10,0.22)"
+    html = f"""
+    <!DOCTYPE html><html><head>
+      <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@500;700&display=swap" rel="stylesheet">
+      <style>
+        body {{ margin:0; background:transparent; font-family:'JetBrains Mono',monospace; color:{fg}; font-variant-numeric:tabular-nums; }}
+        .grid {{ display:grid; grid-template-columns:repeat(2,1fr); gap:4px; }}
+        .box {{ background:{bg}; border:1px solid {line}; padding:6px 8px; }}
+        .k {{ font-size:0.5rem; color:{muted}; text-transform:uppercase; letter-spacing:0.06em; }}
+        .v {{ font-size:0.68rem; font-weight:700; margin-top:2px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }}
+        .teal {{ color:{teal}; }}
+      </style>
+    </head><body>
+      <div class="grid">
+        <div class="box"><div class="k">IP Address</div><div id="t_ip" class="v teal">{server_ip} · {server_loc}</div></div>
+        <div class="box"><div class="k">OS &amp; Version</div><div id="t_os" class="v">{host_os}</div></div>
+        <div class="box"><div class="k">Hardware (CPU / RAM)</div><div id="t_hw" class="v">Detecting...</div></div>
+        <div class="box"><div class="k">Display / Client</div><div id="t_ui" class="v">Detecting...</div></div>
+      </div>
+      <script>
+        (async function(){{
+          const nav = navigator || {{}};
+          let osVer = "{host_os}";
+          try {{
+            if (nav.userAgentData && nav.userAgentData.getHighEntropyValues) {{
+              const ua = await nav.userAgentData.getHighEntropyValues(["platform", "platformVersion", "architecture", "model"]);
+              const p = ua.platform || nav.platform || "";
+              const v = ua.platformVersion ? " " + ua.platformVersion : "";
+              const arch = ua.architecture ? " (" + ua.architecture + ")" : "";
+              osVer = (p + v + arch).trim() || osVer;
+            }} else {{
+              const s = nav.userAgent || "";
+              if (/Windows NT 10\.0/i.test(s)) osVer = "Windows 10/11";
+              else if (/Mac OS X ([0-9_]+)/i.test(s)) osVer = "macOS " + s.match(/Mac OS X ([0-9_]+)/i)[1].replace(/_/g, ".");
+              else if (/Android ([0-9.]+)/i.test(s)) osVer = "Android " + s.match(/Android ([0-9.]+)/i)[1];
+              else if (/iPhone OS ([0-9_]+)/i.test(s)) osVer = "iOS " + s.match(/iPhone OS ([0-9_]+)/i)[1].replace(/_/g, ".");
+              else if (/Linux/i.test(s)) osVer = "Linux";
+            }}
+          }} catch(e){{}}
+          const cores = nav.hardwareConcurrency ? nav.hardwareConcurrency + " cores" : "CPU n/a";
+          const mem = nav.deviceMemory ? nav.deviceMemory + " GB RAM" : "RAM n/a";
+          const model = (nav.userAgentData && nav.userAgentData.model) ? " · " + nav.userAgentData.model : "";
+          const dpr = (window.devicePixelRatio || 1).toFixed(1);
+          const scr = `${{window.screen.width}}x${{window.screen.height}} @${{dpr}}x`;
+          document.getElementById("t_os").textContent = osVer;
+          document.getElementById("t_hw").textContent = `${{cores}} · ${{mem}}${{model}}`;
+          document.getElementById("t_ui").textContent = scr;
+        }})();
+      </script>
+    </body></html>
+    """
+    components.html(html, height=96)
 
 
 # --- Sidebar ---
@@ -378,7 +464,7 @@ light_css = """
             --cp-panel: rgba(255, 255, 255, 0.95);
             --cp-ink: #0b1120; --cp-muted: #475569;
             --cp-line: rgba(180, 83, 9, 0.28);
-            --cp-yellow: #b45309; --cp-tp: #059669; --cp-sl: #e11d48;
+            --cp-yellow: #b45309; --cp-teal: #0d9488; --cp-tp: #059669; --cp-sl: #e11d48;
         }
 """
 auto_light_css = """
@@ -388,12 +474,13 @@ auto_light_css = """
                 --cp-panel: rgba(255, 255, 255, 0.95);
                 --cp-ink: #0b1120; --cp-muted: #475569;
                 --cp-line: rgba(180, 83, 9, 0.28);
-                --cp-yellow: #b45309; --cp-tp: #059669; --cp-sl: #e11d48;
+                --cp-yellow: #b45309; --cp-teal: #0d9488; --cp-tp: #059669; --cp-sl: #e11d48;
             }
         }
 """
 mode_css = light_css if theme_mode == "Light" else (auto_light_css if theme_mode == "Auto" else "")
 c_yellow = "#b45309" if is_light_ui else "#fcee0a"
+c_teal = "#0d9488" if is_light_ui else "#2dd4bf"
 c_tp = "#059669" if is_light_ui else "#00e5a0"
 c_sl = "#e11d48" if is_light_ui else "#ff2a6d"
 
@@ -402,84 +489,85 @@ st.markdown(
     <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;600;700&family=Orbitron:wght@600;800;900&family=JetBrains+Mono:wght@500;700&display=swap" rel="stylesheet">
     <style>
         .stApp {{
-            --cp-bg: radial-gradient(circle at 8% 0%, rgba(252, 238, 10, 0.09) 0%, transparent 40%),
+            --cp-bg: radial-gradient(circle at 8% 0%, rgba(252, 238, 10, 0.08) 0%, transparent 40%),
                      linear-gradient(180deg, #070a12 0%, #04060b 100%);
             --cp-panel: rgba(12, 17, 29, 0.94);
             --cp-ink: #e6edf7; --cp-muted: #8b9bb4;
-            --cp-line: rgba(252, 238, 10, 0.24);
-            --cp-yellow: #fcee0a; --cp-tp: #00e5a0; --cp-sl: #ff2a6d;
+            --cp-line: rgba(252, 238, 10, 0.22);
+            --cp-yellow: #fcee0a; --cp-teal: #2dd4bf; --cp-tp: #00e5a0; --cp-sl: #ff2a6d;
             background: var(--cp-bg); color: var(--cp-ink);
             font-family: 'Inter', sans-serif; font-variant-numeric: tabular-nums;
         }}
         {mode_css}
-        .block-container {{ max-width: 720px; padding: 0.45rem 0.7rem 4rem 0.7rem; }}
+        .block-container {{ max-width: 680px; padding: 0.35rem 0.55rem 3.5rem 0.55rem; }}
         .cp-hdr {{
             display:flex; justify-content:space-between; align-items:center;
             background: linear-gradient(90deg, rgba(252,238,10,0.12) 0%, var(--cp-panel) 40%, var(--cp-panel) 100%);
             border-left:4px solid var(--cp-yellow); border-top:1px solid rgba(252,238,10,0.35); border-bottom:2px solid var(--cp-yellow);
-            padding:10px 13px; margin-top:12px;
-            clip-path:polygon(0 0, calc(100% - 18px) 0, 100% 18px, 100% 100%, 10px 100%, 0 calc(100% - 10px));
+            padding:8px 11px; margin-top:9px;
+            clip-path:polygon(0 0, calc(100% - 14px) 0, 100% 14px, 100% 100%, 8px 100%, 0 calc(100% - 8px));
         }}
-        .cp-ver-pill {{ font-family:'JetBrains Mono',monospace; font-size:0.58rem; font-weight:700; color:var(--cp-ink); background:rgba(255,255,255,0.05); border:1px solid var(--cp-line); padding:2px 6px; }}
-        .cp-brand {{ font-family:'Orbitron',sans-serif; font-size:0.9rem; font-weight:900; letter-spacing:0.06em; }}
+        .cp-ver-pill {{ font-family:'JetBrains Mono',monospace; font-size:0.55rem; font-weight:700; color:var(--cp-ink); background:rgba(255,255,255,0.05); border:1px solid var(--cp-line); padding:2px 6px; }}
+        .cp-brand {{ font-family:'Orbitron',sans-serif; font-size:0.84rem; font-weight:900; letter-spacing:0.06em; }}
         .cp-sess {{
             display:flex; justify-content:space-between; align-items:center;
             background:var(--cp-panel); border-left:4px solid var(--cp-yellow);
             border-top:1px solid var(--cp-line); border-right:1px solid var(--cp-line); border-bottom:1px solid var(--cp-line);
-            padding:10px 14px; margin:4px 0 8px 0;
-            font-family:'Orbitron',sans-serif; font-size:0.84rem; font-weight:800;
+            padding:7px 11px; margin:3px 0 5px 0;
+            font-family:'Orbitron',sans-serif; font-size:0.78rem; font-weight:800;
         }}
-        .cp-sec {{ display:flex; align-items:center; gap:7px; margin:11px 0 4px 0; width:100%; }}
-        .cp-code {{ font-family:'JetBrains Mono',monospace; font-size:0.58rem; font-weight:700; color:var(--cp-yellow); flex:0 0 auto; }}
-        .cp-title {{ font-family:'Orbitron',sans-serif; font-size:0.63rem; font-weight:800; letter-spacing:0.09em; text-transform:uppercase; flex:0 0 auto; }}
-        .cp-meta {{ margin-left:auto; font-family:'JetBrains Mono',monospace; font-size:0.56rem; color:var(--cp-muted); white-space:nowrap; }}
-        .cp-levels {{ display:grid; grid-template-columns:repeat(6,1fr); gap:2px; margin:2px 0 4px 0; }}
+        .cp-sec {{ display:flex; align-items:center; gap:6px; margin:7px 0 2px 0; width:100%; }}
+        .cp-code {{ font-family:'JetBrains Mono',monospace; font-size:0.55rem; font-weight:700; color:var(--cp-yellow); flex:0 0 auto; }}
+        .cp-title {{ font-family:'Orbitron',sans-serif; font-size:0.6rem; font-weight:800; letter-spacing:0.08em; text-transform:uppercase; flex:0 0 auto; }}
+        .cp-meta {{ margin-left:auto; font-family:'JetBrains Mono',monospace; font-size:0.54rem; color:var(--cp-muted); white-space:nowrap; }}
+        .cp-levels {{ display:grid; grid-template-columns:repeat(6,1fr); gap:2px; margin:2px 0 3px 0; }}
         @media (max-width:640px) {{ .cp-levels {{ grid-template-columns:repeat(3,1fr); }} }}
-        .cp-lvl {{ background:var(--cp-panel); border:1px solid var(--cp-line); padding:5px 2px; text-align:center; }}
+        .cp-lvl {{ background:var(--cp-panel); border:1px solid var(--cp-line); padding:4px 2px; text-align:center; }}
         .cp-lvl-exec {{ border-color:var(--cp-yellow); }}
+        .cp-lvl-entry {{ border-color:var(--cp-teal); background:rgba(45,212,191,0.08); }}
         .cp-lvl-tp {{ border-color:rgba(0,229,160,0.35); }}
         .cp-lvl-sl {{ border-color:rgba(255,42,109,0.35); }}
-        .cp-lvl-k {{ font-family:'JetBrains Mono',monospace; font-size:0.5rem; color:var(--cp-muted); }}
-        .cp-lvl-v {{ font-family:'JetBrains Mono',monospace; font-size:0.82rem; font-weight:700; margin-top:1px; }}
-        .cp-wk-grid {{ display:grid; grid-template-columns:repeat(7,1fr); gap:4px; margin:4px 0 6px 0; }}
+        .cp-lvl-k {{ font-family:'JetBrains Mono',monospace; font-size:0.49rem; color:var(--cp-muted); }}
+        .cp-lvl-v {{ font-family:'JetBrains Mono',monospace; font-size:0.78rem; font-weight:700; margin-top:1px; }}
+        .cp-wk-grid {{ display:grid; grid-template-columns:repeat(7,1fr); gap:3px; margin:2px 0 4px 0; }}
         @media (max-width:600px) {{ .cp-wk-grid {{ grid-template-columns:repeat(4,1fr); }} }}
-        .cp-wk-box {{ background:var(--cp-panel); border:1px solid var(--cp-line); padding:6px 3px; text-align:center; font-family:'JetBrains Mono',monospace; }}
+        .cp-wk-box {{ background:var(--cp-panel); border:1px solid var(--cp-line); padding:4px 2px; text-align:center; font-family:'JetBrains Mono',monospace; }}
         .cp-wk-today {{ border-color:var(--cp-yellow); background:rgba(252,238,10,0.08); }}
-        .cp-wk-d {{ font-size:0.52rem; color:var(--cp-muted); }}
-        .cp-wk-v {{ font-size:0.75rem; font-weight:700; margin-top:1px; }}
-        .cp-wk-sub {{ font-size:0.49rem; color:var(--cp-muted); }}
-        .cp-today-grid {{ display:grid; grid-template-columns:repeat(4,1fr); gap:4px; margin:4px 0 6px 0; }}
-        .cp-today-box {{ background:var(--cp-panel); border:1px solid var(--cp-line); padding:7px 6px; text-align:center; font-family:'JetBrains Mono',monospace; }}
-        .cp-today-k {{ font-size:0.52rem; color:var(--cp-muted); }}
-        .cp-today-v {{ font-size:0.9rem; font-weight:700; margin-top:1px; }}
+        .cp-wk-d {{ font-size:0.5rem; color:var(--cp-muted); }}
+        .cp-wk-v {{ font-size:0.7rem; font-weight:700; margin-top:1px; }}
+        .cp-wk-sub {{ font-size:0.47rem; color:var(--cp-muted); }}
+        .cp-today-grid {{ display:grid; grid-template-columns:repeat(4,1fr); gap:3px; margin:2px 0 4px 0; }}
+        .cp-today-box {{ background:var(--cp-panel); border:1px solid var(--cp-line); padding:5px 4px; text-align:center; font-family:'JetBrains Mono',monospace; }}
+        .cp-today-k {{ font-size:0.5rem; color:var(--cp-muted); }}
+        .cp-today-v {{ font-size:0.84rem; font-weight:700; margin-top:1px; }}
         .cp-summary {{
             background:var(--cp-panel); border-left:3px solid var(--cp-yellow);
             border-top:1px solid var(--cp-line); border-right:1px solid var(--cp-line); border-bottom:1px solid var(--cp-line);
-            padding:9px 11px; margin:4px 0 6px 0; font-family:'Inter',sans-serif; font-size:0.72rem; line-height:1.45;
+            padding:7px 9px; margin:2px 0 4px 0; font-family:'Inter',sans-serif; font-size:0.69rem; line-height:1.38;
         }}
-        .cp-summary-meta {{ font-family:'JetBrains Mono',monospace; font-size:0.58rem; font-weight:700; color:var(--cp-yellow); margin-bottom:4px; }}
-        .cp-summary-grid {{ display:grid; grid-template-columns:repeat(3,1fr); gap:4px; margin:6px 0; font-family:'JetBrains Mono',monospace; font-size:0.56rem; }}
+        .cp-summary-meta {{ font-family:'JetBrains Mono',monospace; font-size:0.56rem; font-weight:700; color:var(--cp-yellow); margin-bottom:3px; }}
+        .cp-summary-grid {{ display:grid; grid-template-columns:repeat(3,1fr); gap:3px; margin:5px 0; font-family:'JetBrains Mono',monospace; font-size:0.54rem; }}
         @media (max-width:560px) {{ .cp-summary-grid {{ grid-template-columns:repeat(2,1fr); }} }}
-        .cp-sum-cell {{ background:rgba(255,255,255,0.03); border:1px solid var(--cp-line); padding:4px 6px; }}
-        .cp-sum-k {{ color:var(--cp-muted); font-size:0.49rem; }}
+        .cp-sum-cell {{ background:rgba(255,255,255,0.03); border:1px solid var(--cp-line); padding:3px 5px; }}
+        .cp-sum-k {{ color:var(--cp-muted); font-size:0.47rem; }}
         .cp-sum-v {{ font-weight:700; color:var(--cp-ink); }}
-        .cp-summary-rec {{ margin-top:5px; padding-top:5px; border-top:1px solid var(--cp-line); font-family:'JetBrains Mono',monospace; font-size:0.6rem; }}
-        .cp-train-c {{ display:grid; grid-template-columns:repeat(2,1fr); gap:5px; margin:4px 0 8px 0; font-family:'JetBrains Mono',monospace; }}
+        .cp-summary-rec {{ margin-top:4px; padding-top:4px; border-top:1px solid var(--cp-line); font-family:'JetBrains Mono',monospace; font-size:0.57rem; }}
+        .cp-train-c {{ display:grid; grid-template-columns:repeat(2,1fr); gap:3px; margin:2px 0 5px 0; font-family:'JetBrains Mono',monospace; }}
         @media (max-width:560px) {{ .cp-train-c {{ grid-template-columns:1fr; }} }}
-        .cp-train-box {{ background:var(--cp-panel); border:1px solid var(--cp-line); padding:7px 9px; }}
-        .cp-train-k {{ font-size:0.52rem; color:var(--cp-muted); text-transform:uppercase; }}
-        .cp-train-v {{ font-size:0.72rem; font-weight:700; color:var(--cp-ink); margin-top:2px; }}
-        div[data-testid="stSegmentedControl"] button {{ border-radius:0 !important; font-family:'JetBrains Mono',monospace !important; font-size:0.65rem !important; border-color:var(--cp-line) !important; padding:0.24rem 0.42rem !important; }}
+        .cp-train-box {{ background:var(--cp-panel); border:1px solid var(--cp-line); padding:5px 7px; }}
+        .cp-train-k {{ font-size:0.49rem; color:var(--cp-muted); text-transform:uppercase; }}
+        .cp-train-v {{ font-size:0.68rem; font-weight:700; color:var(--cp-ink); margin-top:1px; }}
+        div[data-testid="stSegmentedControl"] button {{ border-radius:0 !important; font-family:'JetBrains Mono',monospace !important; font-size:0.62rem !important; border-color:var(--cp-line) !important; padding:0.18rem 0.34rem !important; min-height:1.95rem !important; }}
         div[data-testid="stSegmentedControl"] button[aria-checked="true"],
         div[data-testid="stSegmentedControl"] button[aria-pressed="true"] {{
             background:{c_yellow} !important; border:1px solid {c_yellow} !important; color:#070a12 !important; font-weight:800 !important;
         }}
-        .st-key-floating_refresh_btn {{ position:fixed; bottom:16px; left:16px; z-index:9999; width:auto !important; }}
+        .st-key-floating_refresh_btn {{ position:fixed; bottom:14px; left:14px; z-index:9999; width:auto !important; }}
         .st-key-floating_refresh_btn button {{
-            width:auto !important; padding:7px 14px !important; border-radius:0 !important;
+            width:auto !important; padding:6px 12px !important; border-radius:0 !important;
             background:{c_yellow} !important; color:#070a12 !important; border:1px solid {c_yellow} !important;
-            font-family:'Orbitron',sans-serif !important; font-size:0.66rem !important; font-weight:900 !important;
-            clip-path:polygon(0 0, calc(100% - 10px) 0, 100% 10px, 100% 100%, 0 100%);
+            font-family:'Orbitron',sans-serif !important; font-size:0.62rem !important; font-weight:900 !important;
+            clip-path:polygon(0 0, calc(100% - 8px) 0, 100% 8px, 100% 100%, 0 100%);
         }}
     </style>
     """,
@@ -863,12 +951,12 @@ def render_slim_chart(df: pd.DataFrame, digits: int, tf_sec: int, is_light: bool
     html = f"""
     <!DOCTYPE html><html><head>
       <script src="https://unpkg.com/lightweight-charts@4.1.1/dist/lightweight-charts.standalone.production.js"></script>
-      <style>body{{margin:0;background:transparent;}}#lw_wrap{{height:232px;width:100%;border:1px solid rgba(252,238,10,0.22);background:{bg};}}</style>
+      <style>body{{margin:0;background:transparent;}}#lw_wrap{{height:198px;width:100%;border:1px solid rgba(252,238,10,0.22);background:{bg};}}</style>
     </head><body>
       <div id="lw_wrap"></div>
       <script>
         const el=document.getElementById('lw_wrap');
-        const chart=LightweightCharts.createChart(el,{{width:el.clientWidth,height:232,layout:{{background:{{type:'solid',color:'{bg}'}},textColor:'{fg}',fontSize:10}},grid:{{vertLines:{{color:'{grid}'}},horzLines:{{color:'{grid}'}}}},rightPriceScale:{{borderVisible:false}},timeScale:{{borderVisible:false,timeVisible:true,secondsVisible:false}},crosshair:{{mode:0}}}});
+        const chart=LightweightCharts.createChart(el,{{width:el.clientWidth,height:198,layout:{{background:{{type:'solid',color:'{bg}'}},textColor:'{fg}',fontSize:10}},grid:{{vertLines:{{color:'{grid}'}},horzLines:{{color:'{grid}'}}}},rightPriceScale:{{borderVisible:false}},timeScale:{{borderVisible:false,timeVisible:true,secondsVisible:false}},crosshair:{{mode:0}}}});
         const cs=chart.addCandlestickSeries({{upColor:'{up_col}',downColor:'{dn_col}',borderUpColor:'{up_col}',borderDownColor:'{dn_col}',wickUpColor:'{up_col}',wickDownColor:'{dn_col}'}});
         cs.setData({json.dumps(candles)});
         chart.addLineSeries({{color:'{ema_col}',lineWidth:1.5,priceLineVisible:false}}).setData({json.dumps(ema9)});
@@ -878,7 +966,7 @@ def render_slim_chart(df: pd.DataFrame, digits: int, tf_sec: int, is_light: bool
       </script>
     </body></html>
     """
-    components.html(html, height=240)
+    components.html(html, height=205)
 
 
 # --- Header Weather (Muar, Johor) + Clock ---
@@ -955,7 +1043,7 @@ def signal_section():
             f"""
             <div class="cp-levels">
                 <div class="cp-lvl cp-lvl-exec"><div class="cp-lvl-k">GOLDEN</div><div class="cp-lvl-v" style="color:{c_yellow};">{fmt_mt5(sig_pack['golden_entry'], mt5_digits)}</div></div>
-                <div class="cp-lvl cp-lvl-exec"><div class="cp-lvl-k">ENTRY</div><div class="cp-lvl-v" style="color:{c_yellow};">{fmt_mt5(sig_pack['normal_entry'], mt5_digits)}</div></div>
+                <div class="cp-lvl cp-lvl-entry"><div class="cp-lvl-k">ENTRY</div><div class="cp-lvl-v" style="color:{c_teal};">{fmt_mt5(sig_pack['normal_entry'], mt5_digits)}</div></div>
                 <div class="cp-lvl cp-lvl-sl"><div class="cp-lvl-k">SL</div><div class="cp-lvl-v" style="color:{c_sl};">{fmt_mt5(sig_pack['sl'], mt5_digits)}</div></div>
                 <div class="cp-lvl cp-lvl-tp"><div class="cp-lvl-k">TP1</div><div class="cp-lvl-v" style="color:{c_tp};">{fmt_mt5(sig_pack['tp1'], mt5_digits)}</div></div>
                 <div class="cp-lvl cp-lvl-tp"><div class="cp-lvl-k">TP2</div><div class="cp-lvl-v" style="color:{c_tp};">{fmt_mt5(sig_pack['tp2'], mt5_digits)}</div></div>
@@ -1065,6 +1153,11 @@ st.markdown(
     unsafe_allow_html=True,
 )
 
+# --- 11: Telemetry (IP, OS & Version, Hardware) ---
+hud_label("11", "Telemetry", "CLIENT + EDGE")
+ip_meta = fetch_server_ip_meta()
+render_telemetry_card(ip_meta["ip"], ip_meta["loc"], ip_meta["host_os"], is_light_ui)
+
 # Sync all inline countdown labels every second without layout shift
 components.html(
     """
@@ -1101,6 +1194,7 @@ st.markdown(
 if st.button("↻ REFRESH", key="floating_refresh_btn"):
     fetch_candles.clear()
     fetch_muar_weather.clear()
+    fetch_server_ip_meta.clear()
     learn_30m_matrix.clear()
     build_ai_market_summary.clear()
     evaluate_10m_signal_pack.clear()
