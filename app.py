@@ -10,7 +10,7 @@ import requests
 import streamlit as st
 import streamlit.components.v1 as components
 
-APP_VERSION = "v3.4-cp"
+APP_VERSION = "v3.5-cp"
 MYT = timezone(timedelta(hours=8))
 
 FIXED_RELEARN_WINDOW = 160
@@ -337,14 +337,14 @@ st.markdown(
         }}
         [data-testid="stElementContainer"] {{ width:100% !important; margin-bottom:0.45rem !important; }}
 
-        /* Excluded: Market Status Open/Closed */
+        /* Big top gap above Market Open/Closed bar */
         .cp-sess {{
             display:flex; justify-content:space-between; align-items:center; gap:8px;
             background:{CP_PANEL}; border-style:solid; border-width:1px 1px 1px 4px;
             border-color:rgba(0,240,255,0.28); border-left-color:{CP_GREEN};
             border-radius:4px; padding:12px 14px;
             font-family:'Orbitron',sans-serif; font-size:1.08rem; font-weight:900;
-            margin:0.15rem 0 0.70rem 0;
+            margin:1.8rem 0 0.75rem 0;
         }}
         .cp-live {{ color:{CP_RED}; border:1px solid rgba(255,23,68,0.55); background:rgba(255,23,68,0.14); padding:2px 8px; border-radius:3px; font-size:0.74rem; font-weight:900; }}
 
@@ -358,10 +358,10 @@ st.markdown(
         .cp-sec-title {{ font-family:'Orbitron',sans-serif; font-size:0.88rem; font-weight:900; letter-spacing:0.06em; text-transform:uppercase; color:{CP_INK}; white-space:nowrap; }}
         .cp-sec-meta {{ margin-left:auto; font-family:'JetBrains Mono',monospace; font-size:13px; color:{CP_MUTED}; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }}
 
-        /* 6 Entry/SL/TP boxes brought down slightly from signal indicator */
+        /* Signal Map 6 boxes */
         .cp-grid-6 {{
             display:grid; grid-template-columns:repeat(3, minmax(0, 1fr));
-            gap:7px; width:100%; margin:0.72rem 0 0.65rem 0;
+            gap:7px; width:100%; margin:0.25rem 0 0.65rem 0;
         }}
         @media (min-width:641px) {{ .cp-grid-6 {{ grid-template-columns:repeat(6, minmax(0, 1fr)); }} }}
         .cp-box {{ background:{CP_PANEL}; border:1px solid rgba(252,238,10,0.24); border-radius:4px; padding:7px 5px; text-align:center; min-width:0; }}
@@ -972,7 +972,6 @@ def render_live_canvas_chart(df: pd.DataFrame, digits: int, ws_stream: str):
         draw();
         window.addEventListener('resize', draw);
 
-        // Live candle movement via Binance WebSocket
         if(wsStream){{
           let ws;
           function connectWS(){{
@@ -1004,7 +1003,7 @@ def render_live_canvas_chart(df: pd.DataFrame, digits: int, ws_stream: str):
     components.html(html, height=166)
 
 
-# --- Top: Market Status Open/Closed (No Weather Section) ---
+# --- Top: Market Status Open/Closed (Big Top Gap) ---
 now_myt = datetime.now(MYT)
 now_epoch = int(time.time())
 cal_guard = get_active_calendar_guard(now_myt)
@@ -1060,11 +1059,14 @@ sig_pack = evaluate_10m_signal_pack(
 )
 strategy_name = sig_pack["strategy"]
 
-# --- 06: Signal Indicator + 6 Boxes ---
+# --- 06: Signal Indicator ---
 section_bar("06", "Signal Indicator", mt5_symbol, now_epoch=now_epoch)
 sig_accent = CP_TEAL if sig_pack["signal"] == "BUY" else (CP_RED if sig_pack["signal"] == "SELL" else CP_YELLOW)
 render_signal_banner(mt5_symbol, sig_pack["signal"], sig_pack["confidence"], strategy_name, sig_pack["issued_epoch_ms"], sig_accent)
+
+# --- 07: Signal Map (Own Section for 6 Entry/SL/TP Boxes) ---
 if sig_pack["smart_sl"] is not None:
+    section_bar("07", "Signal Map", mt5_symbol, now_epoch=now_epoch)
     st.markdown(
         f"""
         <div class="cp-grid-6">
@@ -1079,13 +1081,13 @@ if sig_pack["smart_sl"] is not None:
         unsafe_allow_html=True,
     )
 
-# --- 07: Live Candle Canvas Chart ---
-section_bar("07", "Chart", f"{mt5_symbol} · {timeframe.upper()} · LIVE", now_epoch=now_epoch)
+# --- 08: Live Candle Canvas Chart ---
+section_bar("08", "Chart", f"{mt5_symbol} · {timeframe.upper()} · LIVE", now_epoch=now_epoch)
 render_live_canvas_chart(df, mt5_digits, asset_cfg["ws_stream"])
 
-# --- 08: Revamped AI Summary (Trend + Strategy Plan + 1h-36h Forecast + Thoughts) ---
+# --- 09: Revamped AI Summary ---
 summary_items = build_market_summary_data(timeframe, risk_profile, account_mode, news_bias, epoch_5m)
-section_bar("08", "AI Summary", target_epoch=next_sum_epoch, prefix="SYNC", now_epoch=now_epoch)
+section_bar("09", "AI Summary", target_epoch=next_sum_epoch, prefix="SYNC", now_epoch=now_epoch)
 
 cards_html = []
 for td in summary_items:
@@ -1103,8 +1105,8 @@ for td in summary_items:
     )
 st.markdown(f"<div class='cp-sum-wrap'>{''.join(cards_html)}</div>", unsafe_allow_html=True)
 
-# --- 09: Minimalist AI Training Data Set ---
-section_bar("09", "AI Training Data Set", target_epoch=next_learn_epoch, prefix="LEARN", now_epoch=now_epoch)
+# --- 10: Minimalist AI Training Data Set ---
+section_bar("10", "AI Training Data Set", target_epoch=next_learn_epoch, prefix="LEARN", now_epoch=now_epoch)
 gate_lbl = "READY" if mtf_ready_pct >= 52.0 else "HOLD"
 st.markdown(
     f"""
