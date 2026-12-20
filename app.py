@@ -10,7 +10,7 @@ import requests
 import streamlit as st
 import streamlit.components.v1 as components
 
-APP_VERSION = "v2.31-alpha"
+APP_VERSION = "v2.32-alpha"
 MYT = timezone(timedelta(hours=8))
 FIXED_RELEARN_WINDOW = 160
 SIGNAL_TTL = 600
@@ -23,8 +23,10 @@ MUAR_LON = 102.5689
 
 CP_YELLOW = "#fcee0a"
 CP_TEAL = "#2dd4bf"
-CP_TP = "#00a8ff"   # Bright blue for TP boxes
-CP_SL = "#ff1744"   # Bright red for SL box
+CP_OPEN_GREEN = "#00e676"  # Green when market is open
+CP_LIVE_RED = "#ff1744"    # Red for LIVE label
+CP_TP = "#00a8ff"          # Bright blue for TP boxes
+CP_SL = "#ff1744"          # Bright red for SL box
 
 st.set_page_config(
     page_title=f"J.A.T // Ai Signal · {APP_VERSION}",
@@ -120,7 +122,7 @@ def _fmt_remaining(delta: timedelta) -> str:
 
 def get_market_session_simple(mode: str, now_myt: datetime):
     if mode == "crypto_24_7":
-        return CP_TP, "OPEN · 24/7", "LIVE"
+        return CP_OPEN_GREEN, "OPEN · 24/7", "LIVE"
     wd = now_myt.weekday()
     day_start = now_myt.replace(hour=0, minute=0, second=0, microsecond=0)
     open_today = day_start + timedelta(hours=7)
@@ -128,7 +130,7 @@ def get_market_session_simple(mode: str, now_myt: datetime):
 
     if wd == 5:
         if now_myt < close_today:
-            return CP_TP, "OPEN · 06:00 AM", _fmt_remaining(close_today - now_myt)
+            return CP_OPEN_GREEN, "OPEN · 06:00 AM", _fmt_remaining(close_today - now_myt)
         return CP_SL, "CLOSED · MON 07:00 AM", _fmt_remaining(day_start + timedelta(days=2, hours=7) - now_myt)
     if wd == 6:
         return CP_SL, "CLOSED · MON 07:00 AM", _fmt_remaining(day_start + timedelta(days=1, hours=7) - now_myt)
@@ -137,7 +139,7 @@ def get_market_session_simple(mode: str, now_myt: datetime):
     if 1 <= wd <= 4 and close_today <= now_myt < open_today:
         return CP_YELLOW, "CLOSED · 07:00 AM", _fmt_remaining(open_today - now_myt)
     next_close = close_today if now_myt < close_today else (day_start + timedelta(days=1, hours=6))
-    return CP_TP, "OPEN · 06:00 AM", _fmt_remaining(next_close - now_myt)
+    return CP_OPEN_GREEN, "OPEN · 06:00 AM", _fmt_remaining(next_close - now_myt)
 
 
 def hud_label(
@@ -198,8 +200,8 @@ def render_top_wx_clock(wx_label: str, wx_cond: str, accent_color: str):
         body {{ margin:0; background:transparent; font-family:'JetBrains Mono',monospace; font-variant-numeric:tabular-nums; }}
         .wx {{
           display:flex; justify-content:space-between; align-items:center; gap:8px;
-          background:rgba(12,17,29,0.95); border-left:4px solid {accent_color};
-          border-top:1px solid rgba(252,238,10,0.3); border-right:1px solid rgba(252,238,10,0.16); border-bottom:1px solid rgba(252,238,10,0.24);
+          background:rgba(12,17,29,0.96); border-left:4px solid {accent_color};
+          border-top:1px solid rgba(252,238,10,0.28); border-right:1px solid rgba(252,238,10,0.14); border-bottom:1px solid rgba(252,238,10,0.20);
           clip-path:polygon(0 0, calc(100% - 14px) 0, 100% 14px, 100% 100%, 0 100%);
           padding:7px 12px; color:#e6edf7;
         }}
@@ -239,11 +241,12 @@ def fetch_seed_bid(key: str, fallback_bid: float) -> tuple[float, str]:
             return round_mt5(float(r.json()["bidPrice"]), digits), cfg["ws_label"]
     except Exception:
         pass
-    return fallback_bid, cfg["ws_label"] or "LIVE"
+    return fallback_bid, "LIVE"
 
 
 def render_live_bid_feed(seed_bid, accent, mt5_symbol, ws_stream, digits, tf_str, bar_secs, source_tag):
     seed_str = fmt_mt5(seed_bid, digits)
+    src_color = CP_LIVE_RED if source_tag.upper() == "LIVE" else "#8b9bb4"
     html = f"""
     <!DOCTYPE html><html><head>
       <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@600;700&display=swap" rel="stylesheet">
@@ -252,33 +255,41 @@ def render_live_bid_feed(seed_bid, accent, mt5_symbol, ws_stream, digits, tf_str
         .box {{
           background:linear-gradient(135deg, rgba(13,18,30,0.98), rgba(6,9,16,0.99));
           border-left:4px solid {accent};
-          border-top:1px solid rgba(252,238,10,0.25); border-right:1px solid rgba(252,238,10,0.14); border-bottom:1px solid rgba(252,238,10,0.14);
+          border-top:1px solid rgba(252,238,10,0.24); border-right:1px solid rgba(252,238,10,0.12); border-bottom:1px solid rgba(252,238,10,0.14);
           clip-path:polygon(0 0, calc(100% - 12px) 0, 100% 12px, 100% 100%, 12px 100%, 0 calc(100% - 12px));
           padding:9px 13px;
         }}
         .row {{ display:flex; justify-content:space-between; align-items:baseline; gap:10px; }}
         .lbl {{ font-size:0.55rem; color:#8b9bb4; letter-spacing:0.1em; font-weight:700; }}
-        .bid {{ font-size:1.72rem; font-weight:700; line-height:1.1; color:#e6edf7; }}
+        .lbl-live {{ color:{CP_LIVE_RED}; font-weight:800; }}
+        .bid {{ font-size:1.72rem; font-weight:700; line-height:1.1; color:{CP_TEAL}; }}
         .delta {{ font-size:0.75rem; font-weight:700; }}
-        .cd {{ font-size:0.68rem; font-weight:700; color:#04100d; background:{CP_TP}; padding:2px 8px; }}
-        .bar {{ margin-top:7px; display:flex; align-items:center; gap:8px; font-size:0.58rem; color:#8b9bb4; }}
-        .track {{ flex:1; height:4px; background:rgba(252,238,10,0.16); overflow:hidden; }}
-        .fill {{ height:100%; width:0%; background:{CP_TP}; transition:width 0.3s linear; }}
+        .cd {{ font-size:0.68rem; font-weight:700; color:#04100d; background:linear-gradient(90deg, {CP_TEAL}, {CP_YELLOW}); padding:2px 8px; }}
+        .bar {{
+          margin-top:7px; display:flex; align-items:center; gap:8px; font-size:0.58rem; color:#cbd5e1;
+          background:rgba(255,255,255,0.02); border:1px solid rgba(252,238,10,0.14); padding:3px 7px;
+        }}
+        .track {{ flex:1; height:5px; background:rgba(15,23,42,0.9); overflow:hidden; }}
+        .fill {{
+          height:100%; width:0%;
+          background:linear-gradient(90deg, {CP_TEAL} 0%, {CP_YELLOW} 62%, {CP_TP} 100%);
+          transition:width 0.3s linear;
+        }}
       </style>
     </head><body>
       <div class="box">
         <div class="row">
           <div>
-            <div class="lbl">{mt5_symbol} · {source_tag}</div>
+            <div class="lbl">{mt5_symbol} · <span style="color:{src_color};">{source_tag}</span></div>
             <div style="display:flex; align-items:baseline; gap:8px; margin-top:2px;">
               <span id="bid_val" class="bid">{seed_str}</span>
-              <span id="bid_delta" class="delta" style="color:#8b9bb4;">•</span>
+              <span id="bid_delta" class="delta" style="color:{CP_TEAL};">BUY BID</span>
             </div>
           </div>
           <span id="cd_txt" class="cd">00:00</span>
         </div>
         <div class="bar">
-          <span>{tf_str.upper()}</span>
+          <span>{tf_str.upper()} CLOSE</span>
           <div class="track"><div id="bar" class="fill"></div></div>
         </div>
       </div>
@@ -289,8 +300,9 @@ def render_live_bid_feed(seed_bid, accent, mt5_symbol, ws_stream, digits, tf_str
         function applyBid(nextBid){{
           if(!Number.isFinite(nextBid)) return;
           const diff=nextBid-lastBid; bidEl.textContent=nextBid.toFixed(digits);
-          if(diff>0){{ bidEl.style.color="{CP_TP}"; deltaEl.style.color="{CP_TP}"; deltaEl.textContent="▲ +"+Math.abs(diff).toFixed(digits); }}
+          if(diff>0){{ bidEl.style.color="{CP_TEAL}"; deltaEl.style.color="{CP_TEAL}"; deltaEl.textContent="▲ +"+Math.abs(diff).toFixed(digits); }}
           else if(diff<0){{ bidEl.style.color="{CP_SL}"; deltaEl.style.color="{CP_SL}"; deltaEl.textContent="▼ -"+Math.abs(diff).toFixed(digits); }}
+          else {{ bidEl.style.color="{CP_TEAL}"; }}
           lastBid=nextBid;
         }}
         function tickBar(){{
@@ -315,7 +327,7 @@ def render_live_bid_feed(seed_bid, accent, mt5_symbol, ws_stream, digits, tf_str
       </script>
     </body></html>
     """
-    components.html(html, height=94)
+    components.html(html, height=98)
 
 
 def render_signal_card_and_timer(symbol, signal, confidence, strategy, issued_epoch_ms, label_color):
@@ -326,8 +338,8 @@ def render_signal_card_and_timer(symbol, signal, confidence, strategy, issued_ep
         body {{ margin:0; background:transparent; font-family:'JetBrains Mono',monospace; font-variant-numeric:tabular-nums; }}
         .sig {{
           display:flex; justify-content:space-between; align-items:center; gap:10px;
-          background:rgba(12,17,29,0.94); border-left:4px solid {label_color};
-          border-top:1px solid {label_color}; border-right:1px solid rgba(252,238,10,0.22); border-bottom:1px solid rgba(252,238,10,0.22);
+          background:rgba(12,17,29,0.95); border-left:4px solid {label_color};
+          border-top:1px solid {label_color}; border-right:1px solid rgba(252,238,10,0.20); border-bottom:1px solid rgba(252,238,10,0.20);
           padding:8px 12px;
           clip-path:polygon(0 0, 100% 0, 100% calc(100% - 10px), calc(100% - 10px) 100%, 0 100%);
         }}
@@ -339,8 +351,8 @@ def render_signal_card_and_timer(symbol, signal, confidence, strategy, issued_ep
         .clk {{ font-size:0.54rem; color:#8b9bb4; }}
         .strip {{
           display:flex; justify-content:space-between; align-items:center;
-          background:rgba(12,17,29,0.94); border-left:2px solid {label_color};
-          border-top:1px solid rgba(252,238,10,0.18); border-right:1px solid rgba(252,238,10,0.12); border-bottom:1px solid rgba(252,238,10,0.12);
+          background:rgba(12,17,29,0.95); border-left:2px solid {label_color};
+          border-top:1px solid rgba(252,238,10,0.16); border-right:1px solid rgba(252,238,10,0.12); border-bottom:1px solid rgba(252,238,10,0.12);
           padding:3px 10px; margin-top:2px; margin-bottom:0; font-size:0.58rem; color:#8b9bb4;
         }}
         .val {{ color:{label_color}; font-weight:700; letter-spacing:0.05em; }}
@@ -389,11 +401,11 @@ st.markdown(
     <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;600;700&family=Orbitron:wght@600;800;900&family=JetBrains+Mono:wght@500;700&display=swap" rel="stylesheet">
     <style>
         .stApp {{
-            --cp-bg: radial-gradient(circle at 8% 0%, rgba(252, 238, 10, 0.09) 0%, transparent 40%),
+            --cp-bg: radial-gradient(circle at 8% 0%, rgba(252, 238, 10, 0.08) 0%, transparent 40%),
                      linear-gradient(180deg, #070a12 0%, #04060b 100%);
-            --cp-panel: rgba(12, 17, 29, 0.94);
+            --cp-panel: rgba(12, 17, 29, 0.95);
             --cp-ink: #e6edf7; --cp-muted: #8b9bb4;
-            --cp-line: rgba(252, 238, 10, 0.24);
+            --cp-line: rgba(252, 238, 10, 0.22);
             --cp-yellow: {CP_YELLOW}; --cp-teal: {CP_TEAL}; --cp-tp: {CP_TP}; --cp-sl: {CP_SL};
             background: var(--cp-bg); color: var(--cp-ink);
             font-family: 'Inter', sans-serif; font-variant-numeric: tabular-nums;
@@ -415,20 +427,24 @@ st.markdown(
             padding:9px 13px; margin:6px 0 6px 0;
             font-family:'Orbitron',sans-serif; font-size:0.82rem; font-weight:800;
         }}
+        .cp-live-pill {{
+            color:{CP_LIVE_RED}; border:1px solid rgba(255,23,68,0.45);
+            background:rgba(255,23,68,0.10); padding:2px 7px; font-size:0.68rem; letter-spacing:0.06em;
+        }}
         .cp-sec {{ display:flex; align-items:center; gap:7px; margin:14px 0 6px 0; width:100%; }}
         .cp-sec-tight {{ margin:6px 0 3px 0; }}
         .cp-sec-wide {{ margin:22px 0 6px 0; }}
         .cp-code {{ font-family:'JetBrains Mono',monospace; font-size:0.58rem; font-weight:700; color:var(--cp-yellow); flex:0 0 auto; }}
         .cp-title {{ font-family:'Orbitron',sans-serif; font-size:0.63rem; font-weight:800; letter-spacing:0.09em; text-transform:uppercase; flex:0 0 auto; }}
         .cp-meta {{ margin-left:auto; font-family:'JetBrains Mono',monospace; font-size:0.56rem; color:var(--cp-muted); white-space:nowrap; }}
-        .cp-levels {{ display:grid; grid-template-columns:repeat(6,1fr); gap:2px; margin:-12px 0 4px 0; position:relative; z-index:2; }}
+        .cp-levels {{ display:grid; grid-template-columns:repeat(6,1fr); gap:3px; margin:-12px 0 4px 0; position:relative; z-index:2; }}
         @media (max-width:640px) {{ .cp-levels {{ grid-template-columns:repeat(3,1fr); }} }}
-        .cp-lvl {{ background:var(--cp-panel); border:1px solid var(--cp-line); padding:5px 2px; text-align:center; }}
+        .cp-lvl {{ background:var(--cp-panel); border:1px solid var(--cp-line); padding:6px 3px; text-align:center; }}
         .cp-lvl-exec {{ border-color:var(--cp-yellow); }}
-        .cp-lvl-entry {{ border-color:var(--cp-teal); background:rgba(45,212,191,0.08); }}
-        .cp-lvl-tp {{ border-color:{CP_TP}; background:rgba(0,168,255,0.12); }}
-        .cp-lvl-sl {{ border-color:{CP_SL}; background:rgba(255,23,68,0.14); }}
-        .cp-lvl-k {{ font-family:'JetBrains Mono',monospace; font-size:0.5rem; color:var(--cp-muted); }}
+        .cp-lvl-entry {{ border-color:var(--cp-teal); background:rgba(45,212,191,0.09); }}
+        .cp-lvl-tp {{ border-color:{CP_TP}; background:rgba(0,168,255,0.14); }}
+        .cp-lvl-sl {{ border-color:{CP_SL}; background:rgba(255,23,68,0.16); }}
+        .cp-lvl-k {{ font-family:'JetBrains Mono',monospace; font-size:0.5rem; color:var(--cp-muted); letter-spacing:0.05em; }}
         .cp-lvl-v {{ font-family:'JetBrains Mono',monospace; font-size:0.8rem; font-weight:700; margin-top:1px; }}
         .cp-wk-grid {{ display:grid; grid-template-columns:repeat(7,1fr); gap:4px; margin:6px 0 8px 0; }}
         @media (max-width:600px) {{ .cp-wk-grid {{ grid-template-columns:repeat(4,1fr); }} }}
@@ -470,6 +486,10 @@ st.markdown(
         div[data-testid="stSegmentedControl"] button {{
             border-radius:0 !important; font-family:'JetBrains Mono',monospace !important;
             font-size:0.64rem !important; border-color:var(--cp-line) !important; padding:0.25rem 0.42rem !important;
+            transition: background-color 0.15s ease, color 0.15s ease;
+        }}
+        div[data-testid="stSegmentedControl"] button:hover {{
+            border-color:{CP_YELLOW} !important;
         }}
         div[data-testid="stSegmentedControl"] button[aria-checked="true"],
         div[data-testid="stSegmentedControl"] button[aria-pressed="true"],
@@ -499,7 +519,7 @@ def fetch_candles(key: str, tf: str) -> tuple[pd.DataFrame, str]:
     cfg = ASSETS[key]
     interval, rng, _ = TF_CFG[tf]
     rows = []
-    source_tag = cfg["ws_label"] or "LIVE"
+    source_tag = "LIVE"
     try:
         if cfg["crypto"]:
             b_tf = {"1m": "1m", "5m": "5m", "15m": "15m", "1h": "1h", "4h": "4h", "1d": "1d"}[tf]
@@ -530,7 +550,7 @@ def fetch_candles(key: str, tf: str) -> tuple[pd.DataFrame, str]:
             o, c = cur, max(base * 0.7, cur + step)
             rows.append({"Open": o, "High": max(o, c) + base * 0.001, "Low": min(o, c) - base * 0.001, "Close": c, "Vol": 100.0 + (i % 15) * 12.0})
             cur = c
-        source_tag = cfg["ws_label"] or "LIVE"
+        source_tag = "LIVE"
     df_out = pd.DataFrame(rows[-240:])
     digits = cfg["mt5_digits"]
     for col in ("Open", "High", "Low", "Close"):
@@ -875,10 +895,10 @@ def render_slim_chart(df: pd.DataFrame, digits: int, tf_sec: int):
       <script>
         const el=document.getElementById('lw_wrap');
         const chart=LightweightCharts.createChart(el,{{width:el.clientWidth,height:212,layout:{{background:{{type:'solid',color:'#090d16'}},textColor:'#8b9bb4',fontSize:10}},grid:{{vertLines:{{color:'rgba(252,238,10,0.07)'}},horzLines:{{color:'rgba(252,238,10,0.07)'}}}},rightPriceScale:{{borderVisible:false}},timeScale:{{borderVisible:false,timeVisible:true,secondsVisible:false}},crosshair:{{mode:0}}}});
-        const cs=chart.addCandlestickSeries({{upColor:'{CP_TP}',downColor:'{CP_SL}',borderUpColor:'{CP_TP}',borderDownColor:'{CP_SL}',wickUpColor:'{CP_TP}',wickDownColor:'{CP_SL}'}});
+        const cs=chart.addCandlestickSeries({{upColor:'{CP_TEAL}',downColor:'{CP_SL}',borderUpColor:'{CP_TEAL}',borderDownColor:'{CP_SL}',wickUpColor:'{CP_TEAL}',wickDownColor:'{CP_SL}'}});
         cs.setData({json.dumps(candles)});
         chart.addLineSeries({{color:'{CP_YELLOW}',lineWidth:1.5,priceLineVisible:false}}).setData({json.dumps(ema9)});
-        chart.addLineSeries({{color:'#38bdf8',lineWidth:1.2,priceLineVisible:false}}).setData({json.dumps(ema21)});
+        chart.addLineSeries({{color:'{CP_TP}',lineWidth:1.2,priceLineVisible:false}}).setData({json.dumps(ema21)});
         chart.timeScale().fitContent();
         window.addEventListener('resize',()=>chart.applyOptions({{width:el.clientWidth}}));
       </script>
@@ -895,7 +915,8 @@ render_top_wx_clock(wx_lbl, wx_cond, CP_YELLOW)
 # --- Market Status ---
 active_market_for_bar = st.session_state.get("market_selector", "GOLD") or "GOLD"
 s_col_top, s_time_top, s_rem_top = get_market_session_simple(ASSETS[active_market_for_bar]["session_mode"], now_myt)
-st.markdown(f"<div class='cp-sess' style='border-left-color:{s_col_top};'><span style='color:{s_col_top};'>■ {s_time_top}</span><span>{s_rem_top}</span></div>", unsafe_allow_html=True)
+rem_html = f"<span class='cp-live-pill'>{s_rem_top}</span>" if s_rem_top == "LIVE" else f"<span>{s_rem_top}</span>"
+st.markdown(f"<div class='cp-sess' style='border-left-color:{s_col_top};'><span style='color:{s_col_top};'>■ {s_time_top}</span>{rem_html}</div>", unsafe_allow_html=True)
 
 # --- Selectors (01-04 tight spacing) ---
 hud_label("01", "Market", spacing="cp-sec-tight")
