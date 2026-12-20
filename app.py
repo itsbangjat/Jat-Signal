@@ -10,7 +10,7 @@ import requests
 import streamlit as st
 import streamlit.components.v1 as components
 
-APP_VERSION = "v2.40-alpha"
+APP_VERSION = "v2.41-alpha"
 MYT = timezone(timedelta(hours=8))
 FIXED_RELEARN_WINDOW = 160
 SIGNAL_TTL = 600
@@ -287,18 +287,12 @@ def render_live_bid_feed(seed_bid, accent, mt5_symbol, ws_stream, digits, tf_str
         .cp-feed.is-dn .bid {{ color:{CP_SL}; }}
         .delta {{
           display:none;
-          font-size:0.72rem; font-weight:700; letter-spacing:0.05em;
-          padding:2px 7px;
-          transition:all 0.14s ease;
+          font-size:0.76rem; font-weight:700; letter-spacing:0.04em;
+          background:none; border:none; padding:0;
+          transition:color 0.14s ease;
         }}
-        .cp-feed.is-up .delta {{
-          display:inline-block;
-          color:{CP_TEAL}; border:1px solid rgba(45,212,191,0.45); background:rgba(45,212,191,0.10);
-        }}
-        .cp-feed.is-dn .delta {{
-          display:inline-block;
-          color:{CP_SL}; border:1px solid rgba(255,23,68,0.48); background:rgba(255,23,68,0.12);
-        }}
+        .cp-feed.is-up .delta {{ display:inline; color:{CP_TEAL}; }}
+        .cp-feed.is-dn .delta {{ display:inline; color:{CP_SL}; }}
         .cd-pill {{
           font-family:'JetBrains Mono',monospace; font-size:0.78rem; font-weight:700;
           color:#eef3fa; background:rgba(0,0,0,0.88);
@@ -552,7 +546,9 @@ st.markdown(
             clip-path:polygon(0 0, calc(100% - 16px) 0, 100% 16px, 100% 100%, 14px 100%, 0 calc(100% - 14px));
             padding:10px 12px; margin:4px 0 8px 0; font-family:'Inter',sans-serif; font-size:0.71rem; line-height:1.45;
         }}
-        .cp-summary-meta {{ font-family:'JetBrains Mono',monospace; font-size:0.58rem; font-weight:700; color:var(--cp-yellow); margin-bottom:5px; }}
+        .cp-summary-top {{ display:flex; justify-content:space-between; align-items:center; gap:8px; margin-bottom:5px; }}
+        .cp-summary-meta {{ font-family:'JetBrains Mono',monospace; font-size:0.58rem; font-weight:700; color:var(--cp-yellow); }}
+        .cp-action-pill {{ font-family:'Orbitron',sans-serif; font-size:0.60rem; font-weight:900; letter-spacing:0.06em; padding:2px 8px; border:1px solid; }}
         .cp-summary-grid {{ display:grid; grid-template-columns:repeat(3,1fr); gap:4px; margin:7px 0; font-family:'JetBrains Mono',monospace; font-size:0.56rem; }}
         @media (max-width:560px) {{ .cp-summary-grid {{ grid-template-columns:repeat(2,1fr); }} }}
         .cp-sum-cell {{ background:rgba(0,0,0,0.55); border:1px solid var(--cp-line); padding:4px 6px; }}
@@ -717,6 +713,47 @@ def compute_indicators(df: pd.DataFrame) -> pd.DataFrame:
     return d
 
 
+def analyze_candle_model(df: pd.DataFrame) -> dict:
+    """Multi-bar candle model study for signal release & entry refinement."""
+    d = df.tail(12).reset_index(drop=True)
+    last = d.iloc[-1]
+    prev = d.iloc[-2] if len(d) >= 2 else last
+    o, h, l, c = float(last["Open"]), float(last["High"]), float(last["Low"]), float(last["Close"])
+    po, ph, pl, pc = float(prev["Open"]), float(prev["High"]), float(prev["Low"]), float(prev["Close"])
+
+    rng = max(h - l, 1e-9)
+    body = abs(c - o)
+    upper_wick = h - max(o, c)
+    lower_wick = min(o, c) - l
+
+    model_name = "STANDARD BAR"
+    bias = 0.0
+    if c > o and pc < po and c >= po and o <= pc:
+        model_name, bias = "BULLISH ENGULFING", 0.07
+    elif c < o and pc > po and c <= po and o >= pc:
+        model_name, bias = "BEARISH ENGULFING", -0.07
+    elif lower_wick >= 2.0 * body and body / rng <= 0.35:
+        model_name, bias = "HAMMER / PIN BUY", 0.05
+    elif upper_wick >= 2.0 * body and body / rng <= 0.35:
+        model_name, bias = "SHOOTING STAR SELL", -0.05
+    elif h <= ph and l >= pl:
+        model_name, bias = "INSIDE BAR COIL", 0.0
+    elif body / rng <= 0.12:
+        model_name, bias = "DOJI INDECISION", 0.0
+    else:
+        model_name = "BULL IMPULSE" if c > o else "BEAR IMPULSE"
+        bias = 0.025 if c > o else -0.025
+
+    recent_bull = int((d["Close"] > d["Open"]).sum())
+    recent_bear = int((d["Close"] < d["Open"]).sum())
+    return {
+        "model": model_name,
+        "bias": bias,
+        "ratio_12b": f"{recent_bull}B / {recent_bear}S",
+        "body_pct": round((body / rng) * 100.0, 1),
+    }
+
+
 def _strategy_bias_series(df: pd.DataFrame, strat: str) -> np.ndarray:
     c, e9, e21, e50 = df["Close"].to_numpy(float), df["EMA_9"].to_numpy(float), df["EMA_21"].to_numpy(float), df["EMA_50"].to_numpy(float)
     rsi, macd, adx = df["RSI"].to_numpy(float), df["MACD_Hist"].to_numpy(float), df["ADX"].to_numpy(float)
@@ -834,7 +871,8 @@ def learn_30m_matrix(active_key: str, tf: str, risk_key: str, news_bias_val: flo
     news_align = float(np.clip(news_bias_val / 0.35, -1.0, 1.0)) if news_bias_val != 0 else 0.0
     adx_bonus = float(np.clip((float(df["ADX"].iloc[-1]) - 18.0) * 0.35, 0.0, 10.0))
     golden_score = float(np.clip(50.0 + abs(ml_up - 0.5) * 82.0 + (best_hit - 50.0) * 0.45 + mtf_align * 8.0 + news_align * 6.0 + adx_bonus, 35.0, 99.0))
-    return best_by_combo, ml_up, cv_acc, golden_score, top_indicators, mtf_align, best_entry_ind
+    relearn_conf = float(np.clip(0.45 * cv_acc + 0.35 * golden_score + 0.20 * max(best_hit, 100.0 - abs(ml_up - 0.5) * 100.0), 40.0, 97.5))
+    return best_by_combo, ml_up, cv_acc, golden_score, top_indicators, mtf_align, best_entry_ind, relearn_conf
 
 
 @st.cache_data(ttl=SIGNAL_TTL, show_spinner=False)
@@ -857,6 +895,7 @@ def evaluate_10m_signal_pack(
 
     c_now, _ = fetch_candles(asset_key, tf)
     d = compute_indicators(c_now)
+    candle_model = analyze_candle_model(d)
     last = d.iloc[-1]
     bid_now = round_mt5(float(last["Close"]), digits)
     ask_now = round_mt5(bid_now + spread_px, digits)
@@ -871,7 +910,7 @@ def evaluate_10m_signal_pack(
     pat_now = float(last["Pattern_Score"])
     e9, e21, e50 = float(last["EMA_9"]), float(last["EMA_21"]), float(last["EMA_50"])
 
-    chart_score = 0.0
+    chart_score = candle_model["bias"]
     if e9 > e21 > e50:
         chart_score += 0.08
     elif e9 < e21 < e50:
@@ -927,6 +966,7 @@ def evaluate_10m_signal_pack(
         "signal": signal, "confidence": confidence,
         "golden_entry": golden_entry, "normal_entry": normal_entry,
         "sl": sl, "tp1": tp1, "tp2": tp2, "tp3": tp3,
+        "candle_model": candle_model,
         "issued_epoch_ms": epoch_10m * SIGNAL_TTL * 1000,
     }
 
@@ -935,9 +975,19 @@ def evaluate_10m_signal_pack(
 def build_ai_market_summary(asset_key: str, tf: str, strategy_name: str, news_bias_val: float, ml_up: float, mtf_align: float, epoch_5m: int) -> dict:
     cfg = ASSETS[asset_key]
     digits = cfg["mt5_digits"]
+    point_sz = cfg["mt5_point"]
+    spread_pts = cfg["mt5_spread_pts"]
     c_now, _ = fetch_candles(asset_key, tf)
     d = compute_indicators(c_now)
+    candle_model = analyze_candle_model(d)
     last = d.iloc[-1]
+
+    # Strategy consensus across all strategies on the latest bar
+    votes = [int(_strategy_bias_series(d, s)[-1]) for s in STRATEGY_NAMES]
+    buy_votes = sum(1 for v in votes if v > 0)
+    sell_votes = sum(1 for v in votes if v < 0)
+    net_votes = buy_votes - sell_votes
+
     prev_swing = float(d["Close"].iloc[-60]) if len(d) > 60 else float(d["Close"].iloc[0])
     cur_px = float(last["Close"])
     chg_pct = ((cur_px - prev_swing) / prev_swing * 100.0) if prev_swing else 0.0
@@ -946,27 +996,50 @@ def build_ai_market_summary(asset_key: str, tf: str, strategy_name: str, news_bi
     bb_v, sk_v, atr_v = float(last["BB_PctB"]), float(last["Stoch_K"]), float(last["ATR"])
     sup_v, res_v = float(last["Donch_Low"]), float(last["Donch_High"])
     rng_pct = (atr_v / cur_px * 100.0) if cur_px else 0.0
+    atr_pts = int(round(atr_v / max(point_sz, 1e-9)))
 
-    score_24_48 = (ml_up - 0.5) * 2.0 + 0.35 * mtf_align + 0.45 * (news_bias_val / 0.35 if news_bias_val else 0.0)
-    if score_24_48 >= 0.14 or (cur_px > e9 > e21 and e21 >= e50 * 0.998):
+    score_24_48 = (
+        (ml_up - 0.5) * 2.0
+        + 0.35 * mtf_align
+        + 0.45 * (news_bias_val / 0.35 if news_bias_val else 0.0)
+        + 2.5 * candle_model["bias"]
+        + 0.08 * net_votes
+    )
+    if score_24_48 >= 0.14 or (cur_px > e9 > e21 and net_votes >= 1):
+        action = "BUY"
         trend_24_48 = "BUY TREND (24–48H)"
-        thought = f"Price holds bullish structure ({chg_pct:+.2f}% lookback) with EMA9 > EMA21. Next 24–48h favors dip-buying toward {fmt_mt5(res_v, digits)}."
-        rec = f"Favor BUY pullbacks via {strategy_name}; invalidation below {fmt_mt5(sup_v, digits)}."
-    elif score_24_48 <= -0.14 or (cur_px < e9 < e21 and e21 <= e50 * 1.002):
+        thought = (
+            f"Candle model {candle_model['model']} ({candle_model['ratio_12b']} · {candle_model['body_pct']}% body) "
+            f"with {buy_votes}/{len(STRATEGY_NAMES)} strategies bullish ({chg_pct:+.2f}% lookback). Next 24–48h favors dip-buying toward {fmt_mt5(res_v, digits)}."
+        )
+        rec = f"Recommended action: BUY pullbacks via {strategy_name}; invalidation below {fmt_mt5(sup_v, digits)}."
+    elif score_24_48 <= -0.14 or (cur_px < e9 < e21 and net_votes <= -1):
+        action = "SELL"
         trend_24_48 = "SELL TREND (24–48H)"
-        thought = f"Price stays under bearish EMA alignment ({chg_pct:+.2f}% lookback). Next 24–48h favors selling rallies toward {fmt_mt5(sup_v, digits)}."
-        rec = f"Favor SELL rejections via {strategy_name}; invalidation above {fmt_mt5(res_v, digits)}."
+        thought = (
+            f"Candle model {candle_model['model']} ({candle_model['ratio_12b']} · {candle_model['body_pct']}% body) "
+            f"with {sell_votes}/{len(STRATEGY_NAMES)} strategies bearish ({chg_pct:+.2f}% lookback). Next 24–48h favors selling rallies toward {fmt_mt5(sup_v, digits)}."
+        )
+        rec = f"Recommended action: SELL rejections via {strategy_name}; invalidation above {fmt_mt5(res_v, digits)}."
     else:
+        action = "WAIT"
         trend_24_48 = "NEUTRAL / RANGE (24–48H)"
-        thought = f"EMAs are compressed ({chg_pct:+.2f}% lookback) between {fmt_mt5(sup_v, digits)} and {fmt_mt5(res_v, digits)}. Expect two-way rotation over 24–48h."
-        rec = "Cut size in chop; wait for a clean break or Golden Entry confirmation."
+        thought = (
+            f"Candle model {candle_model['model']} ({candle_model['ratio_12b']}) and strategy votes ({buy_votes}B/{sell_votes}S) "
+            f"are mixed between {fmt_mt5(sup_v, digits)} and {fmt_mt5(res_v, digits)}. Wait for candle confirmation before committing."
+        )
+        rec = "Recommended action: WAIT for a clean candle break or Golden Entry zone confirmation."
 
     return {
+        "action": action,
         "trend_24_48": trend_24_48, "thought": thought, "rec": rec,
         "macro_bias": cfg["macro_bias"],
         "key_levels": cfg["key_levels"],
         "quote_text": cfg["quote_text"],
         "quote_src": cfg["quote_src"],
+        "candle_model": candle_model["model"],
+        "consensus": f"{buy_votes}B / {sell_votes}S ({candle_model['ratio_12b']})",
+        "spread_atr": f"{spread_pts} pts · {atr_pts} ATR",
         "rsi": f"{rsi_v:.1f}", "adx": f"{adx_v:.1f}", "macd": f"{macd_v:+.3f}",
         "bb": f"{bb_v*100:.0f}%", "stoch": f"{sk_v:.0f}",
         "vol": f"{rng_pct:.2f}% ATR",
@@ -1060,8 +1133,9 @@ next_reset_epoch = (epoch_24h + 1) * DAY_TTL
 
 raw_df, _ = fetch_candles(asset_key, timeframe)
 df = compute_indicators(raw_df)
+candle_model_now = analyze_candle_model(df)
 
-best_by_combo, ml_up_prob, cv_acc, golden_score, top_indicators, mtf_align, best_entry_ind = learn_30m_matrix(
+best_by_combo, ml_up_prob, cv_acc, golden_score, top_indicators, mtf_align, best_entry_ind, relearn_conf = learn_30m_matrix(
     asset_key, timeframe, risk_profile, news_bias, epoch_30m
 )
 strategy_name, best_hit_rate, _ = best_by_combo.get((asset_key, timeframe, risk_profile, account_mode), (STRATEGY_NAMES[0], 50.0, best_entry_ind))
@@ -1166,17 +1240,24 @@ else:
     st.markdown(f"<div class='cp-wk-grid'>{''.join(wk_cards)}</div>", unsafe_allow_html=True)
 
 # --- 08: Chart ---
-hud_label("08", "Chart", f"{mt5_symbol} · {timeframe.upper()}")
+hud_label("08", "Chart", f"{mt5_symbol} · {timeframe.upper()} · {candle_model_now['model']}")
 render_slim_chart(df, mt5_digits, bar_secs)
 
 # --- 09: Ai Summary ---
 summary_data = build_ai_market_summary(asset_key, timeframe, strategy_name, news_bias, ml_up_prob, mtf_align, epoch_5m)
+action_col = CP_TEAL if summary_data["action"] == "BUY" else (CP_SL if summary_data["action"] == "SELL" else CP_YELLOW)
 hud_label("09", "Ai Summary", target_epoch=next_sum_epoch, prefix="REFRESH IN")
 st.markdown(
     f"<div class='cp-summary'>"
+    f"<div class='cp-summary-top'>"
     f"<div class='cp-summary-meta'>{summary_data['trend_24_48']} · {strategy_name.upper()}</div>"
+    f"<span class='cp-action-pill' style='color:{action_col};border-color:{action_col};'>ACTION: {summary_data['action']}</span>"
+    f"</div>"
     f"<div>{summary_data['thought']}</div>"
     f"<div class='cp-summary-grid'>"
+    f"<div class='cp-sum-cell'><div class='cp-sum-k'>CANDLE MODEL</div><div class='cp-sum-v'>{summary_data['candle_model']}</div></div>"
+    f"<div class='cp-sum-cell'><div class='cp-sum-k'>STRATEGY VOTES</div><div class='cp-sum-v'>{summary_data['consensus']}</div></div>"
+    f"<div class='cp-sum-cell'><div class='cp-sum-k'>SPREAD / ATR</div><div class='cp-sum-v'>{summary_data['spread_atr']}</div></div>"
     f"<div class='cp-sum-cell'><div class='cp-sum-k'>MACRO TREND</div><div class='cp-sum-v'>{summary_data['macro_bias']}</div></div>"
     f"<div class='cp-sum-cell'><div class='cp-sum-k'>KEY LEVELS</div><div class='cp-sum-v'>{summary_data['key_levels']}</div></div>"
     f"<div class='cp-sum-cell'><div class='cp-sum-k'>MTF ALIGN</div><div class='cp-sum-v'>{mtf_align:+.2f}</div></div>"
@@ -1186,7 +1267,7 @@ st.markdown(
     f"<div class='cp-sum-cell' style='grid-column:1 / -1;'><div class='cp-sum-k'>DONCHIAN SUPPORT / RESISTANCE</div><div class='cp-sum-v'>{summary_data['sr']}</div></div>"
     f"</div>"
     f"<div class='cp-summary-quote'>“{summary_data['quote_text']}”<div class='cp-summary-quote-src'>— {summary_data['quote_src']}</div></div>"
-    f"<div class='cp-summary-rec'>REC · {summary_data['rec']}</div>"
+    f"<div class='cp-summary-rec'>{summary_data['rec']}</div>"
     f"</div>",
     unsafe_allow_html=True,
 )
@@ -1200,7 +1281,7 @@ st.markdown(
     f"<div class='cp-train-box'><div class='cp-train-k'>Skill / Strategy</div><div class='cp-train-v'>{strategy_name} ({best_hit_rate:.1f}%)</div></div>"
     f"<div class='cp-train-box'><div class='cp-train-k'>Entry Indicator</div><div class='cp-train-v'>{best_entry_ind} · {', '.join(top_indicators[:2])}</div></div>"
     f"<div class='cp-train-box'><div class='cp-train-k'>Entry Prediction</div><div class='cp-train-v'>{pred_bias} · ML {ml_up_prob*100:.1f}%</div></div>"
-    f"<div class='cp-train-box' style='grid-column:1 / -1;'><div class='cp-train-k'>Judgment Score</div><div class='cp-train-v'>{golden_score:.0f}/100 · CV {cv_acc:.1f}% · MTF {mtf_align:+.2f}</div></div>"
+    f"<div class='cp-train-box' style='grid-column:1 / -1;'><div class='cp-train-k'>Re-Learn Confidence & Judgment</div><div class='cp-train-v' style='color:{CP_YELLOW};'>{relearn_conf:.1f}% CONF · {golden_score:.0f}/100 · CV {cv_acc:.1f}% · MTF {mtf_align:+.2f}</div></div>"
     f"</div>",
     unsafe_allow_html=True,
 )
