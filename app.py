@@ -10,7 +10,7 @@ import requests
 import streamlit as st
 import streamlit.components.v1 as components
 
-APP_VERSION = "v2.47-alpha"
+APP_VERSION = "v2.48-alpha"
 MYT = timezone(timedelta(hours=8))
 FIXED_RELEARN_WINDOW = 160
 SIGNAL_TTL = 600
@@ -448,21 +448,22 @@ def render_signal_card_and_timer(symbol, signal, confidence, strategy, issued_ep
     components.html(html, height=86)
 
 
-def render_perf_cyber_hud(period_label: str, active_symbol: str, active_wr: float, active_sig: int, market_rows: list[dict]):
-    pct = max(0.0, min(100.0, float(active_wr)))
+def render_perf_cyber_hud(period_label: str, active_symbol: str, active_wr_num: float, active_sig: int, market_rows: list[dict]):
     circ = 2.0 * math.pi * 22.0
-    dash_off = circ * (1.0 - pct / 100.0)
-    wr_txt = f"{pct:.0f}%" if active_sig > 0 else "—"
+    rows_json = json.dumps(market_rows)
+    init_pct = max(0.0, min(100.0, float(active_wr_num)))
+    init_off = circ * (1.0 - init_pct / 100.0)
+    init_wr_txt = f"{init_pct:.0f}%" if active_sig > 0 else "—"
 
     rows_html = []
-    for r in market_rows:
+    for idx, r in enumerate(market_rows):
         p_val = float(r["pips"])
         p_str = f"{p_val:+.0f}" if p_val != 0 else "0"
         p_col = CP_TEAL if p_val > 0 else (CP_SL if p_val < 0 else "#cbd5e1")
         act_cls = " m-row is-active" if r["is_active"] else " m-row"
         rows_html.append(
-            f"<div class='{act_cls}'>"
-            f"<div class='m-lbl'>{r['icon']} <b>{r['label']}</b> <span>{r['symbol']}</span></div>"
+            f"<div id='mrow_{idx}' class='{act_cls}' onclick='selectMkt({idx})'>"
+            f"<div class='m-lbl'><span>{r['icon']} <b>{r['label']}</b> <small>{r['symbol']}</small></span><span class='m-rate'>{r['wr']}</span></div>"
             f"<div class='m-cells'>"
             f"<div class='m-c'><span style='color:{p_col};'>{p_str}</span><small>PIPS</small></div>"
             f"<div class='m-c'><span style='color:{CP_YELLOW};'>{r['wr']}</span><small>WIN</small></div>"
@@ -486,56 +487,81 @@ def render_perf_cyber_hud(period_label: str, active_symbol: str, active_wr: floa
           border-left:4px solid {CP_YELLOW};
           border-top:1px solid rgba(252,238,10,0.36); border-right:1px solid rgba(252,238,10,0.16); border-bottom:1px solid rgba(252,238,10,0.18);
           clip-path:polygon(0 0, calc(100% - 14px) 0, 100% 14px, 100% 100%, 10px 100%, 0 calc(100% - 10px));
-          padding:8px 9px;
+          padding:10px 11px 12px 11px;
         }}
         .top-strip {{
           display:flex; justify-content:space-between; align-items:center; gap:8px;
-          padding:2px 4px 7px 4px; border-bottom:1px solid rgba(252,238,10,0.16);
+          padding:2px 4px 9px 4px; border-bottom:1px solid rgba(252,238,10,0.18);
         }}
-        .top-meta {{ font-size:0.58rem; color:#8b9bb4; letter-spacing:0.05em; }}
-        .top-meta b {{ color:{CP_YELLOW}; font-family:'Orbitron',sans-serif; font-size:0.62rem; }}
-        .ring-mini {{ display:flex; align-items:center; gap:6px; }}
-        .ring-box {{ position:relative; width:40px; height:40px; display:flex; align-items:center; justify-content:center; }}
-        .ring-box svg {{ position:absolute; inset:0; width:40px; height:40px; transform:rotate(-90deg); }}
-        .ring-txt {{ position:relative; z-index:2; font-family:'Orbitron',sans-serif; font-size:0.58rem; font-weight:900; color:{CP_TP}; }}
-        .m-list {{ display:grid; grid-template-columns:1fr; gap:5px; margin-top:7px; }}
+        .top-meta {{ font-size:0.60rem; color:#8b9bb4; letter-spacing:0.05em; }}
+        .top-meta b {{ color:{CP_YELLOW}; font-family:'Orbitron',sans-serif; font-size:0.64rem; }}
+        .top-right {{ display:flex; align-items:center; gap:8px; }}
+        .top-pct {{
+          font-family:'Orbitron',sans-serif; font-size:0.86rem; font-weight:900;
+          color:{CP_YELLOW}; border:1px solid rgba(252,238,10,0.38);
+          background:rgba(252,238,10,0.08); padding:3px 8px;
+        }}
+        .ring-box {{ position:relative; width:44px; height:44px; display:flex; align-items:center; justify-content:center; }}
+        .ring-box svg {{ position:absolute; inset:0; width:44px; height:44px; transform:rotate(-90deg); }}
+        .ring-txt {{ position:relative; z-index:2; font-family:'Orbitron',sans-serif; font-size:0.60rem; font-weight:900; color:{CP_TP}; }}
+        .m-list {{ display:grid; grid-template-columns:1fr; gap:7px; margin-top:9px; }}
         .m-row {{
+          cursor:pointer; user-select:none;
           background:rgba(6,9,16,0.92);
-          border:1px solid rgba(252,238,10,0.16); border-left:3px solid rgba(252,238,10,0.45);
+          border:1px solid rgba(252,238,10,0.18); border-left:3px solid rgba(252,238,10,0.45);
           clip-path:polygon(0 0, calc(100% - 8px) 0, 100% 8px, 100% 100%, 0 100%);
-          padding:5px 7px;
+          padding:7px 8px; transition:border-color 0.14s ease, background 0.14s ease;
         }}
-        .m-row.is-active {{ border-color:{CP_YELLOW}; border-left:3px solid {CP_YELLOW}; background:rgba(252,238,10,0.05); }}
-        .m-lbl {{ display:flex; align-items:center; gap:5px; font-size:0.58rem; color:#cbd5e1; margin-bottom:4px; }}
-        .m-lbl span {{ color:#8b9bb4; font-size:0.52rem; }}
-        .m-cells {{ display:grid; grid-template-columns:repeat(5,1fr); gap:3px; }}
+        .m-row:hover {{ border-color:{CP_YELLOW}; }}
+        .m-row.is-active {{ border-color:{CP_YELLOW}; border-left:3px solid {CP_YELLOW}; background:rgba(252,238,10,0.07); }}
+        .m-lbl {{ display:flex; justify-content:space-between; align-items:center; gap:5px; font-size:0.60rem; color:#cbd5e1; margin-bottom:5px; }}
+        .m-lbl small {{ color:#8b9bb4; font-size:0.53rem; }}
+        .m-rate {{ font-family:'Orbitron',sans-serif; font-size:0.60rem; font-weight:800; color:{CP_YELLOW}; }}
+        .m-cells {{ display:grid; grid-template-columns:repeat(5,1fr); gap:4px; }}
         .m-c {{
-          background:rgba(0,0,0,0.65); border:1px solid rgba(255,255,255,0.08);
-          padding:3px 2px; text-align:center; line-height:1.15;
+          background:rgba(0,0,0,0.68); border:1px solid rgba(255,255,255,0.09);
+          padding:4px 2px; text-align:center; line-height:1.18;
         }}
-        .m-c span {{ display:block; font-family:'Orbitron',sans-serif; font-size:0.64rem; font-weight:800; }}
-        .m-c small {{ display:block; font-size:0.44rem; color:#8b9bb4; letter-spacing:0.04em; }}
+        .m-c span {{ display:block; font-family:'Orbitron',sans-serif; font-size:0.66rem; font-weight:800; }}
+        .m-c small {{ display:block; font-size:0.46rem; color:#8b9bb4; letter-spacing:0.04em; }}
       </style>
     </head><body>
       <div class="hud">
         <div class="top-strip">
-          <div class="top-meta"><b>{period_label}</b> · ACTIVE {active_symbol}</div>
-          <div class="ring-mini">
+          <div class="top-meta"><b>{period_label}</b> · <span id="sel_sym">{active_symbol}</span></div>
+          <div class="top-right">
+            <span id="top_pct" class="top-pct">{init_wr_txt}</span>
             <div class="ring-box">
               <svg viewBox="0 0 54 54">
                 <circle cx="27" cy="27" r="22" fill="none" stroke="rgba(148,163,184,0.20)" stroke-width="4.5"/>
-                <circle cx="27" cy="27" r="22" fill="none" stroke="{CP_TP}" stroke-width="4.5"
-                  stroke-linecap="round" stroke-dasharray="{circ:.2f}" stroke-dashoffset="{dash_off:.2f}"/>
+                <circle id="ring_arc" cx="27" cy="27" r="22" fill="none" stroke="{CP_TP}" stroke-width="4.5"
+                  stroke-linecap="round" stroke-dasharray="{circ:.2f}" stroke-dashoffset="{init_off:.2f}"/>
               </svg>
-              <div class="ring-txt">{wr_txt}</div>
+              <div id="ring_txt" class="ring-txt">{init_wr_txt}</div>
             </div>
           </div>
         </div>
         <div class="m-list">{''.join(rows_html)}</div>
       </div>
+      <script>
+        const rows = {rows_json};
+        const circ = {circ:.4f};
+        function selectMkt(idx) {{
+          const r = rows[idx];
+          if (!r) return;
+          document.querySelectorAll('.m-row').forEach((el, i) => {{
+            el.classList.toggle('is-active', i === idx);
+          }});
+          document.getElementById('sel_sym').textContent = r.symbol;
+          document.getElementById('top_pct').textContent = r.wr;
+          document.getElementById('ring_txt').textContent = r.wr;
+          const pct = Math.max(0, Math.min(100, Number(r.wr_num || 0)));
+          document.getElementById('ring_arc').setAttribute('stroke-dashoffset', (circ * (1 - pct / 100)).toFixed(2));
+        }}
+      </script>
     </body></html>
     """
-    components.html(html, height=236)
+    components.html(html, height=308)
 
 
 # --- Sidebar (Dark-only, no theme picker) ---
@@ -1360,11 +1386,11 @@ if sig_pack["signal"] in ("BUY", "SELL") and sig_pack["smart_sl"] is not None:
 
 run_df = pd.DataFrame(st.session_state["running_signal_log"])
 
-# --- 07: Performance (Compact Cyberpunk HUD per Market, no Break Even) ---
+# --- 07: Performance (Roomier Compact Cyberpunk HUD · 14 DAYS · Clickable Rows) ---
 hud_label("07", "Performance", target_epoch=next_reset_epoch, prefix="RESET IN", spacing="cp-sec-wide")
 perf_period = st.segmented_control(
     "Performance Period",
-    ["TODAY", "YESTERDAY", "7 DAYS", "30 DAYS"],
+    ["TODAY", "YESTERDAY", "7 DAYS", "14 DAYS"],
     default="TODAY",
     key="perf_period_selector",
     width="stretch",
@@ -1385,10 +1411,10 @@ else:
     elif perf_period == "7 DAYS":
         period_df = run_df[run_df["Epoch"] >= now_epoch - 7 * 86400]
     else:
-        period_df = run_df[run_df["Epoch"] >= now_epoch - 30 * 86400]
+        period_df = run_df[run_df["Epoch"] >= now_epoch - 14 * 86400]
 
 market_rows = []
-active_wr, active_sig = 0.0, 0
+active_wr_num, active_sig = 0.0, 0
 for k, cfg in ASSETS.items():
     sym = cfg["mt5_symbol"]
     sub_m = period_df[period_df["Asset"] == sym] if not period_df.empty else pd.DataFrame()
@@ -1397,23 +1423,25 @@ for k, cfg in ASSETS.items():
     sl_m = int((sub_m["Status"] == "SL HIT").sum()) if sig_m else 0
     r_m = float(sub_m["R_PnL"].sum()) if sig_m else 0.0
     pips_m = r_m * float(cfg["pip_scale"])
-    wr_m = (tp_m / (tp_m + sl_m) * 100.0) if (tp_m + sl_m) > 0 else 0.0
+    has_closed = (tp_m + sl_m) > 0
+    wr_m = (tp_m / (tp_m + sl_m) * 100.0) if has_closed else 0.0
     is_act = (k == asset_key)
     if is_act:
-        active_wr, active_sig = wr_m, sig_m
+        active_wr_num, active_sig = wr_m, sig_m
     market_rows.append({
         "icon": cfg["icon"],
         "label": cfg["label"].upper(),
         "symbol": sym,
         "pips": pips_m,
-        "wr": f"{wr_m:.0f}%" if (tp_m + sl_m) > 0 else "—",
+        "wr": f"{wr_m:.0f}%" if has_closed else "—",
+        "wr_num": wr_m if has_closed else 0.0,
         "sig": sig_m,
         "tp": tp_m,
         "sl": sl_m,
         "is_active": is_act,
     })
 
-render_perf_cyber_hud(perf_period, mt5_symbol, active_wr, active_sig, market_rows)
+render_perf_cyber_hud(perf_period, mt5_symbol, active_wr_num, active_sig, market_rows)
 
 # --- 08: Chart ---
 hud_label("08", "Chart", f"{mt5_symbol} · {timeframe.upper()} · {candle_model_now['model']}")
