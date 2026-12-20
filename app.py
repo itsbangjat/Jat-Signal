@@ -10,7 +10,7 @@ import requests
 import streamlit as st
 import streamlit.components.v1 as components
 
-APP_VERSION = "v2.45-alpha"
+APP_VERSION = "v2.46-alpha"
 MYT = timezone(timedelta(hours=8))
 FIXED_RELEARN_WINDOW = 160
 SIGNAL_TTL = 600
@@ -41,6 +41,7 @@ ASSETS = {
         "label": "Gold", "ticker": "GC=F", "mt5_symbol": "XAUUSD",
         "ws_stream": "paxgusdt@bookTicker", "ws_label": "PAXG",
         "mt5_digits": 2, "mt5_point": 0.01, "mt5_spread_pts": 33,
+        "pip_size": 0.10,
         "accent": CP_YELLOW, "icon": "🥇", "session_mode": "futures_cme",
         "base": 3658.03, "crypto": False,
         "macro_bias": "Core PCE Watch · Thin Holiday Liquidity",
@@ -50,6 +51,7 @@ ASSETS = {
         "label": "Bitcoin", "ticker": "BTC-USD", "mt5_symbol": "BTCUSD",
         "ws_stream": "btcusdt@bookTicker", "ws_label": "BTC",
         "mt5_digits": 2, "mt5_point": 0.01, "mt5_spread_pts": 2976,
+        "pip_size": 10.0,
         "accent": CP_YELLOW, "icon": "₿", "session_mode": "crypto_24_7",
         "base": 46425.72, "crypto": True,
         "macro_bias": "Post-Selloff Rebound · Rate & USD Headwinds",
@@ -59,6 +61,7 @@ ASSETS = {
         "label": "Oil", "ticker": "CL=F", "mt5_symbol": "USOIL",
         "ws_stream": "", "ws_label": "REST",
         "mt5_digits": 2, "mt5_point": 0.01, "mt5_spread_pts": 5,
+        "pip_size": 0.05,
         "accent": CP_YELLOW, "icon": "🛢️", "session_mode": "futures_cme",
         "base": 80.50, "crypto": False,
         "macro_bias": "Gulf Tanker Risk vs. IEA Surplus Balance",
@@ -445,6 +448,126 @@ def render_signal_card_and_timer(symbol, signal, confidence, strategy, issued_ep
     components.html(html, height=86)
 
 
+def render_perf_revamp(period_label: str, pips_won: float, net_r: float, win_rate: float, signals_cnt: int, tp_cnt: int, sl_cnt: int, be_cnt: int):
+    pct = max(0.0, min(100.0, float(win_rate)))
+    circ = 2.0 * math.pi * 34.0
+    dash_off = circ * (1.0 - pct / 100.0)
+    pips_str = f"{pips_won:+.1f}" if pips_won != 0 else "0"
+    pips_col = CP_TEAL if pips_won > 0 else (CP_SL if pips_won < 0 else "#eef3fa")
+    wr_str = f"{pct:.0f}%" if signals_cnt > 0 else "—"
+
+    html = f"""
+    <!DOCTYPE html><html><head>
+      <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@600;700;800&family=Orbitron:wght@700;800;900&display=swap" rel="stylesheet">
+      <style>
+        body {{ margin:0; background:transparent; font-family:'JetBrains Mono',monospace; color:#eef3fa; font-variant-numeric:tabular-nums; }}
+        .perf-wrap {{
+          background:
+            radial-gradient(ellipse 85% 55% at 20% 0%, rgba(45,212,191,0.12), transparent 62%),
+            radial-gradient(ellipse 75% 55% at 85% 25%, rgba(252,238,10,0.08), transparent 65%),
+            linear-gradient(180deg, #090d16 0%, #03050a 70%, #000000 100%);
+          border-left:4px solid {CP_YELLOW};
+          border-top:1px solid rgba(252,238,10,0.34);
+          border-right:1px solid rgba(252,238,10,0.16);
+          border-bottom:1px solid rgba(252,238,10,0.18);
+          clip-path:polygon(0 0, calc(100% - 16px) 0, 100% 16px, 100% 100%, 14px 100%, 0 calc(100% - 14px));
+          padding:12px 12px 13px 12px;
+        }}
+        .top-row {{
+          display:grid; grid-template-columns:1.45fr 1fr; gap:10px; align-items:stretch;
+        }}
+        @media (max-width:560px) {{ .top-row {{ grid-template-columns:1fr; }} }}
+        .pips-card {{
+          position:relative;
+          background:rgba(10,16,28,0.88);
+          border:1px solid rgba(45,212,191,0.28);
+          border-left:4px solid {CP_TP};
+          border-radius:14px;
+          padding:14px 16px;
+          display:flex; flex-direction:column; justify-content:space-between;
+          box-shadow:inset 0 1px 0 rgba(255,255,255,0.06);
+        }}
+        .pips-lbl {{
+          font-family:'Orbitron',sans-serif; font-size:0.66rem; font-weight:700;
+          letter-spacing:0.12em; color:#9fb0c9; text-transform:uppercase;
+        }}
+        .pips-val {{
+          font-family:'Orbitron',sans-serif; font-size:2.35rem; font-weight:900;
+          line-height:1.05; color:{pips_col}; margin:8px 0 4px 0;
+        }}
+        .pips-sub {{ font-size:0.64rem; color:#8b9bb4; }}
+        .ring-card {{
+          background:rgba(10,16,28,0.72);
+          border:1px solid rgba(252,238,10,0.20);
+          border-radius:14px;
+          padding:10px;
+          display:flex; align-items:center; justify-content:center;
+          box-shadow:0 0 24px rgba(0,168,255,0.10);
+        }}
+        .ring-box {{ position:relative; width:96px; height:96px; display:flex; align-items:center; justify-content:center; }}
+        .ring-box svg {{ position:inset:0; width:96px; height:96px; transform:rotate(-90deg); }}
+        .ring-inner {{ position:relative; text-align:center; z-index:2; }}
+        .ring-num {{ font-family:'Orbitron',sans-serif; font-size:1.15rem; font-weight:900; color:{CP_TP}; line-height:1.05; }}
+        .ring-lbl {{ font-size:0.50rem; font-weight:700; letter-spacing:0.1em; color:#cbd5e1; margin-top:2px; }}
+        .bot-grid {{
+          display:grid; grid-template-columns:repeat(4,1fr); gap:8px; margin-top:10px;
+        }}
+        @media (max-width:560px) {{ .bot-grid {{ grid-template-columns:repeat(2,1fr); }} }}
+        .stat-card {{
+          position:relative;
+          border-radius:13px; padding:12px 8px 10px 8px; text-align:center;
+          background:rgba(9,13,22,0.92); border:1px solid rgba(255,255,255,0.12);
+          overflow:hidden;
+        }}
+        .stat-card::before {{
+          content:""; position:absolute; top:0; left:18%; right:18%; height:4px;
+          border-radius:0 0 8px 8px;
+        }}
+        .c-sig {{ border-color:rgba(0,168,255,0.45); background:linear-gradient(180deg, rgba(0,168,255,0.16) 0%, rgba(7,10,18,0.95) 75%); }}
+        .c-sig::before {{ background:{CP_TP}; box-shadow:0 0 12px {CP_TP}; }}
+        .c-tp {{ border-color:rgba(0,230,118,0.45); background:linear-gradient(180deg, rgba(0,230,118,0.16) 0%, rgba(7,10,18,0.95) 75%); }}
+        .c-tp::before {{ background:{CP_OPEN_GREEN}; box-shadow:0 0 12px {CP_OPEN_GREEN}; }}
+        .c-sl {{ border-color:rgba(255,23,68,0.45); background:linear-gradient(180deg, rgba(255,23,68,0.16) 0%, rgba(7,10,18,0.95) 75%); }}
+        .c-sl::before {{ background:{CP_SL}; box-shadow:0 0 12px {CP_SL}; }}
+        .c-be {{ border-color:rgba(252,238,10,0.42); background:linear-gradient(180deg, rgba(252,238,10,0.14) 0%, rgba(7,10,18,0.95) 75%); }}
+        .c-be::before {{ background:{CP_YELLOW}; box-shadow:0 0 12px {CP_YELLOW}; }}
+        .stat-n {{ font-family:'Orbitron',sans-serif; font-size:1.35rem; font-weight:900; line-height:1.15; margin-top:4px; }}
+        .stat-k {{ font-family:'Orbitron',sans-serif; font-size:0.56rem; font-weight:700; letter-spacing:0.08em; color:#cbd5e1; margin-top:6px; }}
+      </style>
+    </head><body>
+      <div class="perf-wrap">
+        <div class="top-row">
+          <div class="pips-card">
+            <div class="pips-lbl">PIPS WON · {period_label}</div>
+            <div class="pips-val">{pips_str}</div>
+            <div class="pips-sub">NET R: {net_r:+.2f}R · TRACKED CYCLE</div>
+          </div>
+          <div class="ring-card">
+            <div class="ring-box">
+              <svg viewBox="0 0 84 84">
+                <circle cx="42" cy="42" r="34" fill="none" stroke="rgba(148,163,184,0.18)" stroke-width="6"/>
+                <circle cx="42" cy="42" r="34" fill="none" stroke="{CP_TP}" stroke-width="6"
+                  stroke-linecap="round" stroke-dasharray="{circ:.2f}" stroke-dashoffset="{dash_off:.2f}"/>
+              </svg>
+              <div class="ring-inner">
+                <div class="ring-num">{wr_str}</div>
+                <div class="ring-lbl">WIN RATE</div>
+              </div>
+            </div>
+          </div>
+        </div>
+        <div class="bot-grid">
+          <div class="stat-card c-sig"><div class="stat-n" style="color:{CP_TP};">{signals_cnt}</div><div class="stat-k">SIGNALS</div></div>
+          <div class="stat-card c-tp"><div class="stat-n" style="color:{CP_OPEN_GREEN};">{tp_cnt}</div><div class="stat-k">TP HIT</div></div>
+          <div class="stat-card c-sl"><div class="stat-n" style="color:{CP_SL};">{sl_cnt}</div><div class="stat-k">SL HIT</div></div>
+          <div class="stat-card c-be"><div class="stat-n" style="color:{CP_YELLOW};">{be_cnt}</div><div class="stat-k">BREAK EVEN</div></div>
+        </div>
+      </div>
+    </body></html>
+    """
+    components.html(html, height=238)
+
+
 # --- Sidebar (Dark-only, no theme picker) ---
 st.sidebar.header("Config")
 news_weight = st.sidebar.slider("News (%)", 0, 40, 20, 5)
@@ -519,27 +642,6 @@ st.markdown(
         .cp-lvl-sl {{ border-color:{CP_SL}; box-shadow:inset 0 1px 0 rgba(255,23,68,0.22); }}
         .cp-lvl-k {{ font-family:'JetBrains Mono',monospace; font-size:0.5rem; color:var(--cp-muted); letter-spacing:0.05em; }}
         .cp-lvl-v {{ font-family:'JetBrains Mono',monospace; font-size:0.8rem; font-weight:700; margin-top:1px; }}
-        .cp-wk-grid {{ display:grid; grid-template-columns:repeat(7,1fr); gap:4px; margin:6px 0 8px 0; }}
-        @media (max-width:600px) {{ .cp-wk-grid {{ grid-template-columns:repeat(4,1fr); }} }}
-        .cp-wk-box {{
-            background: var(--cp-hud-surface); border:1px solid var(--cp-line);
-            box-shadow:inset 0 1px 0 rgba(252,238,10,0.12);
-            clip-path:polygon(0 0, calc(100% - 8px) 0, 100% 8px, 100% 100%, 0 100%);
-            padding:6px 3px; text-align:center; font-family:'JetBrains Mono',monospace;
-        }}
-        .cp-wk-today {{ border-color:var(--cp-yellow); }}
-        .cp-wk-d {{ font-size:0.52rem; color:var(--cp-muted); }}
-        .cp-wk-v {{ font-size:0.74rem; font-weight:700; margin-top:1px; }}
-        .cp-wk-sub {{ font-size:0.49rem; color:var(--cp-muted); }}
-        .cp-today-grid {{ display:grid; grid-template-columns:repeat(4,1fr); gap:4px; margin:6px 0 8px 0; }}
-        .cp-today-box {{
-            background: var(--cp-hud-surface); border:1px solid var(--cp-line);
-            box-shadow:inset 0 1px 0 rgba(252,238,10,0.12);
-            clip-path:polygon(0 0, calc(100% - 8px) 0, 100% 8px, 100% 100%, 0 100%);
-            padding:7px 6px; text-align:center; font-family:'JetBrains Mono',monospace;
-        }}
-        .cp-today-k {{ font-size:0.52rem; color:var(--cp-muted); }}
-        .cp-today-v {{ font-size:0.88rem; font-weight:700; margin-top:1px; }}
         .cp-summary {{
             background: var(--cp-hud-surface); border-left:4px solid var(--cp-yellow);
             border-top:1px solid rgba(252,238,10,0.42); border-right:1px solid var(--cp-line); border-bottom:1px solid var(--cp-line);
@@ -707,7 +809,6 @@ def compute_indicators(df: pd.DataFrame) -> pd.DataFrame:
 
 
 def analyze_candle_model(df: pd.DataFrame) -> dict:
-    """Multi-bar candle model study for signal release & entry refinement."""
     d = df.tail(12).reset_index(drop=True)
     last = d.iloc[-1]
     prev = d.iloc[-2] if len(d) >= 2 else last
@@ -774,7 +875,6 @@ def _strategy_bias_series(df: pd.DataFrame, strat: str) -> np.ndarray:
 
 
 def learn_1m_1d_strategy_skill(active_key: str, account_mode: str, epoch_30m: int, mtf_biases: list[float], candle_model: dict) -> tuple[str, float, float]:
-    """Reads & scores strategies across 1m–1d candles for USD & USC accounts."""
     is_cent = "USC" in account_mode
     aligned_ratio = abs(float(np.mean(mtf_biases))) if mtf_biases else 0.0
     tf_votes = []
@@ -800,7 +900,6 @@ def learn_1m_1d_strategy_skill(active_key: str, account_mode: str, epoch_30m: in
 
 
 def learn_pre_signal_strategy(df: pd.DataFrame, risk_key: str, account_mode: str, epoch_10m: int) -> tuple[str, float]:
-    """Always learns/verifies a fresh strategy on the current candle set before releasing a signal."""
     is_cent = "USC" in account_mode
     h = RISK_PRESETS[risk_key]["horizon"]
     fwd = (df["Close"].shift(-h) - df["Close"]) / df["ATR"].replace(0, np.nan)
@@ -820,7 +919,6 @@ def learn_pre_signal_strategy(df: pd.DataFrame, risk_key: str, account_mode: str
 
 
 def evolve_confidence(state_key: str, epoch_30m: int, raw_conf: float) -> tuple[float, float, int]:
-    """Evolves confidence upward past the previous collected re-learn confidence."""
     history = st.session_state.setdefault("relearn_conf_history", {})
     prev_entry = history.get(state_key)
     if prev_entry is None:
@@ -1075,7 +1173,6 @@ def build_all_markets_summary(
     news_bias_val: float,
     epoch_5m: int,
 ) -> list[dict]:
-    """Builds a concise summary card for Gold (XAUUSD), Bitcoin (BTCUSD), and Oil (USOIL)."""
     cards = []
     cent_adj = -0.04 if "USC" in account_mode else 0.0
     for k, cfg in ASSETS.items():
@@ -1279,45 +1376,58 @@ if sig_pack["signal"] in ("BUY", "SELL") and sig_pack["smart_sl"] is not None:
                 status_est, r_est = "TP HIT", risk_reward * 1.20
             elif ask_price <= sig_pack["tp1"]:
                 status_est, r_est = "TP1 HIT", risk_reward * 0.38
-        log.append({"id": sig_id, "Weekday": now_myt.strftime("%a").upper(), "Asset": mt5_symbol, "TF": timeframe, "Risk": risk_profile, "Status": status_est, "R_PnL": r_est})
+        log.append({
+            "id": sig_id,
+            "Epoch": now_epoch,
+            "Weekday": now_myt.strftime("%a").upper(),
+            "Asset": mt5_symbol,
+            "TF": timeframe,
+            "Risk": risk_profile,
+            "Status": status_est,
+            "R_PnL": r_est,
+        })
         st.session_state["running_signal_log"] = log[-200:]
 
 run_df = pd.DataFrame(st.session_state["running_signal_log"])
 perf_df = run_df[(run_df["Asset"] == mt5_symbol) & (run_df["TF"] == timeframe) & (run_df["Risk"] == risk_profile)].copy() if not run_df.empty else pd.DataFrame()
 
-# --- 07: Performance (extra top gap from Signal Indicator) ---
+# --- 07: Performance (Revamped inspired by image_0194bd.jpg) ---
 hud_label("07", "Performance", target_epoch=next_reset_epoch, prefix="RESET IN", spacing="cp-sec-wide")
-perf_view = st.segmented_control("Performance View", ["Today", "Weekly"], default="Today", key="perf_view_selector", width="stretch", label_visibility="collapsed") or "Today"
-today_lbl = now_myt.strftime("%a").upper()
+perf_period = st.segmented_control(
+    "Performance Period",
+    ["TODAY", "YESTERDAY", "7 DAYS", "30 DAYS"],
+    default="TODAY",
+    key="perf_period_selector",
+    width="stretch",
+    label_visibility="collapsed",
+) or "TODAY"
 
-if perf_view == "Today":
-    sub_t = perf_df[perf_df["Weekday"] == today_lbl] if not perf_df.empty else pd.DataFrame()
-    tp_t = int(sub_t["Status"].isin(["TP HIT", "TP1 HIT"]).sum()) if len(sub_t) else 0
-    sl_t = int((sub_t["Status"] == "SL HIT").sum()) if len(sub_t) else 0
-    r_t = float(sub_t["R_PnL"].sum()) if len(sub_t) else 0.0
-    wr_t = (tp_t / (tp_t + sl_t) * 100.0) if (tp_t + sl_t) > 0 else 0.0
-    r_col = CP_TP if r_t > 0 else (CP_SL if r_t < 0 else "var(--cp-muted)")
-    st.markdown(
-        f"<div class='cp-today-grid'>"
-        f"<div class='cp-today-box'><div class='cp-today-k'>WIN RATE</div><div class='cp-today-v' style='color:{CP_YELLOW};'>{wr_t:.1f}%</div></div>"
-        f"<div class='cp-today-box'><div class='cp-today-k'>NET R</div><div class='cp-today-v' style='color:{r_col};'>{r_t:+.2f}R</div></div>"
-        f"<div class='cp-today-box'><div class='cp-today-k'>TP HIT</div><div class='cp-today-v' style='color:{CP_TP};'>{tp_t}</div></div>"
-        f"<div class='cp-today-box'><div class='cp-today-k'>SL HIT</div><div class='cp-today-v' style='color:{CP_SL};'>{sl_t}</div></div>"
-        f"</div>",
-        unsafe_allow_html=True,
-    )
+if perf_df.empty:
+    sub_p = pd.DataFrame()
 else:
-    wk_cards = []
-    for d in ["MON", "TUE", "WED", "THU", "FRI", "SAT", "SUN"]:
-        sub = perf_df[perf_df["Weekday"] == d] if not perf_df.empty else pd.DataFrame()
-        tp_d = int(sub["Status"].isin(["TP HIT", "TP1 HIT"]).sum()) if len(sub) else 0
-        sl_d = int((sub["Status"] == "SL HIT").sum()) if len(sub) else 0
-        r_d = float(sub["R_PnL"].sum()) if len(sub) else 0.0
-        wr_d = (tp_d / (tp_d + sl_d) * 100.0) if (tp_d + sl_d) > 0 else 0.0
-        col = CP_TP if r_d > 0 else (CP_SL if r_d < 0 else "var(--cp-muted)")
-        today_cls = " cp-wk-today" if d == today_lbl else ""
-        wk_cards.append(f"<div class='cp-wk-box{today_cls}'><div class='cp-wk-d'>{d} · {wr_d:.0f}%</div><div class='cp-wk-v' style='color:{col};'>{r_d:+.2f}R</div><div class='cp-wk-sub'>{tp_d}TP/{sl_d}SL</div></div>")
-    st.markdown(f"<div class='cp-wk-grid'>{''.join(wk_cards)}</div>", unsafe_allow_html=True)
+    if "Epoch" not in perf_df.columns:
+        perf_df["Epoch"] = now_epoch
+    today_start_ep = int(now_myt.replace(hour=0, minute=0, second=0, microsecond=0).timestamp())
+    yday_start_ep = today_start_ep - 86400
+    if perf_period == "TODAY":
+        sub_p = perf_df[perf_df["Epoch"] >= today_start_ep]
+    elif perf_period == "YESTERDAY":
+        sub_p = perf_df[(perf_df["Epoch"] >= yday_start_ep) & (perf_df["Epoch"] < today_start_ep)]
+    elif perf_period == "7 DAYS":
+        sub_p = perf_df[perf_df["Epoch"] >= now_epoch - 7 * 86400]
+    else:
+        sub_p = perf_df[perf_df["Epoch"] >= now_epoch - 30 * 86400]
+
+signals_cnt = int(len(sub_p)) if len(sub_p) else 0
+tp_cnt = int(sub_p["Status"].isin(["TP HIT", "TP1 HIT"]).sum()) if signals_cnt else 0
+sl_cnt = int((sub_p["Status"] == "SL HIT").sum()) if signals_cnt else 0
+be_cnt = int((sub_p["Status"] == "OPEN").sum()) if signals_cnt else 0
+net_r = float(sub_p["R_PnL"].sum()) if signals_cnt else 0.0
+pip_scale = 18.0 if mt5_symbol == "XAUUSD" else (25.0 if mt5_symbol == "BTCUSD" else 12.0)
+pips_won = net_r * pip_scale
+win_rate = (tp_cnt / (tp_cnt + sl_cnt) * 100.0) if (tp_cnt + sl_cnt) > 0 else 0.0
+
+render_perf_revamp(perf_period, pips_won, net_r, win_rate, signals_cnt, tp_cnt, sl_cnt, be_cnt)
 
 # --- 08: Chart ---
 hud_label("08", "Chart", f"{mt5_symbol} · {timeframe.upper()} · {candle_model_now['model']}")
