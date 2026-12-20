@@ -10,12 +10,13 @@ import requests
 import streamlit as st
 import streamlit.components.v1 as components
 
-APP_VERSION = "v2.51-alpha"
+APP_VERSION = "v2.52-alpha"
 MYT = timezone(timedelta(hours=8))
 FIXED_RELEARN_WINDOW = 160
 SIGNAL_TTL = 600
 LEARNING_TTL = 1800
 SUMMARY_TTL = 300
+PERF_RESET_WINDOW_SECS = 7 * 86400
 
 MUAR_LAT = 2.0442
 MUAR_LON = 102.5689
@@ -144,6 +145,18 @@ def get_market_session_simple(mode: str, now_myt: datetime):
         return CP_YELLOW, "CLOSED · 07:00 AM", _fmt_remaining(open_today - now_myt)
     next_close = close_today if now_myt < close_today else (day_start + timedelta(days=1, hours=6))
     return CP_OPEN_GREEN, "OPEN · 06:00 AM", _fmt_remaining(next_close - now_myt)
+
+
+def get_7d_post_close_reset_cycle(now_myt: datetime) -> int:
+    """Return a 7-day cycle id that increments after market close (Sat 06:00 MYT)."""
+    days_since_sat = (now_myt.weekday() - 5) % 7
+    last_sat_6am = (now_myt - timedelta(days=days_since_sat)).replace(
+        hour=6, minute=0, second=0, microsecond=0
+    )
+    if now_myt < last_sat_6am:
+        last_sat_6am -= timedelta(days=7)
+    anchor = datetime(2026, 1, 3, 6, 0, 0, tzinfo=MYT)
+    return max(0, int((last_sat_6am - anchor).total_seconds() // PERF_RESET_WINDOW_SECS))
 
 
 def hud_label(
@@ -447,7 +460,7 @@ def render_signal_card_and_timer(symbol, signal, confidence, strategy, issued_ep
     components.html(html, height=86)
 
 
-def render_perf_table_hud(market_rows: list[dict], archive_json: str):
+def render_perf_table_hud(market_rows: list[dict], archive_json: str, reset_cycle: int):
     rows_html = []
     for r in market_rows:
         p_val = float(r["pips"])
@@ -464,9 +477,9 @@ def render_perf_table_hud(market_rows: list[dict], archive_json: str):
             f"<div class='pt-c'><small>PIPS</small><span style='color:{p_col};'>{p_str}</span></div>"
             f"<div class='pt-c'><small>WIN</small><span style='color:{CP_YELLOW};'>{r['wr']}</span></div>"
             f"<div class='pt-c'><small>SIGNAL</small><span style='color:{CP_TP};'>{r['sig']}</span></div>"
-            f"<div class='pt-c'><small>TP</small><span style='color:{CP_OPEN_GREEN};'>{r['tp']}</span></div>"
-            f"<div class='pt-c'><small>SL</small><span style='color:{CP_SL};'>{r['sl']}</span></div>"
-            f"<div class='pt-c'><small>OPEN</small><span style='color:{CP_TEAL};'>{r['open_cnt']}</span></div>"
+            f"<div class='pt-c'><small>TP HIT</small><span style='color:{CP_OPEN_GREEN};'>{r['tp_hit']}</span></div>"
+            f"<div class='pt-c'><small>SL HIT</small><span style='color:{CP_SL};'>{r['sl_hit']}</span></div>"
+            f"<div class='pt-c'><small>BREAK EVEN</small><span style='color:{CP_TEAL};'>{r['be_cnt']}</span></div>"
             f"</div>"
             f"</div>"
         )
@@ -476,7 +489,7 @@ def render_perf_table_hud(market_rows: list[dict], archive_json: str):
       <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@500;700;800&family=Orbitron:wght@700;800;900&display=swap" rel="stylesheet">
       <style>
         body {{ margin:0; background:transparent; font-family:'JetBrains Mono',monospace; color:#e6edf7; font-variant-numeric:tabular-nums; }}
-        .pt-list {{ display:grid; grid-template-columns:1fr; gap:14px; padding:2px 0 4px 0; }}
+        .pt-list {{ display:grid; grid-template-columns:1fr; gap:18px; padding:4px 0 6px 0; }}
         .pt-row {{
           background:
             radial-gradient(ellipse 90% 60% at 15% 0%, rgba(252,238,10,0.12), transparent 60%),
@@ -487,7 +500,7 @@ def render_perf_table_hud(market_rows: list[dict], archive_json: str):
           border-right:1px solid rgba(252,238,10,0.14);
           border-bottom:1px solid rgba(252,238,10,0.16);
           clip-path:polygon(0 0, calc(100% - 14px) 0, 100% 14px, 100% 100%, 10px 100%, 0 calc(100% - 10px));
-          padding:15px 15px 16px 15px;
+          padding:18px 16px 20px 16px;
         }}
         .pt-row.is-active {{
           border-left-color:{CP_YELLOW};
@@ -495,32 +508,40 @@ def render_perf_table_hud(market_rows: list[dict], archive_json: str):
         }}
         .pt-hdr {{
           display:flex; justify-content:space-between; align-items:center; gap:10px;
-          margin-bottom:12px; font-size:0.80rem;
+          margin-bottom:14px; font-size:0.82rem;
         }}
-        .pt-hdr b {{ color:{CP_YELLOW}; font-family:'Orbitron',sans-serif; font-size:0.78rem; letter-spacing:0.05em; }}
-        .pt-hdr small {{ color:#8b9bb4; font-size:0.66rem; }}
+        .pt-hdr b {{ color:{CP_YELLOW}; font-family:'Orbitron',sans-serif; font-size:0.80rem; letter-spacing:0.05em; }}
+        .pt-hdr small {{ color:#8b9bb4; font-size:0.68rem; }}
         .pt-wr {{
-          font-family:'Orbitron',sans-serif; font-size:0.82rem; font-weight:900;
+          font-family:'Orbitron',sans-serif; font-size:0.84rem; font-weight:900;
           color:{CP_YELLOW}; border:1px solid rgba(252,238,10,0.34);
-          background:rgba(252,238,10,0.08); padding:3px 9px;
+          background:rgba(252,238,10,0.08); padding:3px 10px;
         }}
-        .pt-cells {{ display:grid; grid-template-columns:repeat(6,1fr); gap:7px; }}
+        .pt-cells {{ display:grid; grid-template-columns:repeat(6,1fr); gap:8px; }}
         @media (max-width:560px) {{ .pt-cells {{ grid-template-columns:repeat(3,1fr); }} }}
         .pt-c {{
           background:rgba(0,0,0,0.78); border:1px solid rgba(255,255,255,0.11);
-          padding:11px 6px; text-align:center;
+          padding:13px 6px; text-align:center;
         }}
-        .pt-c small {{ display:block; font-size:0.58rem; color:#8b9bb4; letter-spacing:0.07em; }}
-        .pt-c span {{ display:block; font-family:'Orbitron',sans-serif; font-size:0.96rem; font-weight:800; margin-top:4px; }}
+        .pt-c small {{ display:block; font-size:0.56rem; color:#8b9bb4; letter-spacing:0.06em; }}
+        .pt-c span {{ display:block; font-family:'Orbitron',sans-serif; font-size:0.98rem; font-weight:800; margin-top:5px; }}
       </style>
     </head><body>
       <div class="pt-list">{''.join(rows_html)}</div>
       <script>
         try {{
           const key = "jat_perf_archive_v1";
+          const cycleKey = "jat_perf_cycle_v1";
+          const curCycle = {reset_cycle};
           const incoming = {archive_json};
-          const prevRaw = localStorage.getItem(key);
-          const prev = prevRaw ? JSON.parse(prevRaw) : [];
+          const savedCycle = parseInt(localStorage.getItem(cycleKey) || "-1", 10);
+          let prev = [];
+          if (savedCycle !== curCycle) {{
+            localStorage.setItem(cycleKey, String(curCycle));
+          }} else {{
+            const prevRaw = localStorage.getItem(key);
+            prev = prevRaw ? JSON.parse(prevRaw) : [];
+          }}
           const map = new Map();
           for (const item of prev) {{ if (item && item.id) map.set(item.id, item); }}
           for (const item of incoming) {{ if (item && item.id) map.set(item.id, item); }}
@@ -529,7 +550,7 @@ def render_perf_table_hud(market_rows: list[dict], archive_json: str):
       </script>
     </body></html>
     """
-    components.html(html, height=535)
+    components.html(html, height=625)
 
 
 # --- Sidebar (Dark-only, no theme picker) ---
@@ -606,22 +627,36 @@ st.markdown(
         .cp-lvl-sl {{ border-color:{CP_SL}; box-shadow:inset 0 1px 0 rgba(255,23,68,0.22); }}
         .cp-lvl-k {{ font-family:'JetBrains Mono',monospace; font-size:0.52rem; color:var(--cp-muted); letter-spacing:0.05em; }}
         .cp-lvl-v {{ font-family:'JetBrains Mono',monospace; font-size:0.82rem; font-weight:700; margin-top:2px; }}
-        .cp-summary {{
-            background: var(--cp-hud-surface); border-left:4px solid var(--cp-yellow);
-            border-top:1px solid rgba(252,238,10,0.42); border-right:1px solid var(--cp-line); border-bottom:1px solid var(--cp-line);
-            box-shadow:inset 0 1px 0 rgba(252,238,10,0.14);
-            clip-path:polygon(0 0, calc(100% - 16px) 0, 100% 16px, 100% 100%, 14px 100%, 0 calc(100% - 14px));
-            padding:12px 13px; margin:4px 0 10px 0; font-family:'Inter',sans-serif; font-size:0.72rem; line-height:1.45;
+        .cp-summary-top {{
+            display:flex; justify-content:space-between; align-items:center; gap:8px;
+            margin:4px 0 10px 0; flex-wrap:wrap;
         }}
-        .cp-summary-top {{ display:flex; justify-content:space-between; align-items:center; gap:8px; margin-bottom:7px; flex-wrap:wrap; }}
-        .cp-summary-meta {{ font-family:'JetBrains Mono',monospace; font-size:0.58rem; font-weight:700; color:var(--cp-yellow); }}
-        .cp-action-pill {{ font-family:'Orbitron',sans-serif; font-size:0.60rem; font-weight:900; letter-spacing:0.06em; padding:3px 9px; border:1px solid; }}
-        .cp-mkt-cards {{ display:grid; grid-template-columns:1fr; gap:6px; margin:6px 0; font-family:'JetBrains Mono',monospace; font-size:0.58rem; }}
-        .cp-mkt-card {{ background:rgba(0,0,0,0.62); border:1px solid var(--cp-line); border-left:3px solid var(--cp-yellow); padding:7px 9px; }}
-        .cp-mkt-card.is-active {{ border-color:var(--cp-yellow); background:rgba(252,238,10,0.06); }}
-        .cp-mkt-head {{ display:flex; justify-content:space-between; align-items:center; gap:6px; font-weight:700; }}
-        .cp-mkt-sub {{ color:var(--cp-muted); margin-top:3px; font-size:0.54rem; }}
-        .cp-summary-rec {{ margin-top:7px; padding-top:7px; border-top:1px solid var(--cp-line); font-family:'JetBrains Mono',monospace; font-size:0.60rem; }}
+        .cp-summary-meta {{ font-family:'JetBrains Mono',monospace; font-size:0.60rem; font-weight:700; color:var(--cp-yellow); }}
+        .cp-action-pill {{ font-family:'Orbitron',sans-serif; font-size:0.62rem; font-weight:900; letter-spacing:0.06em; padding:3px 10px; border:1px solid; }}
+        .cp-mkt-cards {{ display:grid; grid-template-columns:1fr; gap:12px; margin:6px 0 12px 0; font-family:'JetBrains Mono',monospace; font-size:0.60rem; }}
+        .cp-mkt-card {{
+            background: var(--cp-hud-surface);
+            border-left:4px solid var(--cp-yellow);
+            border-top:1px solid rgba(252,238,10,0.26);
+            border-right:1px solid rgba(252,238,10,0.14);
+            border-bottom:1px solid rgba(252,238,10,0.18);
+            clip-path:polygon(0 0, calc(100% - 14px) 0, 100% 14px, 100% 100%, 10px 100%, 0 calc(100% - 10px));
+            padding:13px 14px 14px 14px;
+        }}
+        .cp-mkt-card.is-active {{ border-top-color:rgba(252,238,10,0.48); }}
+        .cp-mkt-head {{ display:flex; justify-content:space-between; align-items:center; gap:8px; font-weight:700; font-size:0.66rem; }}
+        .cp-mkt-grid {{ display:grid; grid-template-columns:repeat(3,1fr); gap:6px; margin-top:8px; }}
+        @media (max-width:560px) {{ .cp-mkt-grid {{ grid-template-columns:1fr; }} }}
+        .cp-mkt-kv {{ background:rgba(0,0,0,0.68); border:1px solid rgba(255,255,255,0.08); padding:6px 8px; font-size:0.54rem; color:var(--cp-muted); }}
+        .cp-mkt-kv b {{ display:block; color:var(--cp-ink); font-size:0.60rem; margin-top:2px; }}
+        .cp-mkt-sub {{ color:var(--cp-muted); margin-top:7px; font-size:0.56rem; line-height:1.4; }}
+        .cp-summary-rec {{
+            margin-top:4px; padding:11px 13px;
+            background:rgba(9,12,18,0.92);
+            border-left:3px solid var(--cp-teal);
+            border-top:1px solid rgba(45,212,191,0.22);
+            font-family:'JetBrains Mono',monospace; font-size:0.62rem; line-height:1.48;
+        }}
         .cp-train-c {{ display:grid; grid-template-columns:repeat(2,1fr); gap:6px; margin:4px 0 10px 0; font-family:'JetBrains Mono',monospace; }}
         @media (max-width:560px) {{ .cp-train-c {{ grid-template-columns:1fr; }} }}
         .cp-train-box {{
@@ -1156,9 +1191,13 @@ def build_all_markets_summary(
         net_v = buy_v - sell_v
 
         cur_px = float(last["Close"])
-        e9, e21 = float(last["EMA_9"]), float(last["EMA_21"])
+        e9, e21, e200 = float(last["EMA_9"]), float(last["EMA_21"]), float(last["EMA_200"])
         rsi_v, adx_v = float(last["RSI"]), float(last["ADX"])
+        atr_v = float(last["ATR"])
         sup_v, res_v = float(last["Donch_Low"]), float(last["Donch_High"])
+        macd_v = float(last["MACD_Hist"])
+        trend_tag = "STACK UP" if cur_px > e9 > e21 else ("STACK DN" if cur_px < e9 < e21 else "CHOP")
+        ema200_tag = "ABOVE 200" if cur_px >= e200 else "BELOW 200"
 
         score = 0.35 * d1_bias + 0.45 * (news_bias_val / 0.35 if news_bias_val else 0.0) + 2.5 * cm["bias"] + 0.08 * net_v + cent_adj
         if score >= 0.14 or (cur_px > e9 > e21 and net_v >= 1):
@@ -1176,9 +1215,15 @@ def build_all_markets_summary(
             "action": action,
             "price": fmt_mt5(cur_px, digits),
             "candle": cm["model"],
-            "votes": f"{buy_v}B/{sell_v}S",
+            "ratio_12b": cm["ratio_12b"],
+            "body_pct": cm["body_pct"],
+            "votes": f"{buy_v}B / {sell_v}S",
             "d1": "BULL" if d1_bias > 0 else ("BEAR" if d1_bias < 0 else "FLAT"),
             "rsi_adx": f"RSI {rsi_v:.0f} · ADX {adx_v:.0f}",
+            "trend_tag": f"{trend_tag} · {ema200_tag}",
+            "atr_str": fmt_mt5(atr_v, digits),
+            "macd_str": f"{macd_v:+.2f}",
+            "spread_pts": f"{cfg['mt5_spread_pts']} pts",
             "macro": cfg["macro_bias"],
             "levels": f"{fmt_mt5(sup_v, digits)} / {fmt_mt5(res_v, digits)}",
             "is_active": k == active_key,
@@ -1283,6 +1328,12 @@ latest_row = df.iloc[-1]
 bid_price, _ = fetch_seed_bid(asset_key, round_mt5(float(latest_row["Close"]), mt5_digits))
 ask_price = round_mt5(bid_price + mt5_spread_px, mt5_digits)
 
+# Reset ONLY performance log every 7 days after market close (never touches AI learning cache/history)
+perf_reset_cycle = get_7d_post_close_reset_cycle(now_myt)
+if st.session_state.get("perf_reset_cycle") != perf_reset_cycle:
+    st.session_state["perf_reset_cycle"] = perf_reset_cycle
+    st.session_state["running_signal_log"] = []
+
 if "running_signal_log" not in st.session_state:
     st.session_state["running_signal_log"] = []
 
@@ -1319,7 +1370,7 @@ def signal_section():
 
 signal_section()
 
-# Record all market signals into append-only archive (never deleted or reset)
+# Record all market signals into append-only archive (auto-resets every 7d post-close)
 log = st.session_state["running_signal_log"]
 for k_m, cfg_m in ASSETS.items():
     sym_m = cfg_m["mt5_symbol"]
@@ -1346,7 +1397,7 @@ for k_m, cfg_m in ASSETS.items():
     if sig_m in ("BUY", "SELL") and sl_m is not None:
         sig_id = f"{sym_m}_{timeframe}_{risk_profile}_{account_mode}_{sig_m}_{issued_m}"
         if not any(x["id"] == sig_id for x in log):
-            status_est, r_est = "OPEN", 0.0
+            status_est, r_est = "BREAK EVEN", 0.0
             if sig_m == "BUY":
                 if bid_m <= sl_m:
                     status_est, r_est = "SL HIT", -1.0
@@ -1376,7 +1427,7 @@ st.session_state["running_signal_log"] = log
 
 run_df = pd.DataFrame(st.session_state["running_signal_log"])
 
-# --- 07: Performance (Frameless Big Tables · TODAY / YESTERDAY / 7 DAYS · Never Deletes Data) ---
+# --- 07: Performance (Frameless Big Tables · TP HIT / SL HIT / BREAK EVEN · 7d Post-Close Reset) ---
 hud_label("07", "Performance", spacing="cp-sec-wide")
 perf_window = st.segmented_control(
     "Performance Window",
@@ -1404,13 +1455,13 @@ for k, cfg in ASSETS.items():
     sym = cfg["mt5_symbol"]
     sub_m = view_df[view_df["Asset"] == sym] if (not view_df.empty and "Asset" in view_df.columns) else pd.DataFrame()
     sig_m = int(len(sub_m)) if len(sub_m) else 0
-    tp_m = int(sub_m["Status"].isin(["TP HIT", "TP1 HIT"]).sum()) if sig_m else 0
-    sl_m = int((sub_m["Status"] == "SL HIT").sum()) if sig_m else 0
-    open_m = int((sub_m["Status"] == "OPEN").sum()) if sig_m else 0
+    tp_hit_m = int(sub_m["Status"].isin(["TP HIT", "TP1 HIT"]).sum()) if sig_m else 0
+    sl_hit_m = int((sub_m["Status"] == "SL HIT").sum()) if sig_m else 0
+    be_m = int(sub_m["Status"].isin(["BREAK EVEN", "OPEN"]).sum()) if sig_m else 0
     r_m = float(sub_m["R_PnL"].sum()) if sig_m else 0.0
     pips_m = r_m * float(cfg["pip_scale"])
-    has_closed = (tp_m + sl_m) > 0
-    wr_txt = f"{(tp_m / (tp_m + sl_m) * 100.0):.0f}%" if has_closed else "—"
+    has_closed = (tp_hit_m + sl_hit_m) > 0
+    wr_txt = f"{(tp_hit_m / (tp_hit_m + sl_hit_m) * 100.0):.0f}%" if has_closed else "—"
     market_rows.append({
         "icon": cfg["icon"],
         "label": cfg["label"].upper(),
@@ -1418,23 +1469,31 @@ for k, cfg in ASSETS.items():
         "pips": pips_m,
         "wr": wr_txt,
         "sig": sig_m,
-        "tp": tp_m,
-        "sl": sl_m,
-        "open_cnt": open_m,
+        "tp_hit": tp_hit_m,
+        "sl_hit": sl_hit_m,
+        "be_cnt": be_m,
         "is_active": k == asset_key,
     })
 
-render_perf_table_hud(market_rows, json.dumps(st.session_state["running_signal_log"]))
+render_perf_table_hud(market_rows, json.dumps(st.session_state["running_signal_log"]), perf_reset_cycle)
 
 # --- 08: Chart ---
 hud_label("08", "Chart", f"{mt5_symbol} · {timeframe.upper()} · {candle_model_now['model']}")
 render_slim_chart(df, mt5_digits, bar_secs)
 
-# --- 09: Ai Summary (All Markets: Gold, Bitcoin, Oil) ---
+# --- 09: Ai Summary (Frameless Rich Market Breakdown: Gold, Bitcoin, Oil) ---
 all_cards = build_all_markets_summary(asset_key, timeframe, risk_profile, account_mode, news_bias, epoch_5m)
 active_card = next((c for c in all_cards if c["is_active"]), all_cards[0])
 active_col = CP_TEAL if active_card["action"] == "BUY" else (CP_SL if active_card["action"] == "SELL" else CP_YELLOW)
 hud_label("09", "Ai Summary", target_epoch=next_sum_epoch, prefix="REFRESH IN")
+
+st.markdown(
+    f"<div class='cp-summary-top'>"
+    f"<div class='cp-summary-meta'>ACTIVE [{active_card['label']}] {active_card['symbol']} · {account_mode} · TF {timeframe.upper()} · RISK {risk_profile.upper()}</div>"
+    f"<span class='cp-action-pill' style='color:{active_col};border-color:{active_col};'>ACTION: {active_card['action']}</span>"
+    f"</div>",
+    unsafe_allow_html=True,
+)
 
 cards_html = []
 for c in all_cards:
@@ -1446,19 +1505,23 @@ for c in all_cards:
         f"<span>{c['icon']} [{c['label']}] <b>{c['symbol']}</b> · {c['price']}</span>"
         f"<span style='color:{acol};'>ACTION: {c['action']}</span>"
         f"</div>"
-        f"<div class='cp-mkt-sub'>{c['candle']} · Votes {c['votes']} · 1D {c['d1']} · {c['rsi_adx']} · S/R {c['levels']}</div>"
-        f"<div class='cp-mkt-sub'>{c['macro']}</div>"
+        f"<div class='cp-mkt-grid'>"
+        f"<div class='cp-mkt-kv'>CANDLE MODEL<b>{c['candle']} ({c['body_pct']}%)</b></div>"
+        f"<div class='cp-mkt-kv'>12-BAR FLOW<b>{c['ratio_12b']} · Votes {c['votes']}</b></div>"
+        f"<div class='cp-mkt-kv'>1D &amp; EMA STACK<b>1D {c['d1']} · {c['trend_tag']}</b></div>"
+        f"<div class='cp-mkt-kv'>MOMENTUM<b>{c['rsi_adx']} · MACD {c['macd_str']}</b></div>"
+        f"<div class='cp-mkt-kv'>VOLATILITY &amp; SPREAD<b>ATR {c['atr_str']} · {c['spread_pts']}</b></div>"
+        f"<div class='cp-mkt-kv'>DONCHIAN S/R<b>{c['levels']}</b></div>"
+        f"</div>"
+        f"<div class='cp-mkt-sub'>Macro Context: {c['macro']}</div>"
         f"</div>"
     )
 
+st.markdown(f"<div class='cp-mkt-cards'>{''.join(cards_html)}</div>", unsafe_allow_html=True)
 st.markdown(
-    f"<div class='cp-summary'>"
-    f"<div class='cp-summary-top'>"
-    f"<div class='cp-summary-meta'>ACTIVE [{active_card['label']}] {active_card['symbol']} · {account_mode} · TF {timeframe.upper()} · RISK {risk_profile.upper()}</div>"
-    f"<span class='cp-action-pill' style='color:{active_col};border-color:{active_col};'>ACTION: {active_card['action']}</span>"
-    f"</div>"
-    f"<div class='cp-mkt-cards'>{''.join(cards_html)}</div>"
-    f"<div class='cp-summary-rec'>Judgment ({account_mode} · {timeframe.upper()} / {risk_profile}): {active_card['symbol']} favors {active_card['action']} via {strategy_name} ({mtf_skill}); 1m–1d gate {mtf_ready_pct:.0f}%.</div>"
+    f"<div class='cp-summary-rec'>"
+    f"Judgment ({account_mode} · {timeframe.upper()} / {risk_profile}): {active_card['symbol']} favors <b>{active_card['action']}</b> via {strategy_name} ({mtf_skill}); "
+    f"1m–1d gate {mtf_ready_pct:.0f}% · Top Drivers: {', '.join(top_indicators)} · News Weight {news_weight}% (Bias {news_bias:+.2f})."
     f"</div>",
     unsafe_allow_html=True,
 )
