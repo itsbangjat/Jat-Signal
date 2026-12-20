@@ -1,4 +1,4 @@
-from datetime import datetime, timedelta, timezone
+lfrom datetime import datetime, timedelta, timezone
 import math
 import time
 from urllib.parse import quote
@@ -9,14 +9,14 @@ import requests
 import streamlit as st
 import streamlit.components.v1 as components
 
-APP_VERSION = "v2.11-alpha"
+APP_VERSION = "v2.12-alpha"
 MYT = timezone(timedelta(hours=8))
 FALLBACK_FX = 4.1834
 FIXED_RELEARN_WINDOW = 160
 LEARNING_TTL = 1800  # 30-minute AI learning cycle
 
 st.set_page_config(
-    page_title="Multi-Market Signal · v2.11-alpha",
+    page_title="Multi-Market Signal · v2.12-alpha",
     page_icon="⚡",
     layout="centered",
     initial_sidebar_state="collapsed",
@@ -135,9 +135,46 @@ def hud_label(code: str, title: str, meta: str = ""):
     )
 
 
+def fetch_live_tick(key: str, fallback_bid: float, fallback_ask: float) -> tuple[float, float, str]:
+    """Uncached live price tick directly from Binance (crypto) or Yahoo Finance (futures)."""
+    cfg = ASSETS[key]
+    digits = cfg["mt5_digits"]
+    cb = int(time.time() * 1000)
+    try:
+        if cfg["crypto"]:
+            r = requests.get(
+                "https://api.binance.com/api/v3/ticker/bookTicker",
+                params={"symbol": "BTCUSDT", "t": cb},
+                timeout=4,
+            )
+            r.raise_for_status()
+            data = r.json()
+            bid = round_mt5(float(data["bidPrice"]), digits)
+            ask = round_mt5(float(data["askPrice"]), digits)
+            return bid, ask, "BINANCE LIVE"
+
+        r = requests.get(
+            f"https://query1.finance.yahoo.com/v8/finance/chart/{quote(cfg['ticker'])}",
+            params={"interval": "1m", "range": "1d", "_": cb},
+            headers={"User-Agent": "Mozilla/5.0", "Cache-Control": "no-cache"},
+            timeout=4,
+        )
+        r.raise_for_status()
+        meta = r.json()["chart"]["result"][0].get("meta", {})
+        px = meta.get("regularMarketPrice")
+        if px is not None:
+            bid = round_mt5(float(px), digits)
+            spread_px = cfg["mt5_spread_pts"] * cfg["mt5_point"]
+            ask = round_mt5(bid + spread_px, digits)
+            return bid, ask, "YAHOO LIVE"
+    except Exception:
+        pass
+    return fallback_bid, fallback_ask, "MT5 FEED"
+
+
 def render_live_ticker(
-    bid_usd, low_usd, high_usd, accent, mt5_symbol, digits,
-    point_sz, spread_pts, tf_str, bar_secs, source_tag, light_mode: bool,
+    bid_usd, ask_usd, delta_usd, low_usd, high_usd, accent, mt5_symbol,
+    digits, spread_pts, tf_str, bar_secs, source_tag, tick_ts, light_mode: bool,
 ):
     bg = (
         "linear-gradient(135deg, rgba(255,255,255,0.97), rgba(241,245,249,0.97))"
@@ -147,11 +184,19 @@ def render_live_ticker(
     fg = "#0b1120" if light_mode else "#e6edf7"
     muted = "#475569" if light_mode else "#8b9bb4"
     track = "rgba(15,23,42,0.14)" if light_mode else "rgba(252,238,10,0.16)"
-    ask_price = bid_usd + spread_pts * point_sz
+
+    if delta_usd > 0:
+        tick_col, arrow = "#00e5a0", "▲"
+    elif delta_usd < 0:
+        tick_col, arrow = "#ff2a6d", "▼"
+    else:
+        tick_col, arrow = fg, "•"
+
     bid_str = fmt_mt5(bid_usd, digits)
-    ask_str = fmt_mt5(ask_price, digits)
+    ask_str = fmt_mt5(ask_usd, digits)
     low_str = fmt_mt5(low_usd, digits)
     high_str = fmt_mt5(high_usd, digits)
+    delta_str = f"{arrow} {abs(delta_usd):.{digits}f}" if delta_usd != 0 else "• 0.00"
 
     html = f"""
     <!DOCTYPE html><html><head>
@@ -169,7 +214,7 @@ def render_live_ticker(
         .qrow {{ display:flex; align-items:baseline; gap:24px; }}
         .qcol {{ display:flex; flex-direction:column; }}
         .qlbl {{ font-size:0.58rem; color:{muted}; letter-spacing:0.1em; }}
-        .qnum {{ font-size:1.52rem; font-weight:700; line-height:1.12; color:{fg}; }}
+        .qnum {{ font-size:1.52rem; font-weight:700; line-height:1.12; color:{tick_col}; }}
         .qnum.ask {{ color:#1fa187; }}
         .lh {{ font-size:0.64rem; color:{muted}; margin-top:4px; }}
         .meta {{ text-align:right; font-size:0.64rem; color:{muted}; line-height:1.5; }}
@@ -182,7 +227,7 @@ def render_live_ticker(
       <div class="hud">
         <div class="top">
           <div>
-            <div class="tag">// {source_tag} · {mt5_symbol}</div>
+            <div class="tag">// {source_tag} · {mt5_symbol} · <span style="color:{tick_col};">{delta_str}</span></div>
             <div class="qrow">
               <div class="qcol">
                 <span class="qlbl">BID</span>
@@ -198,14 +243,14 @@ def render_live_ticker(
           </div>
           <div class="meta">
             <div>SPR <b style="color:{fg};">{spread_pts} pts</b></div>
-            <div>{digits} DECIMALS</div>
+            <div>{tick_ts}</div>
             <div id="cd_badge" class="cd">00:00</div>
           </div>
         </div>
         <div class="bar">
           <span>{tf_str.upper()}</span>
           <div class="track"><div id="bar" class="fill"></div></div>
-          <span style="color:{fg}; font-weight:700;">MT5 TICK</span>
+          <span style="color:{tick_col}; font-weight:700;">{arrow} LIVE TICK</span>
         </div>
       </div>
       <script>
@@ -317,12 +362,11 @@ st.markdown(
         .cp-hdr {{
             display:flex; justify-content:space-between; align-items:center;
             background: var(--cp-panel); border-left:4px solid var(--cp-yellow);
-            border-bottom:1px solid var(--cp-line); padding:9px 13px;
+            border-bottom:1px solid var(--cp-line); padding:10px 13px;
             clip-path: polygon(0 0, calc(100% - 16px) 0, 100% 16px, 100% 100%, 0 100%);
         }}
         .cp-gap-down {{ height: 6px; margin-bottom: 4px; }}
-        .cp-brand {{ font-family:'Orbitron',sans-serif; font-size:0.95rem; font-weight:900; letter-spacing:0.06em; }}
-        .cp-ver {{ font-family:'JetBrains Mono',monospace; font-size:0.58rem; color:var(--cp-yellow); letter-spacing:0.08em; }}
+        .cp-brand {{ font-family:'Orbitron',sans-serif; font-size:0.96rem; font-weight:900; letter-spacing:0.06em; }}
         .cp-live {{ font-family:'JetBrains Mono',monospace; font-size:0.6rem; font-weight:700; color:var(--cp-yellow); border:1px solid var(--cp-yellow); padding:2px 7px; letter-spacing:0.08em; }}
         .cp-sess {{ display:flex; justify-content:space-between; align-items:center; background:var(--cp-panel); border:1px solid var(--cp-line); padding:5px 10px; margin-bottom:6px; font-family:'JetBrains Mono',monospace; font-size:0.63rem; color:var(--cp-muted); }}
         .cp-sec {{ display:flex; align-items:baseline; gap:7px; margin:11px 0 4px 0; }}
@@ -400,7 +444,7 @@ def fetch_candles(key: str, tf: str) -> tuple[pd.DataFrame, str]:
             r = requests.get("https://api.binance.com/api/v3/klines", params={"symbol": "BTCUSDT", "interval": b_tf, "limit": 260}, timeout=6)
             r.raise_for_status()
             rows = [{"Open": float(x[1]), "High": float(x[2]), "Low": float(x[3]), "Close": float(x[4]), "Vol": float(x[5])} for x in r.json()]
-            source_tag = "MT5 · BINANCE"
+            source_tag = "BINANCE"
         else:
             r = requests.get(
                 f"https://query1.finance.yahoo.com/v8/finance/chart/{quote(cfg['ticker'])}",
@@ -412,7 +456,7 @@ def fetch_candles(key: str, tf: str) -> tuple[pd.DataFrame, str]:
             for o, h, l, c, v in zip(q["open"], q["high"], q["low"], q["close"], vols):
                 if None not in (o, h, l, c):
                     rows.append({"Open": float(o), "High": float(h), "Low": float(l), "Close": float(c), "Vol": float(v or 1.0)})
-            source_tag = "MT5 · YAHOO"
+            source_tag = "YAHOO"
     except Exception:
         rows = []
 
@@ -425,25 +469,12 @@ def fetch_candles(key: str, tf: str) -> tuple[pd.DataFrame, str]:
             o, c = cur, max(base * 0.7, cur + step)
             rows.append({"Open": o, "High": max(o, c) + base * 0.001, "Low": min(o, c) - base * 0.001, "Close": c, "Vol": 100.0 + (i % 15) * 12.0})
             cur = c
-        source_tag = "MT5 · CACHE"
+        source_tag = "CACHE"
     df_out = pd.DataFrame(rows[-260:])
     digits = cfg["mt5_digits"]
     for col in ("Open", "High", "Low", "Close"):
         df_out[col] = df_out[col].astype(float).round(digits)
     return df_out, source_tag
-
-
-@st.cache_data(ttl=180, show_spinner=False)
-def fetch_fx() -> float:
-    try:
-        r = requests.get("https://query1.finance.yahoo.com/v8/finance/chart/MYR=X", params={"interval": "1h", "range": "1d"}, headers={"User-Agent": "Mozilla/5.0"}, timeout=5)
-        r.raise_for_status()
-        closes = [c for c in r.json()["chart"]["result"][0]["indicators"]["quote"][0]["close"] if c is not None]
-        if closes:
-            return float(closes[-1])
-    except Exception:
-        pass
-    return FALLBACK_FX
 
 
 def compute_indicators(df: pd.DataFrame) -> pd.DataFrame:
@@ -794,14 +825,11 @@ def render_tradingview(sym, interval, tv_theme_mode: str):
     components.html(html, height=350)
 
 
-# --- Header (Old Style + Multi-Market Signal + LIVE Badge) ---
+# --- Header (Clean, No Subtext Line) ---
 st.markdown(
-    f"""
+    """
     <div class="cp-hdr">
-        <div>
-            <div class="cp-brand">J.A.T // <span style="color:var(--cp-yellow);">Multi-Market Signal</span></div>
-            <div class="cp-ver">{APP_VERSION} · MT5 TICK FORMAT · {theme_mode.upper()}</div>
-        </div>
+        <div class="cp-brand">J.A.T // <span style="color:var(--cp-yellow);">Multi-Market Signal</span></div>
         <div class="cp-live">● LIVE</div>
     </div>
     <div class="cp-gap-down"></div>
@@ -892,10 +920,18 @@ hist_edge = ((tp_n - sl_n) / max(1, tp_n + sl_n)) * 0.06
 mem["prior_bias"] = float(np.clip(0.75 * mem["prior_bias"] + 0.25 * hist_edge, -0.08, 0.08))
 
 latest_row = df.iloc[-1]
-bid_price = round_mt5(float(latest_row["Close"]), mt5_digits)
-ask_price = round_mt5(bid_price + mt5_spread_px, mt5_digits)
-low_price = round_mt5(float(df["Low"].min()), mt5_digits)
-high_price = round_mt5(float(df["High"].max()), mt5_digits)
+candle_bid = round_mt5(float(latest_row["Close"]), mt5_digits)
+candle_ask = round_mt5(candle_bid + mt5_spread_px, mt5_digits)
+bid_price, ask_price, tick_source = fetch_live_tick(asset_key, candle_bid, candle_ask)
+
+tick_hist = st.session_state.setdefault("live_tick_prev", {})
+prev_bid = tick_hist.get(asset_key, bid_price)
+delta_bid = round_mt5(bid_price - prev_bid, mt5_digits)
+tick_hist[asset_key] = bid_price
+tick_ts = datetime.now(MYT).strftime("%H:%M:%S")
+
+low_price = round_mt5(min(float(df["Low"].min()), bid_price), mt5_digits)
+high_price = round_mt5(max(float(df["High"].max()), ask_price), mt5_digits)
 cur_atr = float(latest_row["ATR"])
 swing_hi = float(latest_row["Swing_High"])
 swing_lo = float(latest_row["Swing_Low"])
@@ -970,11 +1006,16 @@ def compute_current_signal_state():
 
 @st.fragment(run_every=run_every_val)
 def live_feed_section():
-    hud_label("05", "Live Feed", f"{feed_source_tag} · {timeframe.upper()}")
+    live_bid, live_ask, src = fetch_live_tick(asset_key, bid_price, ask_price)
+    prev_map = st.session_state.setdefault("live_tick_prev", {})
+    prev_b = prev_map.get(asset_key, live_bid)
+    d_b = round_mt5(live_bid - prev_b, mt5_digits)
+    prev_map[asset_key] = live_bid
+    now_s = datetime.now(MYT).strftime("%H:%M:%S")
+    hud_label("05", "Live Feed", f"{src} · {timeframe.upper()}")
     render_live_ticker(
-        bid_price, low_price, high_price, asset_cfg["accent"],
-        mt5_symbol, mt5_digits, mt5_point, mt5_spread_pts,
-        timeframe, bar_secs, feed_source_tag, is_light_ui,
+        live_bid, live_ask, d_b, low_price, high_price, asset_cfg["accent"],
+        mt5_symbol, mt5_digits, mt5_spread_pts, timeframe, bar_secs, src, now_s, is_light_ui,
     )
 
 
@@ -1123,7 +1164,6 @@ st.markdown(
 
 if st.button("↻ REFRESH", key="floating_refresh_btn"):
     fetch_candles.clear()
-    fetch_fx.clear()
     learn_30m_matrix.clear()
     build_all_tf_risk_orders.clear()
     st.rerun()
