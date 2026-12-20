@@ -10,7 +10,7 @@ import requests
 import streamlit as st
 import streamlit.components.v1 as components
 
-APP_VERSION = "v2.33-alpha"
+APP_VERSION = "v2.34-alpha"
 MYT = timezone(timedelta(hours=8))
 FIXED_RELEARN_WINDOW = 160
 SIGNAL_TTL = 600
@@ -24,7 +24,7 @@ MUAR_LON = 102.5689
 CP_YELLOW = "#fcee0a"
 CP_TEAL = "#2dd4bf"
 CP_OPEN_GREEN = "#00e676"  # Green when market is open
-CP_LIVE_RED = "#ff1744"    # Red for LIVE label
+CP_LIVE_RED = "#ff1744"    # Red for session LIVE pill
 CP_EMBER = "#ff4500"       # Ember red for timeframe bar gradient end
 CP_TP = "#00a8ff"          # Bright blue for TP boxes
 CP_SL = "#ff1744"          # Bright red for SL box
@@ -242,12 +242,11 @@ def fetch_seed_bid(key: str, fallback_bid: float) -> tuple[float, str]:
             return round_mt5(float(r.json()["bidPrice"]), digits), cfg["ws_label"]
     except Exception:
         pass
-    return fallback_bid, "LIVE"
+    return fallback_bid, cfg["ws_label"] or "REST"
 
 
-def render_live_bid_feed(seed_bid, accent, mt5_symbol, ws_stream, digits, tf_str, bar_secs, source_tag):
+def render_live_bid_feed(seed_bid, accent, mt5_symbol, ws_stream, digits, tf_str, bar_secs):
     seed_str = fmt_mt5(seed_bid, digits)
-    src_color = CP_LIVE_RED if source_tag.upper() == "LIVE" else "#8b9bb4"
     html = f"""
     <!DOCTYPE html><html><head>
       <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@600;700&display=swap" rel="stylesheet">
@@ -276,7 +275,7 @@ def render_live_bid_feed(seed_bid, accent, mt5_symbol, ws_stream, digits, tf_str
         .track {{ flex:1; height:7px; background:rgba(15,23,42,0.95); overflow:hidden; }}
         .fill {{
           height:100%; width:0%;
-          background:linear-gradient(90deg, {CP_TP} 0%, {CP_YELLOW} 58%, {CP_EMBER} 100%);
+          background:linear-gradient(90deg, {CP_YELLOW} 0%, {CP_EMBER} 100%);
           transition:width 0.3s linear;
         }}
       </style>
@@ -284,7 +283,7 @@ def render_live_bid_feed(seed_bid, accent, mt5_symbol, ws_stream, digits, tf_str
       <div class="box">
         <div class="row">
           <div>
-            <div class="lbl">{mt5_symbol} · <span style="color:{src_color};">{source_tag}</span></div>
+            <div class="lbl">{mt5_symbol}</div>
             <div style="display:flex; align-items:baseline; gap:9px; margin-top:3px;">
               <span id="bid_val" class="bid">{seed_str}</span>
               <span id="bid_delta" class="delta" style="color:{CP_TEAL};">BUY BID</span>
@@ -523,7 +522,7 @@ def fetch_candles(key: str, tf: str) -> tuple[pd.DataFrame, str]:
     cfg = ASSETS[key]
     interval, rng, _ = TF_CFG[tf]
     rows = []
-    source_tag = "LIVE"
+    source_tag = "REST"
     try:
         if cfg["crypto"]:
             b_tf = {"1m": "1m", "5m": "5m", "15m": "15m", "1h": "1h", "4h": "4h", "1d": "1d"}[tf]
@@ -554,7 +553,7 @@ def fetch_candles(key: str, tf: str) -> tuple[pd.DataFrame, str]:
             o, c = cur, max(base * 0.7, cur + step)
             rows.append({"Open": o, "High": max(o, c) + base * 0.001, "Low": min(o, c) - base * 0.001, "Close": c, "Vol": 100.0 + (i % 15) * 12.0})
             cur = c
-        source_tag = "LIVE"
+        source_tag = cfg["ws_label"] or "REST"
     df_out = pd.DataFrame(rows[-240:])
     digits = cfg["mt5_digits"]
     for col in ("Open", "High", "Low", "Close"):
@@ -960,7 +959,7 @@ best_by_combo, ml_up_prob, cv_acc, golden_score, top_indicators, mtf_align, best
 strategy_name, best_hit_rate, _ = best_by_combo.get((asset_key, timeframe, risk_profile, account_mode), (STRATEGY_NAMES[0], 50.0, best_entry_ind))
 
 latest_row = df.iloc[-1]
-bid_price, tick_source = fetch_seed_bid(asset_key, round_mt5(float(latest_row["Close"]), mt5_digits))
+bid_price, _ = fetch_seed_bid(asset_key, round_mt5(float(latest_row["Close"]), mt5_digits))
 ask_price = round_mt5(bid_price + mt5_spread_px, mt5_digits)
 
 if "running_signal_log" not in st.session_state:
@@ -968,7 +967,7 @@ if "running_signal_log" not in st.session_state:
 
 # --- 05: Live Feed ---
 hud_label("05", "Live Feed")
-render_live_bid_feed(bid_price, asset_cfg["accent"], mt5_symbol, asset_cfg["ws_stream"], mt5_digits, timeframe, bar_secs, tick_source)
+render_live_bid_feed(bid_price, asset_cfg["accent"], mt5_symbol, asset_cfg["ws_stream"], mt5_digits, timeframe, bar_secs)
 
 sig_pack = evaluate_10m_signal_pack(
     asset_key, timeframe, risk_profile, account_mode,
