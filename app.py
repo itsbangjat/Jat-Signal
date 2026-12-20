@@ -10,7 +10,7 @@ import requests
 import streamlit as st
 import streamlit.components.v1 as components
 
-APP_VERSION = "v3.5-cp"
+APP_VERSION = "v3.6-cp"
 MYT = timezone(timedelta(hours=8))
 
 FIXED_RELEARN_WINDOW = 160
@@ -267,22 +267,22 @@ def render_signal_banner(symbol, signal, confidence, strategy, issued_epoch_ms, 
       <style>
         body {{ margin:0; background:transparent; font-family:'JetBrains Mono',monospace; font-size:13px; font-variant-numeric:tabular-nums; }}
         .sig {{
-          display:flex; justify-content:space-between; align-items:center; gap:8px;
+          display:flex; justify-content:space-between; align-items:flex-start; gap:8px;
           background:linear-gradient(90deg, rgba(252,238,10,0.09) 0%, #070a10 55%, #030407 100%);
           border-style:solid; border-width:1px 1px 1px 3px;
           border-color:rgba(252,238,10,0.28); border-left-color:{accent};
-          border-radius:4px; padding:8px 12px;
+          border-radius:4px; padding:16px 14px; min-height:74px;
         }}
         .sym {{ color:{CP_MUTED}; }}
-        .dir {{ font-weight:800; color:{accent}; }}
+        .dir {{ font-weight:800; color:{accent}; margin-top:4px; }}
         .r {{ text-align:right; min-width:0; }}
         .conf {{ font-weight:700; color:{accent}; }}
-        .strat {{ color:{CP_INK}; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; max-width:210px; }}
-        .clk {{ color:{CP_MUTED}; }}
+        .strat {{ color:{CP_INK}; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; max-width:230px; margin-top:2px; }}
+        .clk {{ color:{CP_MUTED}; margin-top:2px; }}
         .strip {{
           display:flex; justify-content:space-between; align-items:center;
           background:#05070c; border:1px solid rgba(0,240,255,0.16); border-radius:3px;
-          padding:4px 10px; margin-top:4px; color:{CP_MUTED};
+          padding:6px 12px; margin-top:6px; color:{CP_MUTED};
         }}
         .val {{ color:{CP_CYAN}; font-weight:700; }}
       </style>
@@ -309,7 +309,7 @@ def render_signal_banner(symbol, signal, confidence, strategy, issued_epoch_ms, 
       </script>
     </body></html>
     """
-    components.html(html, height=84)
+    components.html(html, height=132)
 
 
 # --- Sidebar Controls ---
@@ -337,14 +337,14 @@ st.markdown(
         }}
         [data-testid="stElementContainer"] {{ width:100% !important; margin-bottom:0.45rem !important; }}
 
-        /* Big top gap above Market Open/Closed bar */
+        /* Moved down a bit more above Market Open/Closed bar */
         .cp-sess {{
             display:flex; justify-content:space-between; align-items:center; gap:8px;
             background:{CP_PANEL}; border-style:solid; border-width:1px 1px 1px 4px;
             border-color:rgba(0,240,255,0.28); border-left-color:{CP_GREEN};
             border-radius:4px; padding:12px 14px;
             font-family:'Orbitron',sans-serif; font-size:1.08rem; font-weight:900;
-            margin:1.8rem 0 0.75rem 0;
+            margin:2.6rem 0 0.75rem 0;
         }}
         .cp-live {{ color:{CP_RED}; border:1px solid rgba(255,23,68,0.55); background:rgba(255,23,68,0.14); padding:2px 8px; border-radius:3px; font-size:0.74rem; font-weight:900; }}
 
@@ -1003,7 +1003,7 @@ def render_live_canvas_chart(df: pd.DataFrame, digits: int, ws_stream: str):
     components.html(html, height=166)
 
 
-# --- Top: Market Status Open/Closed (Big Top Gap) ---
+# --- Top: Market Status Open/Closed (Moved down a bit more) ---
 now_myt = datetime.now(MYT)
 now_epoch = int(time.time())
 cal_guard = get_active_calendar_guard(now_myt)
@@ -1059,7 +1059,7 @@ sig_pack = evaluate_10m_signal_pack(
 )
 strategy_name = sig_pack["strategy"]
 
-# --- 06: Signal Indicator ---
+# --- 06: Signal Indicator (Extended downward) ---
 section_bar("06", "Signal Indicator", mt5_symbol, now_epoch=now_epoch)
 sig_accent = CP_TEAL if sig_pack["signal"] == "BUY" else (CP_RED if sig_pack["signal"] == "SELL" else CP_YELLOW)
 render_signal_banner(mt5_symbol, sig_pack["signal"], sig_pack["confidence"], strategy_name, sig_pack["issued_epoch_ms"], sig_accent)
