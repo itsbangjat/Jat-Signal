@@ -10,7 +10,7 @@ import requests
 import streamlit as st
 import streamlit.components.v1 as components
 
-APP_VERSION = "v3.6-cp"
+APP_VERSION = "v3.7-cp"
 MYT = timezone(timedelta(hours=8))
 
 FIXED_RELEARN_WINDOW = 160
@@ -121,6 +121,11 @@ def _fmt_remaining(delta: timedelta) -> str:
     return f"{days}d {hours}h" if days > 0 else f"{hours}h {mins}m"
 
 
+def _fmt_12h(dt: datetime, include_day: bool = False) -> str:
+    prefix = f"{dt.strftime('%a').upper()} " if include_day else ""
+    return f"{prefix}{dt.strftime('%I:%M %p')}"
+
+
 def get_market_session(mode: str, now_myt: datetime):
     if mode == "crypto_24_7":
         return CP_GREEN, "OPEN · 24/7", "LIVE"
@@ -131,16 +136,18 @@ def get_market_session(mode: str, now_myt: datetime):
 
     if wd == 5:
         if now_myt < close_today:
-            return CP_GREEN, "OPEN · 06:00 AM", _fmt_remaining(close_today - now_myt)
-        return CP_RED, "CLOSED · MON 07:00 AM", _fmt_remaining(day_start + timedelta(days=2, hours=7) - now_myt)
+            return CP_GREEN, f"OPEN · {_fmt_12h(close_today)}", _fmt_remaining(close_today - now_myt)
+        mon_open = day_start + timedelta(days=2, hours=7)
+        return CP_RED, f"CLOSED · {_fmt_12h(mon_open, include_day=True)}", _fmt_remaining(mon_open - now_myt)
     if wd == 6:
-        return CP_RED, "CLOSED · MON 07:00 AM", _fmt_remaining(day_start + timedelta(days=1, hours=7) - now_myt)
+        mon_open = day_start + timedelta(days=1, hours=7)
+        return CP_RED, f"CLOSED · {_fmt_12h(mon_open, include_day=True)}", _fmt_remaining(mon_open - now_myt)
     if wd == 0 and now_myt < open_today:
-        return CP_RED, "CLOSED · 07:00 AM", _fmt_remaining(open_today - now_myt)
+        return CP_RED, f"CLOSED · {_fmt_12h(open_today)}", _fmt_remaining(open_today - now_myt)
     if 1 <= wd <= 4 and close_today <= now_myt < open_today:
-        return CP_YELLOW, "CLOSED · 07:00 AM", _fmt_remaining(open_today - now_myt)
+        return CP_YELLOW, f"CLOSED · {_fmt_12h(open_today)}", _fmt_remaining(open_today - now_myt)
     next_close = close_today if now_myt < close_today else (day_start + timedelta(days=1, hours=6))
-    return CP_GREEN, "OPEN · 06:00 AM", _fmt_remaining(next_close - now_myt)
+    return CP_GREEN, f"OPEN · {_fmt_12h(next_close)}", _fmt_remaining(next_close - now_myt)
 
 
 def get_active_calendar_guard(now_myt: datetime) -> dict:
@@ -267,22 +274,22 @@ def render_signal_banner(symbol, signal, confidence, strategy, issued_epoch_ms, 
       <style>
         body {{ margin:0; background:transparent; font-family:'JetBrains Mono',monospace; font-size:13px; font-variant-numeric:tabular-nums; }}
         .sig {{
-          display:flex; justify-content:space-between; align-items:flex-start; gap:8px;
+          display:flex; justify-content:space-between; align-items:center; gap:8px;
           background:linear-gradient(90deg, rgba(252,238,10,0.09) 0%, #070a10 55%, #030407 100%);
           border-style:solid; border-width:1px 1px 1px 3px;
           border-color:rgba(252,238,10,0.28); border-left-color:{accent};
-          border-radius:4px; padding:16px 14px; min-height:74px;
+          border-radius:4px; padding:7px 11px;
         }}
         .sym {{ color:{CP_MUTED}; }}
-        .dir {{ font-weight:800; color:{accent}; margin-top:4px; }}
+        .dir {{ font-weight:800; color:{accent}; line-height:1.2; }}
         .r {{ text-align:right; min-width:0; }}
-        .conf {{ font-weight:700; color:{accent}; }}
-        .strat {{ color:{CP_INK}; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; max-width:230px; margin-top:2px; }}
-        .clk {{ color:{CP_MUTED}; margin-top:2px; }}
+        .conf {{ font-weight:700; color:{accent}; line-height:1.2; }}
+        .strat {{ color:{CP_INK}; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; max-width:220px; line-height:1.2; }}
+        .clk {{ color:{CP_MUTED}; line-height:1.2; }}
         .strip {{
           display:flex; justify-content:space-between; align-items:center;
           background:#05070c; border:1px solid rgba(0,240,255,0.16); border-radius:3px;
-          padding:6px 12px; margin-top:6px; color:{CP_MUTED};
+          padding:3px 10px; margin-top:3px; color:{CP_MUTED};
         }}
         .val {{ color:{CP_CYAN}; font-weight:700; }}
       </style>
@@ -309,7 +316,7 @@ def render_signal_banner(symbol, signal, confidence, strategy, issued_epoch_ms, 
       </script>
     </body></html>
     """
-    components.html(html, height=132)
+    components.html(html, height=84)
 
 
 # --- Sidebar Controls ---
@@ -884,7 +891,7 @@ def build_market_summary_data(tf: str, risk_key: str, account_mode: str, news_bi
     return items
 
 
-def render_live_canvas_chart(df: pd.DataFrame, digits: int, ws_stream: str):
+def render_live_canvas_chart(df: pd.DataFrame, digits: int):
     tail = df.tail(56).reset_index(drop=True)
     payload = [
         {
@@ -912,7 +919,7 @@ def render_live_canvas_chart(df: pd.DataFrame, digits: int, ws_stream: str):
       <div class="cv-wrap"><canvas id="cv"></canvas></div>
       <script>
         const data={json.dumps(payload)};
-        const digits={digits}, wsStream="{ws_stream}";
+        const digits={digits};
         const cv=document.getElementById('cv');
 
         function draw(){{
@@ -971,39 +978,13 @@ def render_live_canvas_chart(df: pd.DataFrame, digits: int, ws_stream: str):
 
         draw();
         window.addEventListener('resize', draw);
-
-        if(wsStream){{
-          let ws;
-          function connectWS(){{
-            ws=new WebSocket("wss://stream.binance.com:9443/ws/"+wsStream);
-            ws.onmessage=(ev)=>{{
-              try{{
-                const msg=JSON.parse(ev.data);
-                if(msg&&msg.b!==undefined){{
-                  const p=parseFloat(msg.b);
-                  if(Number.isFinite(p)&&data.length>0){{
-                    const last=data[data.length-1];
-                    last.c=p;
-                    if(p>last.h) last.h=p;
-                    if(p<last.l) last.l=p;
-                    last.e=last.e*0.8+p*0.2;
-                    requestAnimationFrame(draw);
-                  }}
-                }}
-              }}catch(e){{}}
-            }};
-            ws.onclose=()=>setTimeout(connectWS,1500);
-            ws.onerror=()=>{{ try{{ ws.close(); }}catch(e){{}} }};
-          }}
-          connectWS();
-        }}
       </script>
     </body></html>
     """
     components.html(html, height=166)
 
 
-# --- Top: Market Status Open/Closed (Moved down a bit more) ---
+# --- Top: Market Status Open/Closed (Moved down a bit more, 12h format) ---
 now_myt = datetime.now(MYT)
 now_epoch = int(time.time())
 cal_guard = get_active_calendar_guard(now_myt)
@@ -1059,7 +1040,7 @@ sig_pack = evaluate_10m_signal_pack(
 )
 strategy_name = sig_pack["strategy"]
 
-# --- 06: Signal Indicator (Extended downward) ---
+# --- 06: Signal Indicator (Compact & Lean) ---
 section_bar("06", "Signal Indicator", mt5_symbol, now_epoch=now_epoch)
 sig_accent = CP_TEAL if sig_pack["signal"] == "BUY" else (CP_RED if sig_pack["signal"] == "SELL" else CP_YELLOW)
 render_signal_banner(mt5_symbol, sig_pack["signal"], sig_pack["confidence"], strategy_name, sig_pack["issued_epoch_ms"], sig_accent)
@@ -1081,9 +1062,9 @@ if sig_pack["smart_sl"] is not None:
         unsafe_allow_html=True,
     )
 
-# --- 08: Live Candle Canvas Chart ---
-section_bar("08", "Chart", f"{mt5_symbol} · {timeframe.upper()} · LIVE", now_epoch=now_epoch)
-render_live_canvas_chart(df, mt5_digits, asset_cfg["ws_stream"])
+# --- 08: Static Candle Canvas Chart (No Live Movement) ---
+section_bar("08", "Chart", f"{mt5_symbol} · {timeframe.upper()}", now_epoch=now_epoch)
+render_live_canvas_chart(df, mt5_digits)
 
 # --- 09: Revamped AI Summary ---
 summary_items = build_market_summary_data(timeframe, risk_profile, account_mode, news_bias, epoch_5m)
