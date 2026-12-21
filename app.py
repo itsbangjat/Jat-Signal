@@ -11,18 +11,17 @@ import requests
 import streamlit as st
 import streamlit.components.v1 as components
 
-APP_VERSION = "NETRUNNER // v7.0"
+APP_VERSION = "NETRUNNER // v7.5"
 MYT = timezone(timedelta(hours=8))
 
-SIGNAL_TTL = 180
 RELEARN_TTL = 600
 MEMORY_FILE = Path.home() / ".netrunner_ai_memory.json"
 
-# Cyberpunk 2077 Color Palette
+# Cyberpunk 2077 Palette
 CP_BG = "#06070c"
 CP_PANEL = "#0b0f19"
-CP_PANEL_2 = "#111827"
-CP_BORDER = "#1f293d"
+CP_PANEL_2 = "#101726"
+CP_BORDER = "#1f2b42"
 CP_YELLOW = "#fcee0a"
 CP_CYAN = "#00f0ff"
 CP_RED = "#ff003c"
@@ -33,21 +32,21 @@ CP_MUTED = "#6b7c93"
 ASSETS = {
     "GOLD": {
         "label": "Gold", "ticker": "XAUUSD=X", "alt_ticker": "GC=F", "mt5_symbol": "XAUUSD",
-        "ws_stream": "", "ws_symbol": "", "ws_label": "XAU-SPOT",
+        "ws_stream": "", "ws_symbol": "", "ws_label": "MT5/SPOT",
         "mt5_digits": 2, "mt5_point": 0.01, "mt5_spread_pts": 34,
-        "session_mode": "futures_cme", "base": 3644.06, "crypto": False,
+        "session_mode": "futures_cme", "base": 3670.44, "crypto": False,
     },
     "BITCOIN": {
         "label": "Bitcoin", "ticker": "BTC-USD", "alt_ticker": "BTC-USD", "mt5_symbol": "BTCUSD",
-        "ws_stream": "btcusdt@bookTicker", "ws_symbol": "BTCUSDT", "ws_label": "BTC-SPOT",
+        "ws_stream": "btcusdt@bookTicker", "ws_symbol": "BTCUSDT", "ws_label": "MT5/BTC",
         "mt5_digits": 2, "mt5_point": 0.01, "mt5_spread_pts": 2976,
-        "session_mode": "crypto_24_7", "base": 45081.06, "crypto": True,
+        "session_mode": "crypto_24_7", "base": 44960.12, "crypto": True,
     },
     "OIL": {
         "label": "Oil", "ticker": "CL=F", "alt_ticker": "BZ=F", "mt5_symbol": "USOIL",
-        "ws_stream": "", "ws_symbol": "", "ws_label": "WTI-SPOT",
+        "ws_stream": "", "ws_symbol": "", "ws_label": "MT5/WTI",
         "mt5_digits": 2, "mt5_point": 0.01, "mt5_spread_pts": 5,
-        "session_mode": "futures_cme", "base": 80.30, "crypto": False,
+        "session_mode": "futures_cme", "base": 80.84, "crypto": False,
     },
 }
 
@@ -75,18 +74,9 @@ INDICATOR_COLS = [
 ]
 
 STRATEGIES = [
-    "EMA Stack + Pullback",
-    "BB Squeeze Breakout",
-    "RSI Mean Reversion",
-    "ADX + MACD Trend",
-    "Stoch/CCI Reversal",
-    "Donchian Breakout",
-    "Liquidity Sweep + Reclaim",
-    "ATR Compression + Impulse",
-    "VWAP Snapback",
-    "Williams %R Reversal",
-    "EMA Ribbon + Wick Rejection",
-    "Scalp Micro-Sweep",
+    "EMA Stack + Pullback", "BB Squeeze Breakout", "RSI Mean Reversion", "ADX + MACD Trend",
+    "Stoch/CCI Reversal", "Donchian Breakout", "Liquidity Sweep + Reclaim", "ATR Compression + Impulse",
+    "VWAP Snapback", "Williams %R Reversal", "EMA Ribbon + Wick Rejection", "Scalp Micro-Sweep",
 ]
 
 ECON_EVENTS = [
@@ -97,12 +87,16 @@ ECON_EVENTS = [
     {"day": "FRI 25 DEC", "event": "Global Holiday Closure", "impact": "HIGH", "cap": 0.60},
 ]
 
-st.set_page_config(
-    page_title=APP_VERSION,
-    page_icon="⚡",
-    layout="centered",
-    initial_sidebar_state="collapsed",
-)
+DEFAULT_SETTINGS = {
+    "mt5_offset": 0.0,
+    "mt5_bridge_url": "",
+    "reload_sec": 15,
+    "news_weight": 20,
+    "news_bias": 0.0,
+    "tick_sens": 1.0,
+}
+
+st.set_page_config(page_title=APP_VERSION, page_icon="⚡", layout="centered", initial_sidebar_state="collapsed")
 
 _HTTP = requests.Session()
 _HTTP.headers.update({"User-Agent": "Mozilla/5.0"})
@@ -145,7 +139,13 @@ def load_memory() -> dict:
     mem = st.session_state.get("nr_ai_mem")
     if isinstance(mem, dict):
         return mem
-    base = {"epochs": {}, "strategy_scores": {}, "indicator_weights": {}, "cycles": 0}
+    base = {
+        "settings": dict(DEFAULT_SETTINGS),
+        "epochs": {},
+        "strategy_scores": {},
+        "indicator_weights": {},
+        "cycles": 0,
+    }
     try:
         if MEMORY_FILE.exists():
             raw = json.loads(MEMORY_FILE.read_text(encoding="utf-8"))
@@ -155,6 +155,11 @@ def load_memory() -> dict:
                         base[k] = raw[k]
     except Exception:
         pass
+    if not isinstance(base.get("settings"), dict):
+        base["settings"] = dict(DEFAULT_SETTINGS)
+    else:
+        for k, v in DEFAULT_SETTINGS.items():
+            base["settings"].setdefault(k, v)
     st.session_state["nr_ai_mem"] = base
     return base
 
@@ -174,7 +179,7 @@ def sync_browser_memory(payload: dict) -> None:
         <script>
           (function() {{
             try {{
-              const K = "netrunner_ai_mem_v7";
+              const K = "netrunner_ai_mem_v75";
               const prev = JSON.parse(localStorage.getItem(K) || "{{}}");
               const next = Object.assign({{}}, prev, {encoded}, {{ updated_at: Date.now() }});
               localStorage.setItem(K, JSON.stringify(next));
@@ -186,97 +191,104 @@ def sync_browser_memory(payload: dict) -> None:
     )
 
 
-# --- Sidebar Config ---
-st.sidebar.header("CYBERDECK CONFIG")
-mt5_offset = st.sidebar.number_input("MT5 Price Offset (+/-)", value=0.00, step=0.05, format="%.2f")
-reload_sec = st.sidebar.selectbox("Auto-Sync (sec)", [15, 30, 60], index=0)
-news_bias = st.sidebar.selectbox("Macro Bias", [-0.35, 0.0, 0.35], index=1)
+# --- Persistent Sidebar Config ---
+mem = load_memory()
+saved_cfg = mem["settings"]
 
-# --- Cyberpunk 2077 CSS Theme ---
+st.sidebar.header("CYBERDECK CONFIG")
+mt5_offset = st.sidebar.number_input("MT5 Price Offset (+/-)", value=float(saved_cfg["mt5_offset"]), step=0.05, format="%.2f")
+mt5_bridge_url = st.sidebar.text_input("MT5 Bridge JSON URL (optional)", value=str(saved_cfg["mt5_bridge_url"]), placeholder="http://127.0.0.1:8765/tick")
+reload_sec = st.sidebar.selectbox("Auto-Sync (sec)", [15, 30, 60], index=[15, 30, 60].index(int(saved_cfg["reload_sec"])) if int(saved_cfg["reload_sec"]) in (15, 30, 60) else 0)
+news_weight = st.sidebar.slider("News Weight (%)", 0, 40, int(saved_cfg["news_weight"]), 5)
+news_bias = st.sidebar.selectbox("Macro Bias", [-0.35, 0.0, 0.35], index=[-0.35, 0.0, 0.35].index(float(saved_cfg["news_bias"])) if float(saved_cfg["news_bias"]) in (-0.35, 0.0, 0.35) else 1)
+tick_sens = st.sidebar.slider("Tick Signal Sensitivity", 0.5, 2.0, float(saved_cfg["tick_sens"]), 0.1)
+
+new_settings = {
+    "mt5_offset": float(mt5_offset),
+    "mt5_bridge_url": str(mt5_bridge_url).strip(),
+    "reload_sec": int(reload_sec),
+    "news_weight": int(news_weight),
+    "news_bias": float(news_bias),
+    "tick_sens": float(tick_sens),
+}
+if new_settings != saved_cfg:
+    mem["settings"] = new_settings
+    save_memory(mem)
+    sync_browser_memory({"settings": new_settings})
+
+if st.sidebar.button("Save Config Now"):
+    mem["settings"] = new_settings
+    save_memory(mem)
+    sync_browser_memory({"settings": new_settings})
+    st.sidebar.success("Saved")
+
+# --- Cyberpunk 2077 Framed Theme ---
 st.markdown(
     f"""
     <link href="https://fonts.googleapis.com/css2?family=Rajdhani:wght@600;700&family=Share+Tech+Mono&display=swap" rel="stylesheet">
     <style>
       .stApp, [data-testid="stAppViewContainer"] {{
         background:
-          radial-gradient(circle at 12% 8%, rgba(0,240,255,0.08), transparent 36%),
-          radial-gradient(circle at 88% 12%, rgba(252,238,10,0.07), transparent 32%),
+          radial-gradient(circle at 12% 6%, rgba(0,240,255,0.08), transparent 36%),
+          radial-gradient(circle at 88% 10%, rgba(252,238,10,0.07), transparent 32%),
           linear-gradient(180deg, #06070c 0%, #090c16 100%) !important;
         color: {CP_TEXT};
         font-family: 'Share Tech Mono', monospace;
         font-variant-numeric: tabular-nums;
       }}
-      /* Subtle CRT scanline overlay */
       .stApp::before {{
-        content: "";
-        position: fixed; inset: 0; pointer-events: none; z-index: 9999;
-        background: repeating-linear-gradient(
-          0deg, rgba(0,240,255,0.015) 0px, rgba(0,240,255,0.015) 1px, transparent 1px, transparent 3px
-        );
+        content: ""; position: fixed; inset: 0; pointer-events: none; z-index: 9999;
+        background: repeating-linear-gradient(0deg, rgba(0,240,255,0.014) 0px, rgba(0,240,255,0.014) 1px, transparent 1px, transparent 3px);
       }}
-      .block-container {{ max-width: 760px; padding: 0.65rem 0.75rem 3.5rem 0.75rem !important; }}
-      [data-testid="stElementContainer"] {{ margin-bottom: 0.4rem !important; }}
+      .block-container {{ max-width: 740px; padding: 0.6rem 0.7rem 3.4rem 0.7rem !important; }}
+      [data-testid="stElementContainer"] {{ margin-bottom: 0.35rem !important; }}
 
-      .cp-header {{
-        display:flex; justify-content:space-between; align-items:center; gap:8px;
-        background:{CP_PANEL}; border:1px solid {CP_CYAN};
-        border-left:4px solid {CP_YELLOW};
-        clip-path: polygon(0 0, calc(100% - 14px) 0, 100% 14px, 100% 100%, 14px 100%, 0 calc(100% - 14px));
-        padding:9px 14px; margin:2.4rem 0 0.55rem 0;
-        box-shadow: 0 0 18px rgba(0,240,255,0.12);
+      .cp-frame {{
+        background: {CP_PANEL};
+        border: 1px solid {CP_BORDER};
+        clip-path: polygon(0 0, calc(100% - 12px) 0, 100% 12px, 100% 100%, 12px 100%, 0 calc(100% - 12px));
+        padding: 9px 12px;
+        margin-bottom: 0.5rem;
       }}
-      .cp-brand {{
-        font-family:'Rajdhani', sans-serif; font-weight:700; font-size:1.15rem;
-        letter-spacing:0.12em; color:{CP_YELLOW}; text-shadow:0 0 8px rgba(252,238,10,0.45);
-      }}
-      .cp-sess {{ font-size:11.5px; display:flex; align-items:center; gap:7px; }}
-      .cp-dot {{ width:8px; height:8px; border-radius:999px; box-shadow:0 0 8px currentColor; }}
-
-      .cp-sec {{
+      .cp-frame-head {{
         display:flex; justify-content:space-between; align-items:center;
-        font-family:'Rajdhani', sans-serif; font-weight:700; font-size:0.85rem;
+        font-family:'Rajdhani', sans-serif; font-weight:700; font-size:0.82rem;
         letter-spacing:0.14em; text-transform:uppercase; color:{CP_CYAN};
-        border-bottom:1px solid rgba(0,240,255,0.28); padding-bottom:2px; margin:0.65rem 0 0.3rem 0;
+        border-bottom:1px solid rgba(0,240,255,0.22); padding-bottom:3px; margin-bottom:7px;
       }}
-      .cp-sec span {{ font-family:'Share Tech Mono', monospace; font-size:10.5px; color:{CP_MUTED}; }}
+      .cp-frame-head span {{ font-family:'Share Tech Mono', monospace; font-size:10px; color:{CP_MUTED}; }}
 
-      .cp-card {{
-        background:{CP_PANEL}; border:1px solid {CP_BORDER}; border-left:3px solid {CP_YELLOW};
-        clip-path: polygon(0 0, calc(100% - 10px) 0, 100% 10px, 100% 100%, 0 100%);
-        padding:10px 12px; font-size:11.5px; line-height:1.45;
+      .cp-top {{
+        display:flex; justify-content:space-between; align-items:center; gap:8px;
+        background:{CP_PANEL}; border:1px solid {CP_CYAN}; border-left:4px solid {CP_YELLOW};
+        clip-path: polygon(0 0, calc(100% - 14px) 0, 100% 14px, 100% 100%, 14px 100%, 0 calc(100% - 14px));
+        padding:8px 13px; margin:2.3rem 0 0.5rem 0;
       }}
-      .cp-grid-4 {{ display:grid; grid-template-columns:repeat(4, minmax(0,1fr)); gap:6px; margin-bottom:6px; }}
-      @media (max-width:560px) {{ .cp-grid-4 {{ grid-template-columns:repeat(2, minmax(0,1fr)); }} }}
-      .cp-stat {{
-        background:{CP_PANEL_2}; border:1px solid {CP_BORDER}; padding:7px 9px;
-        clip-path: polygon(0 0, calc(100% - 6px) 0, 100% 6px, 100% 100%, 0 100%);
-      }}
-      .cp-stat .k {{ font-size:9.5px; color:{CP_MUTED}; letter-spacing:0.08em; }}
-      .cp-stat .v {{ font-size:12.5px; font-weight:700; margin-top:2px; }}
+      .cp-brand {{ font-family:'Rajdhani',sans-serif; font-weight:700; font-size:1.1rem; letter-spacing:0.12em; color:{CP_YELLOW}; }}
+      .cp-sess {{ font-size:11px; display:flex; align-items:center; gap:7px; }}
+      .cp-dot {{ width:8px; height:8px; border-radius:999px; }}
 
-      .cp-tbl {{
-        width:100%; border-collapse:collapse; background:{CP_PANEL};
-        border:1px solid {CP_BORDER}; font-size:10.5px;
-      }}
-      .cp-tbl th {{
-        text-align:left; padding:6px 8px; background:#090d16; color:{CP_YELLOW};
-        border-bottom:1px solid rgba(252,238,10,0.35); letter-spacing:0.08em;
-      }}
-      .cp-tbl td {{ padding:5px 8px; border-bottom:1px solid rgba(31,41,61,0.7); color:#d1d9e6; }}
+      .cp-grid-4 {{ display:grid; grid-template-columns:repeat(4,minmax(0,1fr)); gap:5px; }}
+      @media (max-width:560px) {{ .cp-grid-4 {{ grid-template-columns:repeat(2,minmax(0,1fr)); }} }}
+      .cp-cell {{ background:{CP_PANEL_2}; border:1px solid {CP_BORDER}; padding:6px 8px; }}
+      .cp-cell .k {{ font-size:9px; color:{CP_MUTED}; letter-spacing:0.08em; }}
+      .cp-cell .v {{ font-size:12px; font-weight:700; margin-top:2px; }}
+
+      .cp-tbl {{ width:100%; border-collapse:collapse; font-size:10.5px; }}
+      .cp-tbl th {{ text-align:left; padding:5px 7px; background:#080c14; color:{CP_YELLOW}; border-bottom:1px solid rgba(252,238,10,0.3); }}
+      .cp-tbl td {{ padding:4px 7px; border-bottom:1px solid rgba(31,43,66,0.65); color:#d1d9e6; }}
 
       div[data-testid="stSegmentedControl"] > div {{ gap:4px !important; }}
       div[data-testid="stSegmentedControl"] button {{
         background:{CP_PANEL} !important; border:1px solid {CP_BORDER} !important;
         color:{CP_TEXT} !important; border-radius:2px !important;
-        font-family:'Share Tech Mono', monospace !important; font-size:11.5px !important;
+        font-family:'Share Tech Mono',monospace !important; font-size:11.5px !important;
       }}
-      div[data-testid="stSegmentedControl"] button:hover {{ border-color:{CP_CYAN} !important; color:{CP_CYAN} !important; }}
       div[data-testid="stSegmentedControl"] button[aria-checked="true"],
       div[data-testid="stSegmentedControl"] button[aria-pressed="true"],
       div[data-testid="stSegmentedControl"] button[data-selected="true"] {{
         background:{CP_YELLOW} !important; border-color:{CP_YELLOW} !important;
         color:#06070c !important; font-weight:700 !important;
-        box-shadow: 0 0 12px rgba(252,238,10,0.4) !important;
       }}
       div[data-testid="stSegmentedControl"] button[aria-checked="true"] *,
       div[data-testid="stSegmentedControl"] button[aria-pressed="true"] *,
@@ -286,8 +298,7 @@ st.markdown(
       .st-key-cp_refresh button {{
         background:{CP_PANEL} !important; color:{CP_CYAN} !important;
         border:1px solid {CP_CYAN} !important; border-radius:2px !important;
-        font-family:'Share Tech Mono', monospace !important; font-size:11.5px !important;
-        box-shadow:0 0 10px rgba(0,240,255,0.25) !important;
+        font-family:'Share Tech Mono',monospace !important; font-size:11.5px !important;
       }}
     </style>
     """,
@@ -350,14 +361,30 @@ def fetch_candles(asset_key: str, tf: str) -> tuple[pd.DataFrame, str]:
 
 
 @st.cache_data(ttl=1, show_spinner=False)
-def fetch_live_quote(asset_key: str, offset: float = 0.0) -> tuple[float, float, float, str]:
+def fetch_live_quote(asset_key: str, offset: float = 0.0, bridge_url: str = "") -> tuple[float, float, float, str]:
     cfg = ASSETS[asset_key]
     digits = cfg["mt5_digits"]
     d_spr = cfg["mt5_spread_pts"] * cfg["mt5_point"]
 
+    # 1) Exact MT5 Bridge endpoint if configured
+    if bridge_url:
+        try:
+            sep = "&" if "?" in bridge_url else "?"
+            r = _HTTP.get(f"{bridge_url}{sep}symbol={quote(cfg['mt5_symbol'])}", timeout=1.2)
+            r.raise_for_status()
+            m = r.json()
+            bid = float(m.get("bid") or 0.0) + offset
+            ask = float(m.get("ask") or 0.0) + offset
+            if bid > 0:
+                ask = ask if ask > bid else bid + d_spr
+                return round_px(bid, digits), round_px(ask, digits), max(0.0, ask - bid), "MT5-SRV"
+        except Exception:
+            pass
+
+    # 2) Same-source crypto bookTicker
     if cfg.get("ws_symbol"):
         try:
-            r = _HTTP.get("https://api.binance.com/api/v3/ticker/bookTicker", params={"symbol": cfg["ws_symbol"]}, timeout=1.8)
+            r = _HTTP.get("https://api.binance.com/api/v3/ticker/bookTicker", params={"symbol": cfg["ws_symbol"]}, timeout=1.6)
             r.raise_for_status()
             m = r.json()
             bid, ask = float(m["bidPrice"]) + offset, float(m["askPrice"]) + offset
@@ -367,6 +394,7 @@ def fetch_live_quote(asset_key: str, offset: float = 0.0) -> tuple[float, float,
         except Exception:
             pass
 
+    # 3) Same-source spot feed
     for tk in (cfg["ticker"], cfg.get("alt_ticker", "")):
         if not tk:
             continue
@@ -511,7 +539,6 @@ def strategy_votes(df: pd.DataFrame, strat: str) -> np.ndarray:
 
 
 def recall_historical_patterns(df: pd.DataFrame, horizon: int = 2, k: int = 9) -> dict:
-    """Self-learning fractal matcher: finds top-K closest prior candle sequences and forecasts drift."""
     win = 6
     feat = np.column_stack([
         df["Body_Bias"].to_numpy(float),
@@ -523,28 +550,21 @@ def recall_historical_patterns(df: pd.DataFrame, horizon: int = 2, k: int = 9) -
     n = len(df)
     if n < win + horizon + 25:
         return {"prob_up": 0.5, "avg_atr_move": 0.0, "matches": 0}
-
     cur_vec = feat[-win:].ravel()
     dists, moves = [], []
     for i in range(win, n - horizon - 2):
-        cand = feat[i - win:i].ravel()
-        d = float(np.linalg.norm(cur_vec - cand))
-        mv = float((closes[i + horizon] - closes[i]) / atrs[i])
-        dists.append(d)
-        moves.append(mv)
-
+        dists.append(float(np.linalg.norm(cur_vec - feat[i - win:i].ravel())))
+        moves.append(float((closes[i + horizon] - closes[i]) / atrs[i]))
     idx = np.argsort(dists)[:k]
     top_moves = np.array([moves[j] for j in idx], dtype=float)
-    prob_up = float(np.mean(top_moves > 0.0))
-    return {"prob_up": prob_up, "avg_atr_move": float(np.mean(top_moves)), "matches": int(len(idx))}
+    return {"prob_up": float(np.mean(top_moves > 0.0)), "avg_atr_move": float(np.mean(top_moves)), "matches": int(len(idx))}
 
 
-def run_self_learning_ai(df: pd.DataFrame, risk_key: str, news_bias_val: float, epoch_10m: int) -> dict:
+def run_self_learning_ai(df: pd.DataFrame, risk_key: str, news_weight: int, news_bias: float, epoch_10m: int) -> dict:
     mem = load_memory()
     h = RISK_PRESETS[risk_key]["horizon"]
     fwd = (df["Close"].shift(-h) - df["Close"]) / df["ATR"].replace(0, np.nan)
 
-    # 1) Online Indicator Weight Learning
     ind_weights = mem.setdefault("indicator_weights", {})
     weighted_votes = []
     for col in INDICATOR_COLS:
@@ -561,14 +581,13 @@ def run_self_learning_ai(df: pd.DataFrame, risk_key: str, news_bias_val: float, 
         weighted_votes.append(new_w * np.sign(corr if abs(corr) > 0.03 else 1.0) * z[-1])
     ind_score = float(np.tanh(sum(weighted_votes) / max(1.0, sum(ind_weights.values()))))
 
-    # 2) Online Strategy Arena Learning
     s_scores = mem.setdefault("strategy_scores", {})
     arena_rows = []
     best_strat, best_sc, best_hr = STRATEGIES[epoch_10m % len(STRATEGIES)], -999.0, 50.0
-    all_last_votes = []
+    all_votes = []
     for st_name in STRATEGIES:
         votes = strategy_votes(df, st_name)
-        all_last_votes.append(int(votes[-1]))
+        all_votes.append(int(votes[-1]))
         r_k = votes[:-h] * fwd.iloc[:-h].to_numpy(float)
         r_k = r_k[np.isfinite(r_k)]
         prior = float(s_scores.get(st_name, 0.0))
@@ -589,87 +608,40 @@ def run_self_learning_ai(df: pd.DataFrame, risk_key: str, news_bias_val: float, 
             "weight": f"{updated:+.2f}",
         })
 
-    # 3) Historical Candle Fractal Recall
     recall = recall_historical_patterns(df, horizon=h, k=9)
-    consensus = float(np.mean(all_last_votes))
-
+    consensus = float(np.mean(all_votes))
+    nw = news_weight / 100.0
     prob_up = float(np.clip(
-        0.50
-        + 0.24 * ind_score
-        + 0.20 * (recall["prob_up"] - 0.50) * 2.0
-        + 0.14 * consensus
-        + 0.06 * news_bias_val,
+        (1.0 - nw) * (0.50 + 0.26 * ind_score + 0.22 * (recall["prob_up"] - 0.50) * 2.0 + 0.14 * consensus)
+        + nw * (0.50 + news_bias),
         0.05, 0.95,
     ))
-
     mem["cycles"] = int(mem.get("cycles", 0)) + 1
     save_memory(mem)
     return {
-        "prob_up": prob_up,
-        "ind_score": ind_score,
-        "consensus": consensus,
-        "best_strat": best_strat,
-        "best_hr": best_hr,
-        "recall": recall,
-        "arena_rows": arena_rows,
-        "cycles": mem["cycles"],
+        "prob_up": prob_up, "ind_score": ind_score, "consensus": consensus,
+        "best_strat": best_strat, "best_hr": best_hr, "recall": recall,
+        "arena_rows": arena_rows, "cycles": mem["cycles"],
     }
 
 
-def build_trade_plan(df: pd.DataFrame, ai: dict, risk_key: str, live_bid: float, digits: int, point_sz: float, cap_mult: float):
+def render_tick_signal_hud(
+    ai: dict, cfg: dict, tf: str, risk_key: str, live_bid: float, spread_px: float,
+    qsrc: str, offset_val: float, tick_sens: float, bar_secs: int, df: pd.DataFrame, cap_mult: float,
+):
+    d = cfg["mt5_digits"]
     p = RISK_PRESETS[risk_key]
     last = df.iloc[-1]
-    bid_now = live_bid if live_bid > 0 else round_px(float(last["Close"]), digits)
-    atr = max(float(last["ATR"]), point_sz * 10)
+    atr = max(float(last["ATR"]), cfg["mt5_point"] * 10)
+    vwap = float(last["VWAP"])
     gate = p["conf"] / 100.0
     prob_up = ai["prob_up"]
-
-    if prob_up >= gate:
-        sig, conf = "BUY", prob_up * 100.0
-    elif prob_up <= (1.0 - gate):
-        sig, conf = "SELL", (1.0 - prob_up) * 100.0
-    else:
-        sig, conf = "WAIT", max(prob_up, 1.0 - prob_up) * 100.0
+    init_sig = "BUY" if prob_up >= gate else ("SELL" if prob_up <= (1.0 - gate) else "WAIT")
+    init_conf = prob_up * 100.0 if init_sig == "BUY" else ((1.0 - prob_up) * 100.0 if init_sig == "SELL" else max(prob_up, 1.0 - prob_up) * 100.0)
+    accent = CP_GREEN if init_sig == "BUY" else (CP_RED if init_sig == "SELL" else CP_YELLOW)
 
     pull_d = atr * p["pullback"]
-    sl_d = max(point_sz * 18, atr * p["atr_mult"] * (1.10 if cap_mult < 0.85 else 0.96))
-    tp_d = sl_d * p["rr"]
-
-    if sig == "BUY":
-        entry = round_px(bid_now, digits)
-        golden = round_px(bid_now - pull_d, digits)
-        sl = round_px(golden - sl_d, digits)
-        tp1, tp2, tp3 = round_px(golden + 0.45 * tp_d, digits), round_px(golden + 0.85 * tp_d, digits), round_px(golden + 1.25 * tp_d, digits)
-    elif sig == "SELL":
-        entry = round_px(bid_now, digits)
-        golden = round_px(bid_now + pull_d, digits)
-        sl = round_px(golden + sl_d, digits)
-        tp1, tp2, tp3 = round_px(golden - 0.45 * tp_d, digits), round_px(golden - 0.85 * tp_d, digits), round_px(golden - 1.25 * tp_d, digits)
-    else:
-        entry = golden = bid_now
-        sl = tp1 = tp2 = tp3 = None
-
-    return {"signal": sig, "conf": conf, "entry": entry, "golden": golden, "sl": sl, "tp1": tp1, "tp2": tp2, "tp3": tp3}
-
-
-def render_signal_hud(plan: dict, ai: dict, cfg: dict, tf: str, risk_key: str, live_bid: float, spread_px: float, qsrc: str, offset_val: float, bar_secs: int):
-    sig = plan["signal"]
-    accent = CP_GREEN if sig == "BUY" else (CP_RED if sig == "SELL" else CP_YELLOW)
-    d = cfg["mt5_digits"]
-
-    if plan["sl"] is not None:
-        lvls = f"""
-        <div class="lvls">
-          <div class="lv"><div class="k">GOLDEN</div><div class="v" style="color:{CP_YELLOW};">{fmt_px(plan['golden'], d)}</div></div>
-          <div class="lv"><div class="k">ENTRY</div><div class="v" style="color:{CP_GREEN};">{fmt_px(plan['entry'], d)}</div></div>
-          <div class="lv"><div class="k">SL</div><div class="v" style="color:{CP_RED};">{fmt_px(plan['sl'], d)}</div></div>
-          <div class="lv"><div class="k">TP1</div><div class="v" style="color:{CP_CYAN};">{fmt_px(plan['tp1'], d)}</div></div>
-          <div class="lv"><div class="k">TP2</div><div class="v" style="color:{CP_CYAN};">{fmt_px(plan['tp2'], d)}</div></div>
-          <div class="lv"><div class="k">TP3</div><div class="v" style="color:{CP_CYAN};">{fmt_px(plan['tp3'], d)}</div></div>
-        </div>
-        """
-    else:
-        lvls = f"<div class='standby'>STANDBY · AWAITING NEURAL CONFLUENCE NEAR {fmt_px(plan['entry'], d)}</div>"
+    sl_d = max(cfg["mt5_point"] * 18, atr * p["atr_mult"] * (1.10 if cap_mult < 0.85 else 0.96))
 
     html = f"""
     <!DOCTYPE html><html><head>
@@ -677,51 +649,57 @@ def render_signal_hud(plan: dict, ai: dict, cfg: dict, tf: str, risk_key: str, l
       <style>
         body{{margin:0;background:transparent;font-family:'Share Tech Mono',monospace;color:{CP_TEXT};font-variant-numeric:tabular-nums;}}
         .hud{{
-          background:{CP_PANEL}; border:1px solid {accent}; border-left:5px solid {accent};
+          background:{CP_PANEL};border:1px solid {accent};border-left:5px solid {accent};
           clip-path:polygon(0 0,calc(100% - 16px) 0,100% 16px,100% 100%,16px 100%,0 calc(100% - 16px));
-          padding:12px 15px; box-shadow:0 0 22px rgba(0,240,255,0.08);
+          padding:12px 14px;transition:border-color 0.08s;
         }}
         .top{{display:flex;justify-content:space-between;font-size:11px;color:{CP_MUTED};margin-bottom:4px;}}
         .row{{display:flex;justify-content:space-between;align-items:baseline;gap:10px;}}
-        .sig{{font-family:'Rajdhani',sans-serif;font-weight:700;font-size:2.4rem;line-height:0.95;color:{accent};text-shadow:0 0 14px {accent};letter-spacing:0.06em;}}
+        .sig{{font-family:'Rajdhani',sans-serif;font-weight:700;font-size:2.35rem;line-height:0.95;color:{accent};letter-spacing:0.06em;}}
         .bid-box{{text-align:right;}}
         .bid-tag{{font-size:9.5px;color:{CP_YELLOW};letter-spacing:0.12em;}}
-        .bid{{font-size:1.95rem;font-weight:700;color:{CP_CYAN};line-height:1.0;transition:color 0.08s;}}
+        .bid{{font-size:1.95rem;font-weight:700;color:{CP_CYAN};line-height:1.0;}}
         .sub{{display:flex;justify-content:space-between;font-size:11.5px;color:#cbd5e1;margin-top:6px;}}
         .lvls{{display:grid;grid-template-columns:repeat(6,minmax(0,1fr));gap:5px;margin-top:10px;}}
         @media (max-width:540px){{.lvls{{grid-template-columns:repeat(3,minmax(0,1fr));}}}}
         .lv{{background:{CP_PANEL_2};border:1px solid {CP_BORDER};padding:6px 4px;text-align:center;}}
-        .lv .k{{font-size:9px;color:{CP_MUTED};letter-spacing:0.08em;}}
+        .lv .k{{font-size:9px;color:{CP_MUTED};}}
         .lv .v{{font-size:12px;font-weight:700;margin-top:2px;}}
-        .standby{{margin-top:10px;padding:8px;background:{CP_PANEL_2};border:1px dashed {CP_YELLOW};color:{CP_YELLOW};text-align:center;font-size:11.5px;}}
         .bar-row{{display:flex;align-items:center;gap:8px;margin-top:10px;font-size:10.5px;color:{CP_MUTED};}}
-        .track{{flex:1;height:4px;background:#06070c;overflow:hidden;border:1px solid {CP_BORDER};}}
-        .fill{{height:100%;width:0%;background:linear-gradient(90deg,{CP_CYAN},{CP_YELLOW});transition:width 0.3s linear;}}
+        .track{{flex:1;height:4px;background:#06070c;border:1px solid {CP_BORDER};overflow:hidden;}}
+        .fill{{height:100%;width:0%;background:linear-gradient(90deg,{CP_CYAN},{CP_YELLOW});transition:width 0.25s linear;}}
         .foot{{display:flex;justify-content:space-between;border-top:1px solid {CP_BORDER};margin-top:8px;padding-top:6px;font-size:10.5px;color:{CP_MUTED};}}
         .foot b{{color:{CP_YELLOW};}}
       </style>
     </head><body>
-      <div class="hud">
+      <div id="hud" class="hud">
         <div class="top">
           <span>{cfg['mt5_symbol']} // {tf.upper()} // {risk_key.upper()}</span>
           <span id="qsrc">{qsrc}</span>
         </div>
         <div class="row">
-          <div class="sig">{sig}</div>
+          <div id="sig" class="sig">{init_sig}</div>
           <div class="bid-box">
-            <div class="bid-tag">MT5 BID · ZERO-LAG</div>
+            <div class="bid-tag">MT5 BID · TICK SIGNAL</div>
             <div id="bid" class="bid">{fmt_px(live_bid, d)}</div>
           </div>
         </div>
         <div class="sub">
-          <span>CONF {plan['conf']:.1f}% · {ai['best_strat']}</span>
+          <span id="conf">CONF {init_conf:.1f}% · {ai['best_strat']}</span>
           <span id="spr">SPR {fmt_px(spread_px, d)}</span>
         </div>
-        {lvls}
+        <div class="lvls">
+          <div class="lv"><div class="k">GOLDEN</div><div id="gld" class="v" style="color:{CP_YELLOW};">--</div></div>
+          <div class="lv"><div class="k">ENTRY</div><div id="ent" class="v" style="color:{CP_GREEN};">--</div></div>
+          <div class="lv"><div class="k">SL</div><div id="sl" class="v" style="color:{CP_RED};">--</div></div>
+          <div class="lv"><div class="k">TP1</div><div id="tp1" class="v" style="color:{CP_CYAN};">--</div></div>
+          <div class="lv"><div class="k">TP2</div><div id="tp2" class="v" style="color:{CP_CYAN};">--</div></div>
+          <div class="lv"><div class="k">TP3</div><div id="tp3" class="v" style="color:{CP_CYAN};">--</div></div>
+        </div>
         <div class="bar-row">
           <span id="cd">00:00</span>
           <div class="track"><div id="bar" class="fill"></div></div>
-          <span>RECALL {ai['recall']['prob_up']*100:.0f}% UP</span>
+          <span id="ticks">TICKS 0</span>
         </div>
         <div class="foot">
           <span>AI CYCLES: {ai['cycles']} · CONS: {ai['consensus']:+.2f}</span>
@@ -729,42 +707,87 @@ def render_signal_hud(plan: dict, ai: dict, cfg: dict, tf: str, risk_key: str, l
         </div>
       </div>
       <script>
-        const digits={d}, barSec={bar_secs}, offset={float(offset_val)};
-        const wsStream="{cfg['ws_stream']}", wsSymbol="{cfg['ws_symbol']}";
-        const bidEl=document.getElementById('bid'), sprEl=document.getElementById('spr'), srcEl=document.getElementById('qsrc');
-        let lastBid=parseFloat(bidEl.textContent)||0;
+        const digits={d}, barSec={bar_secs}, offset={float(offset_val)}, sens={float(tick_sens)};
+        const baseProb={float(ai['prob_up'])}, gate={float(gate)}, atr={float(atr)}, vwap={float(vwap)};
+        const pullD={float(pull_d)}, slD={float(sl_d)}, rr={float(p['rr'])};
+        const wsStream="{cfg['ws_stream']}", wsSymbol="{cfg['ws_symbol']}", bridgeUrl="{quote(str(mem['settings'].get('mt5_bridge_url','')), safe=':/?&=')}";
+        const hudEl=document.getElementById('hud'), sigEl=document.getElementById('sig'), bidEl=document.getElementById('bid');
+        const confEl=document.getElementById('conf'), sprEl=document.getElementById('spr'), srcEl=document.getElementById('qsrc'), ticksEl=document.getElementById('ticks');
+        let lastBid=parseFloat(bidEl.textContent)||0, tickCount=0;
 
-        function paint(rawB, rawA, tag){{
-          const b=rawB+offset, a=rawA+offset;
-          if(!Number.isFinite(b)||b<=0) return;
-          bidEl.textContent=b.toFixed(digits);
-          bidEl.style.color=b>lastBid?'{CP_GREEN}':(b<lastBid?'{CP_RED}':'{CP_CYAN}');
-          lastBid=b;
-          if(Number.isFinite(a)&&a>=b) sprEl.textContent='SPR '+(a-b).toFixed(digits);
+        function computeTickPlan(bid, ask, tag){{
+          if(!Number.isFinite(bid)||bid<=0) return;
+          tickCount++;
+          const delta=(bid-lastBid)/Math.max(atr,1e-6);
+          const vwapBias=(vwap-bid)/Math.max(atr,1e-6);
+          const tickShift=Math.tanh((delta*1.8 + vwapBias*0.18)*sens)*0.18;
+          const pUp=Math.max(0.05,Math.min(0.95,baseProb+tickShift));
+          let sig='WAIT', conf=Math.max(pUp,1-pUp)*100, col='{CP_YELLOW}';
+          if(pUp>=gate){{ sig='BUY'; conf=pUp*100; col='{CP_GREEN}'; }}
+          else if(pUp<=1-gate){{ sig='SELL'; conf=(1-pUp)*100; col='{CP_RED}'; }}
+
+          bidEl.textContent=bid.toFixed(digits);
+          bidEl.style.color=bid>lastBid?'{CP_GREEN}':(bid<lastBid?'{CP_RED}':'{CP_CYAN}');
+          lastBid=bid;
+
+          sigEl.textContent=sig; sigEl.style.color=col;
+          hudEl.style.borderColor=col; hudEl.style.borderLeftColor=col;
+          confEl.textContent='CONF '+conf.toFixed(1)+'% · {ai['best_strat']}';
+          if(Number.isFinite(ask)&&ask>=bid) sprEl.textContent='SPR '+(ask-bid).toFixed(digits);
           if(tag) srcEl.textContent=tag;
+          ticksEl.textContent='TICKS '+tickCount;
+
+          if(sig==='WAIT'){{
+            ['gld','ent','sl','tp1','tp2','tp3'].forEach(id=>document.getElementById(id).textContent='--');
+            return;
+          }}
+          const dir=sig==='BUY'?1:-1;
+          const gld=bid - dir*pullD;
+          const sl=gld - dir*slD;
+          const tpD=slD*rr;
+          document.getElementById('gld').textContent=gld.toFixed(digits);
+          document.getElementById('ent').textContent=bid.toFixed(digits);
+          document.getElementById('sl').textContent=sl.toFixed(digits);
+          document.getElementById('tp1').textContent=(gld+dir*0.45*tpD).toFixed(digits);
+          document.getElementById('tp2').textContent=(gld+dir*0.85*tpD).toFixed(digits);
+          document.getElementById('tp3').textContent=(gld+dir*1.25*tpD).toFixed(digits);
         }}
-        function tick(){{
+
+        computeTickPlan(lastBid, lastBid+{float(spread_px)}, '{qsrc}');
+        tickCount=0;
+
+        function clockTick(){{
           const s=Math.floor(Date.now()/1000), el=s%barSec, rem=barSec-el;
           document.getElementById('bar').style.width=Math.min(100,(el/barSec)*100).toFixed(1)+'%';
           const f=(x)=>String(Math.floor(x/60)).padStart(2,'0')+':'+String(x%60).padStart(2,'0');
           document.getElementById('cd').textContent='BAR '+f(rem);
           document.getElementById('clk').textContent=new Date().toLocaleTimeString('en-GB',{{timeZone:'Asia/Kuala_Lumpur',hour:'2-digit',minute:'2-digit',second:'2-digit',hour12:false}});
         }}
-        tick(); setInterval(tick,1000);
+        clockTick(); setInterval(clockTick,1000);
 
-        if(wsStream){{
+        if(bridgeUrl){{
+          setInterval(async()=>{{
+            try{{
+              const sep=bridgeUrl.includes('?')?'&':'?';
+              const r=await fetch(bridgeUrl+sep+'symbol={cfg['mt5_symbol']}',{{cache:'no-store'}});
+              const m=await r.json();
+              const b=parseFloat(m.bid)+offset, a=parseFloat(m.ask||m.bid)+offset;
+              if(b>0) computeTickPlan(b,a,'MT5-SRV');
+            }}catch(e){{}}
+          }},500);
+        }} else if(wsStream){{
           let ok=false;
           const go=()=>{{
             const ws=new WebSocket("wss://stream.binance.com:9443/ws/"+wsStream);
             ws.onopen=()=>{{ok=true;}};
-            ws.onmessage=(ev)=>{{ try{{ const m=JSON.parse(ev.data); if(parseFloat(m.b)>0) paint(parseFloat(m.b),parseFloat(m.a),'WS-LIVE'); }}catch(e){{}} }};
-            ws.onclose=()=>{{ok=false; setTimeout(go,600);}};
+            ws.onmessage=(ev)=>{{ try{{ const m=JSON.parse(ev.data), b=parseFloat(m.b)+offset, a=parseFloat(m.a)+offset; if(b>0) computeTickPlan(b,a,'WS-LIVE'); }}catch(e){{}} }};
+            ws.onclose=()=>{{ok=false; setTimeout(go,500);}};
           }};
           go();
           setInterval(async()=>{{
             if(ok||!wsSymbol) return;
-            try{{ const r=await fetch("https://api.binance.com/api/v3/ticker/bookTicker?symbol="+wsSymbol,{{cache:'no-store'}}); const m=await r.json(); paint(parseFloat(m.b),parseFloat(m.a),'REST-LIVE'); }}catch(e){{}}
-          }},1500);
+            try{{ const r=await fetch("https://api.binance.com/api/v3/ticker/bookTicker?symbol="+wsSymbol,{{cache:'no-store'}}); const m=await r.json(); computeTickPlan(parseFloat(m.bidPrice)+offset,parseFloat(m.askPrice)+offset,'REST-LIVE'); }}catch(e){{}}
+          }},1200);
         }}
       </script>
     </body></html>
@@ -772,8 +795,8 @@ def render_signal_hud(plan: dict, ai: dict, cfg: dict, tf: str, risk_key: str, l
     components.html(html, height=232)
 
 
-def render_chart(df: pd.DataFrame, plan: dict, cfg: dict, bar_secs: int, offset_val: float):
-    tail = df.tail(100).reset_index(drop=True)
+def render_chart(df: pd.DataFrame, cfg: dict, bar_secs: int, offset_val: float):
+    tail = df.tail(90).reset_index(drop=True)
     seen = set()
     bars = []
     for idx, (_, r) in enumerate(tail.iterrows()):
@@ -784,42 +807,27 @@ def render_chart(df: pd.DataFrame, plan: dict, cfg: dict, bar_secs: int, offset_
         bars.append({"time": t, "open": float(r["Open"]), "high": float(r["High"]), "low": float(r["Low"]), "close": float(r["Close"])})
     ema9 = [{"time": b["time"], "value": float(r["EMA_9"])} for b, (_, r) in zip(bars, tail.iterrows())]
     vwap = [{"time": b["time"], "value": float(r["VWAP"])} for b, (_, r) in zip(bars, tail.iterrows())]
-    lines = {"golden": plan["golden"], "entry": plan["entry"], "sl": plan["sl"], "tp1": plan["tp1"], "tp2": plan["tp2"], "tp3": plan["tp3"]}
 
     html = f"""
     <!DOCTYPE html><html><head>
       <script src="https://cdn.jsdelivr.net/npm/lightweight-charts@4.2.0/dist/lightweight-charts.standalone.production.js"></script>
-      <style>body{{margin:0;background:transparent;}} #c{{width:100%;height:240px;background:{CP_PANEL};border:1px solid {CP_BORDER};}}</style>
+      <style>body{{margin:0;background:transparent;}} #c{{width:100%;height:220px;background:{CP_PANEL_2};border:1px solid {CP_BORDER};}}</style>
     </head><body><div id="c"></div>
       <script>
-        const bars={json.dumps(bars)}, ema9={json.dumps(ema9)}, vwap={json.dumps(vwap)}, lines={json.dumps(lines)};
+        const bars={json.dumps(bars)}, ema9={json.dumps(ema9)}, vwap={json.dumps(vwap)};
         const digits={cfg['mt5_digits']}, wsStream="{cfg['ws_stream']}", barSec={bar_secs}, offset={float(offset_val)};
         const el=document.getElementById('c');
         if(window.LightweightCharts){{
           const chart=LightweightCharts.createChart(el,{{
-            width:el.clientWidth, height:240,
-            layout:{{background:{{type:'solid',color:'{CP_PANEL}'}},textColor:'{CP_MUTED}',fontFamily:'Share Tech Mono, monospace',fontSize:10}},
+            width:el.clientWidth,height:220,
+            layout:{{background:{{type:'solid',color:'{CP_PANEL_2}'}},textColor:'{CP_MUTED}',fontFamily:'Share Tech Mono,monospace',fontSize:10}},
             grid:{{vertLines:{{color:'rgba(0,240,255,0.05)'}},horzLines:{{color:'rgba(0,240,255,0.07)'}}}},
-            rightPriceScale:{{borderColor:'{CP_BORDER}'}},
-            timeScale:{{borderColor:'{CP_BORDER}',timeVisible:true,secondsVisible:false}},
+            rightPriceScale:{{borderColor:'{CP_BORDER}'}},timeScale:{{borderColor:'{CP_BORDER}',timeVisible:true,secondsVisible:false}},
           }});
-          const cs=chart.addCandlestickSeries({{
-            upColor:'{CP_GREEN}', downColor:'{CP_RED}', borderVisible:false,
-            wickUpColor:'{CP_GREEN}', wickDownColor:'{CP_RED}',
-            priceFormat:{{type:'price',precision:digits,minMove:Math.pow(10,-digits)}},
-          }});
+          const cs=chart.addCandlestickSeries({{upColor:'{CP_GREEN}',downColor:'{CP_RED}',borderVisible:false,wickUpColor:'{CP_GREEN}',wickDownColor:'{CP_RED}',priceFormat:{{type:'price',precision:digits,minMove:Math.pow(10,-digits)}}}});
           cs.setData(bars);
           chart.addLineSeries({{color:'{CP_CYAN}',lineWidth:1.4,priceLineVisible:false}}).setData(ema9);
           chart.addLineSeries({{color:'{CP_YELLOW}',lineWidth:1.1,lineStyle:2,priceLineVisible:false}}).setData(vwap);
-          const specs=[
-            [lines.golden,'{CP_YELLOW}','GLD',3],[lines.entry,'{CP_GREEN}','ENT',0],
-            [lines.sl,'{CP_RED}','SL',0],[lines.tp1,'{CP_CYAN}','TP1',2],[lines.tp2,'{CP_CYAN}','TP2',2],[lines.tp3,'{CP_CYAN}','TP3',2]
-          ];
-          for(const [p,col,ttl,st] of specs){{
-            if(p!==null&&p!==undefined&&Number.isFinite(Number(p))){{
-              cs.createPriceLine({{price:Number(p),color:col,lineWidth:1.2,lineStyle:st,axisLabelVisible:true,title:ttl}});
-            }}
-          }}
           window.addEventListener('resize',()=>chart.applyOptions({{width:el.clientWidth}}));
           if(wsStream){{
             let last={{...bars[bars.length-1]}};
@@ -827,7 +835,7 @@ def render_chart(df: pd.DataFrame, plan: dict, cfg: dict, bar_secs: int, offset_
               const ws=new WebSocket("wss://stream.binance.com:9443/ws/"+wsStream);
               ws.onmessage=(ev)=>{{
                 try{{
-                  const m=JSON.parse(ev.data), raw=parseFloat(m.b)||parseFloat(m.a);
+                  const m=JSON.parse(ev.data), raw=parseFloat(m.b);
                   if(!raw) return;
                   const px=raw+offset, bk=Math.floor(Date.now()/1000/barSec)*barSec;
                   if(bk>last.time) last={{time:bk,open:px,high:px,low:px,close:px}};
@@ -835,7 +843,7 @@ def render_chart(df: pd.DataFrame, plan: dict, cfg: dict, bar_secs: int, offset_
                   cs.update(last);
                 }}catch(e){{}}
               }};
-              ws.onclose=()=>setTimeout(go,600);
+              ws.onclose=()=>setTimeout(go,500);
             }};
             go();
           }}
@@ -843,10 +851,10 @@ def render_chart(df: pd.DataFrame, plan: dict, cfg: dict, bar_secs: int, offset_
       </script>
     </body></html>
     """
-    components.html(html, height=244)
+    components.html(html, height=224)
 
 
-# --- Header ---
+# --- Header Banner (24h, no AM/PM) ---
 now_myt = datetime.now(MYT)
 now_epoch = int(time.time())
 ev = ECON_EVENTS[min(max(0, now_myt.weekday()), len(ECON_EVENTS) - 1)]
@@ -854,66 +862,57 @@ ev = ECON_EVENTS[min(max(0, now_myt.weekday()), len(ECON_EVENTS) - 1)]
 active_m = st.session_state.get("nr_market", "GOLD") or "GOLD"
 s_col, s_lbl, s_rem = get_session(ASSETS[active_m]["session_mode"], now_myt)
 st.markdown(
-    f"<div class='cp-header'>"
+    f"<div class='cp-top'>"
     f"<div class='cp-brand'>⚡ {APP_VERSION}</div>"
-    f"<div class='cp-sess'><span class='cp-dot' style='background:{s_col};color:{s_col};'></span><b style='color:{s_col};'>{s_lbl}</b><span style='color:{CP_TEXT};'>{s_rem}</span></div>"
+    f"<div class='cp-sess'><span class='cp-dot' style='background:{s_col};'></span><b style='color:{s_col};'>{s_lbl}</b><span style='color:{CP_TEXT};'>{s_rem}</span></div>"
     f"</div>",
     unsafe_allow_html=True,
 )
 
-# --- Controls ---
+# --- Framed Controls Box ---
+st.markdown("<div class='cp-frame'><div class='cp-frame-head'>DECK CONTROLS <span>ASSET · RISK · TF</span></div>", unsafe_allow_html=True)
 c1, c2 = st.columns(2)
 with c1:
     asset_key = st.segmented_control("Market", list(ASSETS.keys()), default="GOLD", key="nr_market", format_func=lambda k: ASSETS[k]["mt5_symbol"], width="stretch", label_visibility="collapsed") or "GOLD"
 with c2:
     risk_profile = st.segmented_control("Risk", list(RISK_PRESETS.keys()), default="Mid", key="nr_risk", width="stretch", label_visibility="collapsed") or "Mid"
-
 timeframe = st.segmented_control("TF", TIMEFRAMES, default="1m", key="nr_tf", width="stretch", label_visibility="collapsed") or "1m"
+st.markdown("</div>", unsafe_allow_html=True)
 
 cfg = ASSETS[asset_key]
 _, _, bar_secs = TF_CFG[timeframe]
 epoch_10m = now_epoch // RELEARN_TTL
 
-live_bid, live_ask, spread_px, qsrc = fetch_live_quote(asset_key, mt5_offset)
+live_bid, live_ask, spread_px, qsrc = fetch_live_quote(asset_key, mt5_offset, mt5_bridge_url)
 raw_df, _ = fetch_candles(asset_key, timeframe)
-aligned = align_df_to_bid(raw_df, live_bid, mt5_offset, cfg["mt5_digits"])
-df = compute_indicators(aligned)
+df = compute_indicators(align_df_to_bid(raw_df, live_bid, mt5_offset, cfg["mt5_digits"]))
+ai = run_self_learning_ai(df, risk_profile, news_weight, news_bias, epoch_10m)
 
-ai = run_self_learning_ai(df, risk_profile, news_bias, epoch_10m)
-plan = build_trade_plan(df, ai, risk_profile, live_bid, cfg["mt5_digits"], cfg["mt5_point"], ev["cap"])
+# --- Framed Signal HUD Box ---
+st.markdown(f"<div class='cp-frame'><div class='cp-frame-head'>SIGNAL HUD <span>{cfg['mt5_symbol']} · {qsrc}</span></div>", unsafe_allow_html=True)
+render_tick_signal_hud(ai, cfg, timeframe, risk_profile, live_bid, spread_px, qsrc, mt5_offset, tick_sens, bar_secs, df, ev["cap"])
+st.markdown("</div>", unsafe_allow_html=True)
 
-sync_browser_memory({"cycles": ai["cycles"], "best_strat": ai["best_strat"], "prob_up": round(ai["prob_up"], 4)})
+# --- Framed Chart Box ---
+st.markdown(f"<div class='cp-frame'><div class='cp-frame-head'>CANDLE FEED <span>EMA9 · VWAP</span></div>", unsafe_allow_html=True)
+render_chart(df, cfg, bar_secs, mt5_offset)
+st.markdown("</div>", unsafe_allow_html=True)
 
-# --- Main Signal HUD ---
-render_signal_hud(plan, ai, cfg, timeframe, risk_profile, live_bid, spread_px, qsrc, mt5_offset, bar_secs)
-
-# --- Live Chart ---
-st.markdown(f"<div class='cp-sec'>TACTICAL CHART <span>{cfg['mt5_symbol']} · EMA9 / VWAP / SL-TP</span></div>", unsafe_allow_html=True)
-render_chart(df, plan, cfg, bar_secs, mt5_offset)
-
-# --- Neural Diagnostics ---
-st.markdown(f"<div class='cp-sec'>NEURAL DIAGNOSTICS <span>16 INDICATORS · FRACTAL RECALL</span></div>", unsafe_allow_html=True)
+# --- Framed AI Telemetry Box ---
 r_col = CP_GREEN if ai["recall"]["prob_up"] >= 0.55 else (CP_RED if ai["recall"]["prob_up"] <= 0.45 else CP_YELLOW)
 st.markdown(
+    f"<div class='cp-frame'>"
+    f"<div class='cp-frame-head'>NEURAL TELEMETRY <span>{ev['day']} · {ev['event']}</span></div>"
     f"<div class='cp-grid-4'>"
-    f"<div class='cp-stat'><div class='k'>PROB UP</div><div class='v' style='color:{CP_CYAN};'>{ai['prob_up']*100:.1f}%</div></div>"
-    f"<div class='cp-stat'><div class='k'>IND SCORE</div><div class='v' style='color:{CP_YELLOW};'>{ai['ind_score']:+.2f}</div></div>"
-    f"<div class='cp-stat'><div class='k'>RECALL DRIFT</div><div class='v' style='color:{r_col};'>{ai['recall']['avg_atr_move']:+.2f} ATR</div></div>"
-    f"<div class='cp-stat'><div class='k'>MACRO CAP</div><div class='v' style='color:{CP_RED if ev['impact']=='HIGH' else CP_GREEN};'>{ev['cap']*100:.0f}% · {ev['impact']}</div></div>"
-    f"</div>",
-    unsafe_allow_html=True,
-)
-st.markdown(
-    f"<div class='cp-card'>"
-    f"<b style='color:{CP_YELLOW};'>{ev['day']}</b> · {ev['event']} | "
-    f"Lead Strategy: <b style='color:{CP_CYAN};'>{ai['best_strat']}</b> ({ai['best_hr']:.0f}% hit) | "
-    f"Pattern Matches: <b>{ai['recall']['matches']}</b>"
-    f"</div>",
+    f"<div class='cp-cell'><div class='k'>PROB UP</div><div class='v' style='color:{CP_CYAN};'>{ai['prob_up']*100:.1f}%</div></div>"
+    f"<div class='cp-cell'><div class='k'>LEAD STRAT</div><div class='v' style='color:{CP_YELLOW};'>{ai['best_strat'].split()[0]}</div></div>"
+    f"<div class='cp-cell'><div class='k'>RECALL</div><div class='v' style='color:{r_col};'>{ai['recall']['avg_atr_move']:+.2f} ATR</div></div>"
+    f"<div class='cp-cell'><div class='k'>CAP</div><div class='v' style='color:{CP_RED if ev['impact']=='HIGH' else CP_GREEN};'>{ev['cap']*100:.0f}%</div></div>"
+    f"</div></div>",
     unsafe_allow_html=True,
 )
 
-# --- Strategy Arena Table ---
-st.markdown(f"<div class='cp-sec'>STRATEGY ARENA <span>SELF-ADAPTIVE WEIGHTS</span></div>", unsafe_allow_html=True)
+# --- Framed Strategy Arena Box ---
 rows_html = "".join(
     f"<tr><td>{r['strategy']}</td>"
     f"<td style='color:{CP_GREEN if r['vote']=='BUY' else (CP_RED if r['vote']=='SELL' else CP_YELLOW)};font-weight:700;'>{r['vote']}</td>"
@@ -921,15 +920,12 @@ rows_html = "".join(
     for r in ai["arena_rows"]
 )
 st.markdown(
-    f"<table class='cp-tbl'><thead><tr><th>STRATEGY</th><th>VOTE</th><th>HIT</th><th>AI WT</th></tr></thead><tbody>{rows_html}</tbody></table>",
+    f"<div class='cp-frame'><div class='cp-frame-head'>STRATEGY ARENA <span>12 MODELS</span></div>"
+    f"<table class='cp-tbl'><thead><tr><th>STRATEGY</th><th>VOTE</th><th>HIT</th><th>WT</th></tr></thead><tbody>{rows_html}</tbody></table></div>",
     unsafe_allow_html=True,
 )
 
-# Auto-sync timer
-components.html(
-    f"<script>setTimeout(()=>window.parent.location.reload(), {int(reload_sec) * 1000});</script>",
-    height=0,
-)
+components.html(f"<script>setTimeout(()=>window.parent.location.reload(), {int(reload_sec) * 1000});</script>", height=0)
 
 if st.button("↻ SYNC", key="cp_refresh"):
     fetch_candles.clear()
