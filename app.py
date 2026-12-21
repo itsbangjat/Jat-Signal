@@ -10,7 +10,7 @@ import requests
 import streamlit as st
 import streamlit.components.v1 as components
 
-APP_VERSION = "v5.0-hud"
+APP_VERSION = "v6.0-noir"
 MYT = timezone(timedelta(hours=8))
 
 FIXED_RELEARN_WINDOW = 160
@@ -18,16 +18,18 @@ SIGNAL_TTL = 600
 LEARNING_TTL = 1800
 SUMMARY_TTL = 300
 
-# Minimal Obsidian / Slate HUD Palette
-HUD_BG = "#090d14"
-HUD_SURFACE = "#0f1623"
-HUD_BORDER = "#1e2a3d"
-HUD_INK = "#e2e8f0"
-HUD_MUTED = "#64748b"
-HUD_ACCENT = "#38bdf8"
-HUD_BUY = "#10b981"
-HUD_SELL = "#f43f5e"
-HUD_WAIT = "#f59e0b"
+# Copper Noir Palette
+N_BG = "#0b0d10"
+N_SURFACE = "#12161c"
+N_SURFACE_2 = "#171c24"
+N_BORDER = "#222934"
+N_INK = "#e6ebf2"
+N_MUTED = "#7c8798"
+N_COPPER = "#e07a5f"
+N_ICE = "#93c5fd"
+N_BUY = "#34d399"
+N_SELL = "#fb7185"
+N_WAIT = "#eab308"
 
 ECON_CALENDAR_EVENTS = [
     {"day": "Mon 21 Dec", "code": "CN/US", "event": "PBOC LPR & Holiday Liquidity", "impact": "LOW-MED", "risk_mult": 0.92},
@@ -42,19 +44,19 @@ ASSETS = {
         "label": "Gold", "ticker": "GC=F", "mt5_symbol": "XAUUSD",
         "ws_stream": "paxgusdt@bookTicker", "ws_label": "PAXG",
         "mt5_digits": 2, "mt5_point": 0.01, "mt5_spread_pts": 33,
-        "icon": "Au", "session_mode": "futures_cme", "base": 3658.03, "crypto": False,
+        "session_mode": "futures_cme", "base": 3658.03, "crypto": False,
     },
     "BITCOIN": {
         "label": "Bitcoin", "ticker": "BTC-USD", "mt5_symbol": "BTCUSD",
         "ws_stream": "btcusdt@bookTicker", "ws_label": "BTC",
         "mt5_digits": 2, "mt5_point": 0.01, "mt5_spread_pts": 2976,
-        "icon": "₿", "session_mode": "crypto_24_7", "base": 46425.72, "crypto": True,
+        "session_mode": "crypto_24_7", "base": 46425.72, "crypto": True,
     },
     "OIL": {
         "label": "Oil", "ticker": "CL=F", "mt5_symbol": "USOIL",
         "ws_stream": "", "ws_label": "REST",
         "mt5_digits": 2, "mt5_point": 0.01, "mt5_spread_pts": 5,
-        "icon": "WTI", "session_mode": "futures_cme", "base": 80.50, "crypto": False,
+        "session_mode": "futures_cme", "base": 80.50, "crypto": False,
     },
 }
 
@@ -102,8 +104,8 @@ MTF_STRATEGY_SKILLS = [
 ]
 
 st.set_page_config(
-    page_title=f"J.A.T HUD · {APP_VERSION}",
-    page_icon="◈",
+    page_title=f"J.A.T Noir · {APP_VERSION}",
+    page_icon="◆",
     layout="centered",
     initial_sidebar_state="collapsed",
 )
@@ -132,7 +134,7 @@ def _fmt_12h(dt: datetime, include_day: bool = False) -> str:
 
 def get_market_session(mode: str, now_myt: datetime):
     if mode == "crypto_24_7":
-        return HUD_BUY, "OPEN 24/7", "LIVE"
+        return N_BUY, "OPEN 24/7", "LIVE"
     wd = now_myt.weekday()
     day_start = now_myt.replace(hour=0, minute=0, second=0, microsecond=0)
     open_today = day_start + timedelta(hours=7)
@@ -140,18 +142,18 @@ def get_market_session(mode: str, now_myt: datetime):
 
     if wd == 5:
         if now_myt < close_today:
-            return HUD_BUY, f"OPEN · {_fmt_12h(close_today)}", _fmt_remaining_12h(close_today - now_myt, close_today)
+            return N_BUY, f"OPEN · {_fmt_12h(close_today)}", _fmt_remaining_12h(close_today - now_myt, close_today)
         mon_open = day_start + timedelta(days=2, hours=7)
-        return HUD_SELL, f"CLOSED · {_fmt_12h(mon_open, include_day=True)}", _fmt_remaining_12h(mon_open - now_myt, mon_open)
+        return N_SELL, f"CLOSED · {_fmt_12h(mon_open, include_day=True)}", _fmt_remaining_12h(mon_open - now_myt, mon_open)
     if wd == 6:
         mon_open = day_start + timedelta(days=1, hours=7)
-        return HUD_SELL, f"CLOSED · {_fmt_12h(mon_open, include_day=True)}", _fmt_remaining_12h(mon_open - now_myt, mon_open)
+        return N_SELL, f"CLOSED · {_fmt_12h(mon_open, include_day=True)}", _fmt_remaining_12h(mon_open - now_myt, mon_open)
     if wd == 0 and now_myt < open_today:
-        return HUD_SELL, f"CLOSED · {_fmt_12h(open_today)}", _fmt_remaining_12h(open_today - now_myt, open_today)
+        return N_SELL, f"CLOSED · {_fmt_12h(open_today)}", _fmt_remaining_12h(open_today - now_myt, open_today)
     if 1 <= wd <= 4 and close_today <= now_myt < open_today:
-        return HUD_WAIT, f"CLOSED · {_fmt_12h(open_today)}", _fmt_remaining_12h(open_today - now_myt, open_today)
+        return N_WAIT, f"CLOSED · {_fmt_12h(open_today)}", _fmt_remaining_12h(open_today - now_myt, open_today)
     next_close = close_today if now_myt < close_today else (day_start + timedelta(days=1, hours=6))
-    return HUD_BUY, f"OPEN · {_fmt_12h(next_close)}", _fmt_remaining_12h(next_close - now_myt, next_close)
+    return N_BUY, f"OPEN · {_fmt_12h(next_close)}", _fmt_remaining_12h(next_close - now_myt, next_close)
 
 
 def get_active_calendar_guard(now_myt: datetime) -> dict:
@@ -167,13 +169,13 @@ def _fmt_countdown(target_epoch: int, now_epoch: int, prefix: str) -> str:
     return f"{prefix} {h:02d}:{m:02d}:{s:02d}" if h > 0 else f"{prefix} {m:02d}:{s:02d}"
 
 
-def hud_label(title: str, meta: str = ""):
+def noir_label(title: str, meta: str = ""):
     meta_html = f"<span>{meta}</span>" if meta else ""
-    st.markdown(f"<div class='hud-lbl'><b>{title}</b>{meta_html}</div>", unsafe_allow_html=True)
+    st.markdown(f"<div class='n-lbl'><b>{title}</b>{meta_html}</div>", unsafe_allow_html=True)
 
 
-# --- Sidebar Controls ---
-st.sidebar.header("HUD Config")
+# --- Sidebar ---
+st.sidebar.header("Noir Config")
 news_weight = st.sidebar.slider("News Weight (%)", 0, 40, 20, 5)
 news_bias = st.sidebar.selectbox(
     "News Bias",
@@ -182,130 +184,125 @@ news_bias = st.sidebar.selectbox(
     format_func=lambda v: "-0.35" if v < 0 else ("+0.35" if v > 0 else "0.00"),
 )
 
-# --- Minimal Obsidian HUD Styles ---
+# --- Copper Noir CSS ---
 st.markdown(
     f"""
     <link href="https://fonts.googleapis.com/css2?family=Inter:wght@500;600;700&family=JetBrains+Mono:wght@500;700&display=swap" rel="stylesheet">
     <style>
         .stApp, [data-testid="stAppViewContainer"] {{
-            background: {HUD_BG} !important;
-            color: {HUD_INK};
+            background: linear-gradient(180deg, #0d1015 0%, {N_BG} 100%) !important;
+            color: {N_INK};
             font-family: 'Inter', sans-serif;
             font-size: 12.5px;
             font-variant-numeric: tabular-nums;
         }}
         .block-container {{
             max-width: 700px;
-            padding: 0.75rem 0.75rem 3.5rem 0.75rem !important;
+            padding: 0.8rem 0.75rem 3.6rem 0.75rem !important;
         }}
-        [data-testid="stElementContainer"] {{
-            margin-bottom: 0.4rem !important;
-        }}
+        [data-testid="stElementContainer"] {{ margin-bottom: 0.42rem !important; }}
 
-        /* Top Telemetry Bar */
-        .hud-top {{
+        /* Telemetry Header */
+        .n-top {{
             display:flex; justify-content:space-between; align-items:center; gap:8px;
-            background:{HUD_SURFACE}; border:1px solid {HUD_BORDER};
-            border-radius:8px; padding:8px 12px; margin-bottom:0.55rem;
-            font-family:'JetBrains Mono', monospace; font-size:12px;
+            background:{N_SURFACE}; border:1px solid {N_BORDER}; border-radius:10px;
+            padding:9px 13px; margin-bottom:0.55rem;
+            font-family:'JetBrains Mono', monospace; font-size:11.5px;
         }}
-        .hud-top-l {{ display:flex; align-items:center; gap:8px; min-width:0; }}
-        .hud-dot {{ width:7px; height:7px; border-radius:999px; flex:none; }}
-        .hud-top-r {{ color:{HUD_MUTED}; white-space:nowrap; }}
+        .n-top-l {{ display:flex; align-items:center; gap:8px; }}
+        .n-pill {{
+            font-size:10.5px; color:{N_COPPER}; background:rgba(224,122,95,0.12);
+            border:1px solid rgba(224,122,95,0.35); border-radius:999px; padding:1px 8px;
+        }}
 
-        /* Section Micro-Labels */
-        .hud-lbl {{
+        /* Section Labels */
+        .n-lbl {{
             display:flex; justify-content:space-between; align-items:center;
             font-family:'JetBrains Mono', monospace; font-size:10.5px;
             letter-spacing:0.08em; text-transform:uppercase;
-            color:{HUD_MUTED}; margin:0.55rem 0 0.25rem 0;
+            color:{N_MUTED}; margin:0.62rem 0 0.28rem 0;
         }}
-        .hud-lbl b {{ color:#94a3b8; font-weight:700; }}
+        .n-lbl b {{ color:#c7d0dd; font-weight:700; }}
 
-        /* 6-Cell Levels Strip */
-        .hud-levels {{
+        /* 6-Cell Levels */
+        .n-levels {{
             display:grid; grid-template-columns:repeat(3, minmax(0, 1fr));
-            gap:5px; margin:0.2rem 0 0.45rem 0;
+            gap:6px; margin:0.2rem 0 0.48rem 0;
         }}
-        @media (min-width:600px) {{ .hud-levels {{ grid-template-columns:repeat(6, minmax(0, 1fr)); }} }}
-        .hud-cell {{
-            background:{HUD_SURFACE}; border:1px solid {HUD_BORDER};
-            border-radius:6px; padding:6px 5px; text-align:center;
-            font-family:'JetBrains Mono', monospace;
+        @media (min-width:600px) {{ .n-levels {{ grid-template-columns:repeat(6, minmax(0, 1fr)); }} }}
+        .n-cell {{
+            background:{N_SURFACE}; border:1px solid {N_BORDER}; border-radius:8px;
+            padding:7px 5px; text-align:center; font-family:'JetBrains Mono', monospace;
         }}
-        .hud-cell-k {{ font-size:9.5px; color:{HUD_MUTED}; letter-spacing:0.05em; }}
-        .hud-cell-v {{ font-size:12px; font-weight:700; margin-top:2px; }}
+        .n-cell-k {{ font-size:9.5px; color:{N_MUTED}; }}
+        .n-cell-v {{ font-size:12px; font-weight:700; margin-top:2px; }}
 
-        /* AI Summary Compact Cards */
-        .hud-sum-list {{ display:flex; flex-direction:column; gap:6px; }}
-        .hud-card {{
-            background:{HUD_SURFACE}; border:1px solid {HUD_BORDER};
-            border-left:3px solid {HUD_ACCENT}; border-radius:6px;
-            padding:8px 10px; line-height:1.45;
+        /* Revamped AI Summary: Matrix + Rows */
+        .n-matrix {{
+            display:grid; grid-template-columns:repeat(3, minmax(0, 1fr)); gap:6px;
+            margin-bottom:6px;
         }}
-        .hud-card-h {{
-            display:flex; justify-content:space-between; align-items:center;
-            font-family:'JetBrains Mono', monospace; font-size:12px;
-            margin-bottom:3px;
+        .n-m-card {{
+            background:{N_SURFACE_2}; border:1px solid {N_BORDER}; border-radius:8px;
+            padding:7px 9px; font-family:'JetBrains Mono', monospace;
         }}
-        .hud-badge {{
-            font-size:10.5px; font-weight:700; padding:1px 6px;
-            border-radius:4px; border:1px solid;
-        }}
-        .hud-card-b {{ font-size:11.5px; color:#cbd5e1; }}
-        .hud-card-b span {{ color:{HUD_MUTED}; }}
+        .n-m-top {{ display:flex; justify-content:space-between; align-items:center; font-size:11px; }}
+        .n-m-px {{ font-size:12.5px; font-weight:700; color:{N_INK}; margin-top:3px; }}
+        .n-m-sub {{ font-size:10px; color:{N_MUTED}; margin-top:1px; }}
 
-        /* Training 2-Cell Row */
-        .hud-kv {{
-            display:grid; grid-template-columns:repeat(2, minmax(0, 1fr)); gap:6px;
+        .n-rows {{ display:flex; flex-direction:column; gap:5px; }}
+        .n-row {{
+            background:{N_SURFACE}; border:1px solid {N_BORDER}; border-radius:8px;
+            padding:8px 11px; font-size:11.5px; line-height:1.45;
         }}
-        .hud-kv-box {{
-            background:{HUD_SURFACE}; border:1px solid {HUD_BORDER};
-            border-radius:6px; padding:7px 10px;
-            font-family:'JetBrains Mono', monospace;
+        .n-row-h {{
+            display:flex; justify-content:space-between; gap:8px;
+            font-family:'JetBrains Mono', monospace; font-size:11px; color:#cbd5e1;
         }}
-        .hud-kv-k {{ font-size:10px; color:{HUD_MUTED}; text-transform:uppercase; }}
-        .hud-kv-v {{ font-size:12px; font-weight:700; margin-top:2px; }}
+        .n-row-note {{ color:{N_MUTED}; margin-top:3px; }}
+
+        /* AI Training */
+        .n-kv {{ display:grid; grid-template-columns:repeat(2, minmax(0, 1fr)); gap:6px; }}
+        .n-kv-box {{
+            background:{N_SURFACE}; border:1px solid {N_BORDER}; border-radius:8px;
+            padding:8px 11px; font-family:'JetBrains Mono', monospace;
+        }}
+        .n-kv-k {{ font-size:10px; color:{N_MUTED}; text-transform:uppercase; }}
+        .n-kv-v {{ font-size:12px; font-weight:700; margin-top:2px; }}
 
         /* Segmented Controls */
         div[data-testid="stSegmentedControl"] > div {{ gap:4px !important; }}
         div[data-testid="stSegmentedControl"] button {{
-            border-radius:6px !important;
-            background:{HUD_SURFACE} !important;
-            border:1px solid {HUD_BORDER} !important;
-            color:#cbd5e1 !important;
-            font-family:'JetBrains Mono', monospace !important;
-            font-size:11.5px !important;
-            padding:0.28rem 0.35rem !important;
-            min-width:0 !important;
+            border-radius:8px !important; background:{N_SURFACE} !important;
+            border:1px solid {N_BORDER} !important; color:#c7d0dd !important;
+            font-family:'JetBrains Mono', monospace !important; font-size:11.5px !important;
+            padding:0.28rem 0.35rem !important; min-width:0 !important;
         }}
-        div[data-testid="stSegmentedControl"] button:hover {{ border-color:{HUD_ACCENT} !important; }}
+        div[data-testid="stSegmentedControl"] button:hover {{ border-color:{N_COPPER} !important; }}
         div[data-testid="stSegmentedControl"] button[aria-checked="true"],
         div[data-testid="stSegmentedControl"] button[aria-pressed="true"],
         div[data-testid="stSegmentedControl"] button[data-selected="true"] {{
-            background:{HUD_ACCENT} !important;
-            border-color:{HUD_ACCENT} !important;
-            color:#06101b !important;
-            font-weight:700 !important;
+            background:{N_COPPER} !important; border-color:{N_COPPER} !important;
+            color:#0b0d10 !important; font-weight:700 !important;
         }}
         div[data-testid="stSegmentedControl"] button[aria-checked="true"] *,
         div[data-testid="stSegmentedControl"] button[aria-pressed="true"] *,
         div[data-testid="stSegmentedControl"] button[data-selected="true"] * {{
-            color:#06101b !important;
+            color:#0b0d10 !important;
         }}
 
-        /* Subtle Footer + Floating Sync */
-        .hud-foot {{
+        /* Footer & Sync */
+        .n-foot {{
             display:flex; justify-content:space-between; align-items:center;
-            border-top:1px solid {HUD_BORDER}; padding-top:8px; margin-top:10px;
-            font-family:'JetBrains Mono', monospace; font-size:10.5px; color:{HUD_MUTED};
+            border-top:1px solid {N_BORDER}; padding-top:8px; margin-top:10px;
+            font-family:'JetBrains Mono', monospace; font-size:10.5px; color:{N_MUTED};
         }}
-        .st-key-hud_refresh_btn {{
+        .st-key-noir_refresh_btn {{
             position:fixed; bottom:10px; right:12px; z-index:999; width:auto !important;
         }}
-        .st-key-hud_refresh_btn button {{
-            background:{HUD_SURFACE} !important; color:{HUD_ACCENT} !important;
-            border:1px solid {HUD_BORDER} !important; border-radius:6px !important;
+        .st-key-noir_refresh_btn button {{
+            background:{N_SURFACE_2} !important; color:{N_COPPER} !important;
+            border:1px solid {N_BORDER} !important; border-radius:8px !important;
             font-family:'JetBrains Mono', monospace !important; font-size:11px !important;
             padding:4px 10px !important;
         }}
@@ -433,17 +430,17 @@ def analyze_candle_model(df: pd.DataFrame) -> dict:
     lower_wick = min(o, c) - l
 
     if c > o and pc < po and c >= po and o <= pc:
-        return {"model": "BULL ENGULF", "bias": 0.07, "reading": "Buyers absorbed supply; prefer pullback entry."}
+        return {"model": "BULL ENGULF", "bias": 0.07, "reading": "Supply absorbed; buy pullback above midpoint."}
     if c < o and pc > po and c <= po and o >= pc:
-        return {"model": "BEAR ENGULF", "bias": -0.07, "reading": "Sellers swept body; avoid chasing lows."}
+        return {"model": "BEAR ENGULF", "bias": -0.07, "reading": "Body swept; avoid chasing breakdown."}
     if lower_wick >= 2.0 * body and body / rng <= 0.35:
         return {"model": "HAMMER", "bias": 0.05, "reading": "Lower wick rejection; hold above wick low."}
     if upper_wick >= 2.0 * body and body / rng <= 0.35:
         return {"model": "STAR", "bias": -0.05, "reading": "Upper wick rejection; fade weak breaks."}
     if h <= ph and l >= pl:
-        return {"model": "INSIDE BAR", "bias": 0.0, "reading": "Compressed bar; wait for breakout + retest."}
+        return {"model": "INSIDE BAR", "bias": 0.0, "reading": "Compressed bar; wait for breakout retest."}
     if body / rng <= 0.12:
-        return {"model": "DOJI", "bias": 0.0, "reading": "Indecision; stand aside until impulse prints."}
+        return {"model": "DOJI", "bias": 0.0, "reading": "Indecision; stand aside until impulse."}
     return {
         "model": "BULL IMPULSE" if c > o else "BEAR IMPULSE",
         "bias": 0.025 if c > o else -0.025,
@@ -536,7 +533,7 @@ def learn_pre_signal_strategy(df: pd.DataFrame, risk_key: str, account_mode: str
 
 
 def evolve_confidence(state_key: str, epoch_30m: int, raw_conf: float, risk_mult: float) -> float:
-    history = st.session_state.setdefault("hud_conf_history", {})
+    history = st.session_state.setdefault("noir_conf_history", {})
     guarded_raw = float(np.clip(raw_conf * (0.85 + 0.15 * risk_mult), 40.0, 98.5))
     prev = history.get(state_key)
     if prev is None:
@@ -660,6 +657,7 @@ def evaluate_10m_signal_pack(
         "signal": signal, "confidence": confidence, "strategy": active_strat, "pre_hit": pre_hit,
         "golden_entry": golden_entry, "normal_entry": normal_entry, "smart_sl": smart_sl,
         "tp1": tp1, "tp2": tp2, "tp3": tp3, "guard_label": study["guard_label"],
+        "atr_tag": f"ATR {fmt_mt5(cur_atr, digits)} · SPR {cfg['mt5_spread_pts']}pt",
         "issued_epoch_ms": epoch_10m * SIGNAL_TTL * 1000,
     }
 
@@ -681,45 +679,45 @@ def build_market_summary_data(tf: str, risk_key: str, account_mode: str, news_bi
         items.append({
             "symbol": cfg["mt5_symbol"], "action": action, "price": fmt_mt5(cur_px, digits),
             "strategy": top_strat, "hit": f"{top_hr:.0f}%", "votes": f"{buy_v}B/{sell_v}S",
-            "r1h": fmt_mt5(atr * 1.4, digits), "r12h": fmt_mt5(atr * 3.4, digits),
+            "r1h": fmt_mt5(atr * 1.4, digits), "r12h": fmt_mt5(atr * 3.4, digits), "r36h": fmt_mt5(atr * 6.2, digits),
             "note": cm["reading"],
         })
     return items
 
 
-def render_signal_hud(seed_bid, symbol, ws_stream, digits, tf_str, bar_secs, signal, conf, strategy, guard_label, issued_ms, accent):
+def render_signal_hud(seed_bid, symbol, ws_stream, digits, tf_str, bar_secs, signal, conf, strategy, guard_label, atr_tag, issued_ms, accent):
     seed_str = fmt_mt5(seed_bid, digits)
     buy_size = "1.75rem" if signal == "BUY" else "1.35rem"
     html = f"""
     <!DOCTYPE html><html><head>
       <link href="https://fonts.googleapis.com/css2?family=Inter:wght@600;800&family=JetBrains+Mono:wght@500;700&display=swap" rel="stylesheet">
       <style>
-        body {{ margin:0; background:transparent; font-family:'JetBrains Mono',monospace; color:{HUD_INK}; font-variant-numeric:tabular-nums; }}
+        body {{ margin:0; background:transparent; font-family:'JetBrains Mono',monospace; color:{N_INK}; font-variant-numeric:tabular-nums; }}
         .hud {{
-          background:{HUD_SURFACE}; border:1px solid {HUD_BORDER}; border-left:4px solid {accent};
-          border-radius:8px; padding:12px 14px;
+          background:{N_SURFACE}; border:1px solid {N_BORDER}; border-left:4px solid {accent};
+          border-radius:10px; padding:12px 14px;
         }}
         .row1 {{ display:flex; justify-content:space-between; align-items:flex-start; gap:10px; }}
-        .dir {{ font-family:'Inter',sans-serif; font-weight:800; font-size:{buy_size}; color:{accent}; line-height:1.1; letter-spacing:0.03em; }}
-        .sym {{ font-size:11px; color:{HUD_MUTED}; margin-bottom:2px; }}
+        .dir {{ font-family:'Inter',sans-serif; font-weight:800; font-size:{buy_size}; color:{accent}; line-height:1.1; }}
+        .sym {{ font-size:10.5px; color:{N_MUTED}; margin-bottom:2px; }}
         .px {{ text-align:right; }}
-        .bid {{ font-size:1.15rem; font-weight:700; color:{HUD_INK}; }}
-        .conf {{ font-size:11.5px; color:{accent}; font-weight:700; margin-top:2px; }}
-        .bar-wrap {{ display:flex; align-items:center; gap:8px; margin-top:10px; font-size:10.5px; color:{HUD_MUTED}; }}
-        .track {{ flex:1; height:4px; background:#090d14; border-radius:2px; overflow:hidden; }}
-        .fill {{ height:100%; width:0%; background:{HUD_ACCENT}; transition:width 0.3s linear; }}
+        .bid {{ font-size:1.15rem; font-weight:700; color:{N_INK}; }}
+        .conf {{ font-size:11px; color:{accent}; font-weight:700; margin-top:2px; }}
+        .bar-wrap {{ display:flex; align-items:center; gap:8px; margin-top:10px; font-size:10px; color:{N_MUTED}; }}
+        .track {{ flex:1; height:4px; background:{N_BG}; border-radius:2px; overflow:hidden; }}
+        .fill {{ height:100%; width:0%; background:{N_COPPER}; transition:width 0.3s linear; }}
         .meta {{
           display:flex; justify-content:space-between; align-items:center; gap:8px;
-          border-top:1px solid {HUD_BORDER}; margin-top:9px; padding-top:7px;
-          font-size:10.5px; color:{HUD_MUTED};
+          border-top:1px solid {N_BORDER}; margin-top:9px; padding-top:7px;
+          font-size:10px; color:{N_MUTED}; flex-wrap:wrap;
         }}
-        .meta b {{ color:{HUD_INK}; }}
+        .meta b {{ color:{N_INK}; }}
       </style>
     </head><body>
       <div class="hud">
         <div class="row1">
           <div>
-            <div class="sym">{symbol} · {tf_str.upper()}</div>
+            <div class="sym">{symbol} · {tf_str.upper()} · {atr_tag}</div>
             <div class="dir">{signal}</div>
           </div>
           <div class="px">
@@ -774,7 +772,7 @@ def render_canvas_chart(df: pd.DataFrame, digits: int):
     <!DOCTYPE html><html><head>
       <style>
         body{{margin:0;background:transparent;}}
-        .wrap{{width:100%;height:152px;background:{HUD_SURFACE};border:1px solid {HUD_BORDER};border-radius:8px;overflow:hidden;}}
+        .wrap{{width:100%;height:152px;background:{N_SURFACE};border:1px solid {N_BORDER};border-radius:10px;overflow:hidden;}}
         canvas{{display:block;width:100%;height:100%;}}
       </style>
     </head><body>
@@ -785,23 +783,26 @@ def render_canvas_chart(df: pd.DataFrame, digits: int):
           const dpr=window.devicePixelRatio||1, W=cv.parentElement.clientWidth, H=cv.parentElement.clientHeight;
           cv.width=Math.round(W*dpr); cv.height=Math.round(H*dpr);
           const ctx=cv.getContext('2d'); ctx.scale(dpr,dpr); ctx.clearRect(0,0,W,H);
-          const padL=8, padR=60, padT=8, padB=8, cw=W-padL-padR, ch=H-padT-padB;
+          const padL=8, padR=62, padT=8, padB=8, cw=W-padL-padR, ch=H-padT-padB;
           let minP=Infinity, maxP=-Infinity;
           for(const b of data){{ if(b.l<minP) minP=b.l; if(b.h>maxP) maxP=b.h; }}
           const rng=Math.max(maxP-minP,1e-6), y=(p)=>padT+ch*(1-(p-minP)/rng);
-          ctx.strokeStyle='rgba(148,163,184,0.10)'; ctx.fillStyle='{HUD_MUTED}'; ctx.font='10px monospace';
+          ctx.strokeStyle='rgba(148,163,184,0.10)'; ctx.fillStyle='{N_MUTED}'; ctx.font='10px monospace';
           for(let i=0;i<=3;i++){{ const p=minP+rng*i/3, yy=y(p); ctx.beginPath(); ctx.moveTo(padL,yy); ctx.lineTo(W-padR,yy); ctx.stroke(); ctx.fillText(p.toFixed(digits),W-padR+5,yy+3); }}
           const step=cw/data.length, bw=Math.max(2,step*0.62);
           data.forEach((b,i)=>{{
             const cx=padL+i*step+step/2, up=b.c>=b.o;
-            ctx.strokeStyle=ctx.fillStyle=up?'{HUD_BUY}':'{HUD_SELL}';
+            ctx.strokeStyle=ctx.fillStyle=up?'{N_BUY}':'{N_SELL}';
             ctx.beginPath(); ctx.moveTo(cx,y(b.h)); ctx.lineTo(cx,y(b.l)); ctx.stroke();
             const top=Math.min(y(b.o),y(b.c)), bot=Math.max(y(b.o),y(b.c));
             ctx.fillRect(cx-bw/2,top,bw,Math.max(1.5,bot-top));
           }});
-          ctx.strokeStyle='{HUD_ACCENT}'; ctx.lineWidth=1.3; ctx.beginPath();
+          ctx.strokeStyle='{N_ICE}'; ctx.lineWidth=1.3; ctx.beginPath();
           data.forEach((b,i)=>{{ const cx=padL+i*step+step/2, yy=y(b.e); i===0?ctx.moveTo(cx,yy):ctx.lineTo(cx,yy); }});
           ctx.stroke();
+          const lastE=data[data.length-1].e, ey=y(lastE);
+          ctx.fillStyle='{N_ICE}'; ctx.fillRect(W-padR+1,ey-7,padR-2,14);
+          ctx.fillStyle='{N_BG}'; ctx.font='bold 9.5px monospace'; ctx.fillText(lastE.toFixed(digits),W-padR+4,ey+3);
         }}
         draw(); window.addEventListener('resize', draw);
       </script>
@@ -810,7 +811,7 @@ def render_canvas_chart(df: pd.DataFrame, digits: int):
     components.html(html, height=156)
 
 
-# --- Top Telemetry Bar (12h Open/Closed + 12h Remaining) ---
+# --- Telemetry Header ---
 now_myt = datetime.now(MYT)
 now_epoch = int(time.time())
 cal_guard = get_active_calendar_guard(now_myt)
@@ -818,9 +819,9 @@ cal_guard = get_active_calendar_guard(now_myt)
 active_m = st.session_state.get("market_selector", "GOLD") or "GOLD"
 s_col, s_lbl, s_rem = get_market_session(ASSETS[active_m]["session_mode"], now_myt)
 st.markdown(
-    f"<div class='hud-top'>"
-    f"<div class='hud-top-l'><span class='hud-dot' style='background:{s_col};'></span><b>{s_lbl}</b><span style='color:{s_col};'>{s_rem}</span></div>"
-    f"<div class='hud-top-r'>J.A.T · {APP_VERSION}</div>"
+    f"<div class='n-top'>"
+    f"<div class='n-top-l'><b style='color:{s_col};'>{s_lbl}</b><span style='color:{N_MUTED};'>{s_rem}</span></div>"
+    f"<span class='n-pill'>J.A.T · {APP_VERSION}</span>"
     f"</div>",
     unsafe_allow_html=True,
 )
@@ -828,7 +829,7 @@ st.markdown(
 # --- Compact 2×2 Controls ---
 c1, c2 = st.columns(2)
 with c1:
-    asset_key = st.segmented_control("Market", list(ASSETS.keys()), default="GOLD", key="market_selector", format_func=lambda k: f"{ASSETS[k]['mt5_symbol']}", width="stretch", label_visibility="collapsed") or "GOLD"
+    asset_key = st.segmented_control("Market", list(ASSETS.keys()), default="GOLD", key="market_selector", format_func=lambda k: ASSETS[k]["mt5_symbol"], width="stretch", label_visibility="collapsed") or "GOLD"
 with c2:
     risk_profile = st.segmented_control("Risk", ["Low", "Mid", "High", "Scalper"], default="Mid", key="risk_selector", width="stretch", label_visibility="collapsed") or "Mid"
 
@@ -860,67 +861,77 @@ sig_pack = evaluate_10m_signal_pack(
     fallback_strat, ml_up_prob, mtf_align, d1_bias, mtf_ready_pct, news_weight, news_bias, cal_guard["risk_mult"], epoch_10m,
 )
 
-# --- Unified Signal HUD ---
-sig_accent = HUD_BUY if sig_pack["signal"] == "BUY" else (HUD_SELL if sig_pack["signal"] == "SELL" else HUD_WAIT)
+# --- Signal HUD ---
+sig_accent = N_BUY if sig_pack["signal"] == "BUY" else (N_SELL if sig_pack["signal"] == "SELL" else N_WAIT)
 bid_price = round_mt5(float(df.iloc[-1]["Close"]), mt5_digits)
 render_signal_hud(
     bid_price, mt5_symbol, asset_cfg["ws_stream"], mt5_digits, timeframe, bar_secs,
     sig_pack["signal"], sig_pack["confidence"], sig_pack["strategy"], sig_pack["guard_label"],
-    sig_pack["issued_epoch_ms"], sig_accent,
+    sig_pack["atr_tag"], sig_pack["issued_epoch_ms"], sig_accent,
 )
 
 # --- 6-Cell Levels ---
 if sig_pack["smart_sl"] is not None:
-    hud_label("Signal Levels", mt5_symbol)
+    noir_label("Signal Levels", mt5_symbol)
     st.markdown(
         f"""
-        <div class="hud-levels">
-          <div class="hud-cell"><div class="hud-cell-k">GOLDEN</div><div class="hud-cell-v" style="color:{HUD_WAIT};">{fmt_mt5(sig_pack['golden_entry'], mt5_digits)}</div></div>
-          <div class="hud-cell"><div class="hud-cell-k">ENTRY</div><div class="hud-cell-v" style="color:{HUD_BUY};">{fmt_mt5(sig_pack['normal_entry'], mt5_digits)}</div></div>
-          <div class="hud-cell"><div class="hud-cell-k">SL</div><div class="hud-cell-v" style="color:{HUD_SELL};">{fmt_mt5(sig_pack['smart_sl'], mt5_digits)}</div></div>
-          <div class="hud-cell"><div class="hud-cell-k">TP1</div><div class="hud-cell-v" style="color:{HUD_ACCENT};">{fmt_mt5(sig_pack['tp1'], mt5_digits)}</div></div>
-          <div class="hud-cell"><div class="hud-cell-k">TP2</div><div class="hud-cell-v" style="color:{HUD_ACCENT};">{fmt_mt5(sig_pack['tp2'], mt5_digits)}</div></div>
-          <div class="hud-cell"><div class="hud-cell-k">TP3</div><div class="hud-cell-v" style="color:{HUD_ACCENT};">{fmt_mt5(sig_pack['tp3'], mt5_digits)}</div></div>
+        <div class="n-levels">
+          <div class="n-cell"><div class="n-cell-k">GOLDEN</div><div class="n-cell-v" style="color:{N_WAIT};">{fmt_mt5(sig_pack['golden_entry'], mt5_digits)}</div></div>
+          <div class="n-cell"><div class="n-cell-k">ENTRY</div><div class="n-cell-v" style="color:{N_BUY};">{fmt_mt5(sig_pack['normal_entry'], mt5_digits)}</div></div>
+          <div class="n-cell"><div class="n-cell-k">SL</div><div class="n-cell-v" style="color:{N_SELL};">{fmt_mt5(sig_pack['smart_sl'], mt5_digits)}</div></div>
+          <div class="n-cell"><div class="n-cell-k">TP1</div><div class="n-cell-v" style="color:{N_ICE};">{fmt_mt5(sig_pack['tp1'], mt5_digits)}</div></div>
+          <div class="n-cell"><div class="n-cell-k">TP2</div><div class="n-cell-v" style="color:{N_ICE};">{fmt_mt5(sig_pack['tp2'], mt5_digits)}</div></div>
+          <div class="n-cell"><div class="n-cell-k">TP3</div><div class="n-cell-v" style="color:{N_ICE};">{fmt_mt5(sig_pack['tp3'], mt5_digits)}</div></div>
         </div>
         """,
         unsafe_allow_html=True,
     )
 
 # --- Static Candle Chart ---
-hud_label("Candle Snapshot", f"{mt5_symbol} · {timeframe.upper()} · EMA-9")
+noir_label("Candle Snapshot", f"{mt5_symbol} · {timeframe.upper()} · EMA-9")
 render_canvas_chart(df, mt5_digits)
 
-# --- Compact AI Summary ---
+# --- Revamped AI Summary (Matrix + Intelligence Rows) ---
 summary_items = build_market_summary_data(timeframe, risk_profile, account_mode, news_bias, epoch_5m)
-hud_label("AI Summary", _fmt_countdown(next_sum_epoch, now_epoch, "SYNC"))
-cards_html = []
+noir_label("AI Summary", _fmt_countdown(next_sum_epoch, now_epoch, "SYNC"))
+
+matrix_html, rows_html = [], []
 for td in summary_items:
-    acol = HUD_BUY if td["action"] == "BUY" else (HUD_SELL if td["action"] == "SELL" else HUD_WAIT)
-    cards_html.append(
-        f"<div class='hud-card' style='border-left-color:{acol};'>"
-        f"<div class='hud-card-h'><b>{td['symbol']} · {td['price']}</b>"
-        f"<span class='hud-badge' style='color:{acol};border-color:{acol};'>{td['action']} · {td['votes']}</span></div>"
-        f"<div class='hud-card-b'>{td['strategy']} ({td['hit']}) · <span>1h ±{td['r1h']} · 12h ±{td['r12h']}</span> · {td['note']}</div>"
+    acol = N_BUY if td["action"] == "BUY" else (N_SELL if td["action"] == "SELL" else N_WAIT)
+    matrix_html.append(
+        f"<div class='n-m-card' style='border-top:2px solid {acol};'>"
+        f"<div class='n-m-top'><b>{td['symbol']}</b><span style='color:{acol};font-weight:700;'>{td['action']}</span></div>"
+        f"<div class='n-m-px'>{td['price']}</div>"
+        f"<div class='n-m-sub'>{td['votes']} · {td['hit']}</div>"
         f"</div>"
     )
-st.markdown(f"<div class='hud-sum-list'>{''.join(cards_html)}</div>", unsafe_allow_html=True)
+    rows_html.append(
+        f"<div class='n-row' style='border-left:3px solid {acol};'>"
+        f"<div class='n-row-h'><b>{td['symbol']} · {td['strategy']}</b><span>1h ±{td['r1h']} · 12h ±{td['r12h']} · 36h ±{td['r36h']}</span></div>"
+        f"<div class='n-row-note'>{td['note']}</div>"
+        f"</div>"
+    )
+st.markdown(
+    f"<div class='n-matrix'>{''.join(matrix_html)}</div><div class='n-rows'>{''.join(rows_html)}</div>",
+    unsafe_allow_html=True,
+)
 
-# --- Minimal AI Training HUD ---
-hud_label("AI Training", _fmt_countdown(next_learn_epoch, now_epoch, "LEARN"))
+# --- AI Training ---
+noir_label("AI Training", _fmt_countdown(next_learn_epoch, now_epoch, "LEARN"))
 gate_lbl = "READY" if mtf_ready_pct >= 52.0 else "HOLD"
 st.markdown(
     f"""
-    <div class="hud-kv">
-      <div class="hud-kv-box"><div class="hud-kv-k">Gate / Confidence</div><div class="hud-kv-v" style="color:{HUD_WAIT};">{gate_lbl} {mtf_ready_pct:.0f}% · {evolved_conf:.1f}%</div></div>
-      <div class="hud-kv-box"><div class="hud-kv-k">Active Skill / Cap</div><div class="hud-kv-v" style="color:{HUD_ACCENT};">{mtf_skill} · {cal_guard['risk_mult']*100:.0f}%</div></div>
+    <div class="n-kv">
+      <div class="n-kv-box"><div class="n-kv-k">Gate / Confidence</div><div class="n-kv-v" style="color:{N_COPPER};">{gate_lbl} {mtf_ready_pct:.0f}% · {evolved_conf:.1f}%</div></div>
+      <div class="n-kv-box"><div class="n-kv-k">Skill / Cap</div><div class="n-kv-v" style="color:{N_ICE};">{mtf_skill} · {cal_guard['risk_mult']*100:.0f}%</div></div>
     </div>
     """,
     unsafe_allow_html=True,
 )
 
-st.markdown(f"<div class='hud-foot'><span>J.A.T // Signal HUD</span><span>{cal_guard['event']}</span></div>", unsafe_allow_html=True)
+st.markdown(f"<div class='n-foot'><span>J.A.T // Copper Noir</span><span>{cal_guard['event']}</span></div>", unsafe_allow_html=True)
 
-if st.button("↻ Sync", key="hud_refresh_btn"):
+if st.button("↻ Sync", key="noir_refresh_btn"):
     fetch_candles.clear()
     learn_30m_snapshot.clear()
     build_market_summary_data.clear()
