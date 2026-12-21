@@ -9,13 +9,12 @@ import requests
 import streamlit as st
 import streamlit.components.v1 as components
 
-APP_VERSION = "v6.1-noir"
+APP_VERSION = "v6.2-noir"
 MYT = timezone(timedelta(hours=8))
 
 FIXED_RELEARN_WINDOW = 160
 SIGNAL_TTL = 600
 LEARNING_TTL = 1800
-SUMMARY_TTL = 300
 
 # Copper Noir Palette
 N_BG = "#0b0d10"
@@ -235,18 +234,6 @@ st.markdown(
         .n-cell-k {{ font-size:9.5px; color:{N_MUTED}; }}
         .n-cell-v {{ font-size:12px; font-weight:700; margin-top:2px; }}
 
-        /* Compact AI Summary Matrix */
-        .n-matrix {{
-            display:grid; grid-template-columns:repeat(3, minmax(0, 1fr)); gap:6px;
-        }}
-        .n-m-card {{
-            background:{N_SURFACE_2}; border:1px solid {N_BORDER}; border-radius:8px;
-            padding:8px 10px; font-family:'JetBrains Mono', monospace;
-        }}
-        .n-m-top {{ display:flex; justify-content:space-between; align-items:center; font-size:11px; }}
-        .n-m-px {{ font-size:12.5px; font-weight:700; color:{N_INK}; margin-top:3px; }}
-        .n-m-sub {{ font-size:10px; color:{N_MUTED}; margin-top:1px; }}
-
         /* AI Training */
         .n-kv {{ display:grid; grid-template-columns:repeat(2, minmax(0, 1fr)); gap:6px; }}
         .n-kv-box {{
@@ -405,45 +392,66 @@ def compute_indicators(df: pd.DataFrame) -> pd.DataFrame:
 
 
 def deep_candle_positioning_study(df: pd.DataFrame) -> dict:
-    """Deep multi-bar study of candle structure, range positioning, wick pressure, and chop."""
     d = df.tail(32).reset_index(drop=True)
     c, o, h, l = d["Close"].to_numpy(float), d["Open"].to_numpy(float), d["High"].to_numpy(float), d["Low"].to_numpy(float)
     atr = max(float(d["ATR"].iloc[-1]), 1e-9)
     atr_prev = max(float(d["ATR"].iloc[max(0, len(d) - 10)]), 1e-9)
     atr_ratio = atr / atr_prev
 
-    # Range positioning (0.0 = at 20-bar low, 1.0 = at 20-bar high)
-    hi_20 = float(np.max(h[-20:]))
-    lo_20 = float(np.min(l[-20:]))
+    hi_20, lo_20 = float(np.max(h[-20:])), float(np.min(l[-20:]))
     pos_pct = float(np.clip((c[-1] - lo_20) / max(hi_20 - lo_20, 1e-9), 0.0, 1.0))
-
-    # Mean-reversion positioning bias: avoid buying right at highs or selling right at lows
     pos_bias = 0.04 if pos_pct <= 0.30 else (-0.04 if pos_pct >= 0.70 else 0.0)
 
-    # EMA ribbon alignment
     e9, e21, e50 = float(d["EMA_9"].iloc[-1]), float(d["EMA_21"].iloc[-1]), float(d["EMA_50"].iloc[-1])
     ribbon_bias = 1 if (c[-1] > e9 > e21 > e50) else (-1 if (c[-1] < e9 < e21 < e50) else 0)
 
-    # Wick rejection pressure
     ranges = np.maximum(h - l, 1e-9)
     wick_asym = float(np.mean(((np.minimum(o, c) - l) - (h - np.maximum(o, c))) / ranges))
 
-    # Chop detection
     flips = int(np.sum(np.diff(np.sign(c - o)) != 0))
     chop_index = float(np.clip(flips / max(1, len(d) - 2), 0.0, 1.0))
     loss_guard_active = (chop_index > 0.62) or (atr_ratio > 1.45)
 
+    # Moving trend slope over last 12 bars
+    trend_slope_pct = float((c[-1] - c[max(0, len(c) - 13)]) / max(c[max(0, len(c) - 13)], 1e-9) * 100.0)
+    if ribbon_bias > 0 and trend_slope_pct > 0.08:
+        trend_state = "UPTREND"
+    elif ribbon_bias < 0 and trend_slope_pct < -0.08:
+        trend_state = "DOWNTREND"
+    else:
+        trend_state = "RANGE"
+
     return {
-        "pos_pct": pos_pct,
-        "pos_bias": pos_bias,
-        "ribbon_bias": ribbon_bias,
-        "wick_asym": wick_asym,
-        "chop_index": chop_index,
-        "atr_ratio": atr_ratio,
+        "pos_pct": pos_pct, "pos_bias": pos_bias, "ribbon_bias": ribbon_bias,
+        "wick_asym": wick_asym, "chop_index": chop_index, "atr_ratio": atr_ratio,
         "loss_guard_active": loss_guard_active,
         "sl_buffer_mult": 1.25 if atr_ratio > 1.35 else (1.12 if chop_index > 0.55 else 1.0),
         "pullback_mult": 1.22 if loss_guard_active else 0.95,
+        "trend_state": trend_state, "trend_slope_pct": trend_slope_pct,
     }
+
+
+def detect_sudden_market_shift(df: pd.DataFrame) -> tuple[bool, str, int]:
+    """Keep a continuous watch on abrupt candle impulses, ATR spikes, or EMA flips."""
+    d = df.tail(6).reset_index(drop=True)
+    last, prev = d.iloc[-1], d.iloc[-2]
+    atr = max(float(last["ATR"]), 1e-9)
+    prev_atr = max(float(prev["ATR"]), 1e-9)
+    impulse_ratio = abs(float(last["Close"]) - float(last["Open"])) / atr
+    atr_jump = atr / prev_atr
+    ema_flip = int(np.sign(float(last["EMA_9"]) - float(last["EMA_21"])) != np.sign(float(prev["EMA_9"]) - float(prev["EMA_21"])))
+
+    reasons = []
+    if impulse_ratio >= 1.45:
+        reasons.append(f"IMPULSE {impulse_ratio:.1f}x")
+    if atr_jump >= 1.22:
+        reasons.append(f"ATR +{((atr_jump - 1.0) * 100):.0f}%")
+    if ema_flip:
+        reasons.append("EMA FLIP")
+
+    shift_flag = len(reasons) > 0
+    bucket = int(round(impulse_ratio * 2) * 100 + round(atr_jump * 20) * 10 + ema_flip)
+    return shift_flag, ("WATCH · " + " · ".join(reasons)) if shift_flag else "WATCH · STEADY", bucket
 
 
 def analyze_candle_model(df: pd.DataFrame) -> dict:
@@ -555,6 +563,7 @@ def learn_30m_snapshot(active_key: str, tf: str, risk_key: str, account_mode: st
 
     c_active, _ = fetch_candles(active_key, tf)
     df = compute_indicators(c_active)
+    study = deep_candle_positioning_study(df)
     best_strat, best_hit = learn_pre_signal_strategy(df, risk_key, account_mode, epoch_30m)
     aligned_ratio = abs(float(np.mean(mtf_biases))) if mtf_biases else 0.0
     mtf_ready_pct = float(np.clip(52.0 + aligned_ratio * 44.0, 52.0, 99.0))
@@ -574,14 +583,17 @@ def learn_30m_snapshot(active_key: str, tf: str, risk_key: str, account_mode: st
     ml_up = float(np.clip(0.5 + 0.34 * np.tanh(sum(ind_votes) / max(1.0, len(ind_votes))), 0.06, 0.94))
     mtf_align = float(np.mean(mtf_biases)) if mtf_biases else 0.0
     raw_conf = float(np.clip(52.0 + abs(ml_up - 0.5) * 60.0 + (best_hit - 50.0) * 0.35 + aligned_ratio * 12.0 + news_bias_val * 8.0, 44.0, 97.5))
-    return best_strat, ml_up, mtf_align, d1_bias, mtf_skill, mtf_ready_pct, raw_conf
+    return (
+        best_strat, ml_up, mtf_align, d1_bias, mtf_skill, mtf_ready_pct, raw_conf,
+        study["trend_state"], study["trend_slope_pct"],
+    )
 
 
 @st.cache_data(ttl=SIGNAL_TTL, show_spinner=False)
 def evaluate_10m_signal_pack(
     asset_key: str, tf: str, risk_key: str, account_mode: str, fallback_strategy: str,
     ml_up_prob: float, mtf_align: float, d1_bias: float, mtf_ready_pct: float,
-    news_weight_val: int, news_bias_val: float, risk_mult: float, epoch_10m: int,
+    news_weight_val: int, news_bias_val: float, risk_mult: float, shift_bucket: int, epoch_10m: int,
 ):
     cfg = ASSETS[asset_key]
     digits, point_sz = cfg["mt5_digits"], cfg["mt5_point"]
@@ -593,7 +605,7 @@ def evaluate_10m_signal_pack(
     d = compute_indicators(c_now)
     candle_model = analyze_candle_model(d)
     study = deep_candle_positioning_study(d)
-    pre_strategy, pre_hit = learn_pre_signal_strategy(d, risk_key, account_mode, epoch_10m)
+    pre_strategy, _ = learn_pre_signal_strategy(d, risk_key, account_mode, epoch_10m)
     active_strat = pre_strategy or fallback_strategy
 
     last = d.iloc[-1]
@@ -604,7 +616,6 @@ def evaluate_10m_signal_pack(
     adx_now, rsi_now, macd_now = float(last["ADX"]), float(last["RSI"]), float(last["MACD_Hist"])
     e9, e21, e50 = float(last["EMA_9"]), float(last["EMA_21"]), float(last["EMA_50"])
 
-    # Deep positioning + candle chart scoring
     chart_score = (
         candle_model["bias"]
         + 0.03 * d1_bias
@@ -636,7 +647,6 @@ def evaluate_10m_signal_pack(
     raw_sl_d = max(point_sz * 25, cur_atr * p["atr_mult"] * adx_scale * cent_sl_buf * shock_buf * study["sl_buffer_mult"])
     pull_d = cur_atr * p["pullback"] * study["pullback_mult"]
 
-    # Tally levels directly to the locked 10m signal
     if signal == "BUY":
         normal_entry = ask_now
         golden_entry = round_mt5(ask_now - pull_d, digits)
@@ -654,35 +664,18 @@ def evaluate_10m_signal_pack(
         golden_entry = round_mt5(normal_entry - pull_d if mtf_align >= 0 else normal_entry + pull_d, digits)
         smart_sl = tp1 = tp2 = tp3 = None
 
+    next_signal_ms = (epoch_10m + 1) * SIGNAL_TTL * 1000
     return {
         "signal": signal, "confidence": confidence, "strategy": active_strat,
         "golden_entry": golden_entry, "normal_entry": normal_entry, "smart_sl": smart_sl,
         "tp1": tp1, "tp2": tp2, "tp3": tp3,
-        "issued_epoch_ms": epoch_10m * SIGNAL_TTL * 1000,
+        "next_signal_ms": next_signal_ms,
     }
 
 
-@st.cache_data(ttl=SUMMARY_TTL, show_spinner=False)
-def build_market_summary_data(tf: str, risk_key: str, account_mode: str, epoch_5m: int) -> list[dict]:
-    items = []
-    for k, cfg in ASSETS.items():
-        digits = cfg["mt5_digits"]
-        c_now, _ = fetch_candles(k, tf)
-        d = compute_indicators(c_now)
-        votes = [int(_strategy_bias_series(d, s)[-1]) for s in STRATEGY_NAMES]
-        buy_v, sell_v = sum(1 for v in votes if v > 0), sum(1 for v in votes if v < 0)
-        cur_px = float(d.iloc[-1]["Close"])
-        action = "BUY" if buy_v > sell_v + 1 else ("SELL" if sell_v > buy_v + 1 else "WAIT")
-        _, top_hr = learn_pre_signal_strategy(d, risk_key, account_mode, epoch_5m)
-        items.append({
-            "symbol": cfg["mt5_symbol"], "action": action, "price": fmt_mt5(cur_px, digits),
-            "hit": f"{top_hr:.0f}%", "votes": f"{buy_v}B/{sell_v}S",
-        })
-    return items
-
-
-def render_signal_hud(seed_bid, symbol, ws_stream, digits, bar_secs, signal, conf, strategy, issued_ms, accent):
+def render_signal_hud(seed_bid, symbol, ws_stream, digits, bar_secs, signal, conf, strategy, watch_label, shift_flag, next_signal_ms, accent):
     seed_str = fmt_mt5(seed_bid, digits)
+    watch_col = N_WAIT if shift_flag else N_MUTED
     html = f"""
     <!DOCTYPE html><html><head>
       <link href="https://fonts.googleapis.com/css2?family=Inter:wght@700;800&family=JetBrains+Mono:wght@500;700&display=swap" rel="stylesheet">
@@ -701,6 +694,7 @@ def render_signal_hud(seed_bid, symbol, ws_stream, digits, bar_secs, signal, con
         .bar-wrap {{ display:flex; align-items:center; gap:8px; margin-top:10px; font-size:10px; color:{N_MUTED}; }}
         .track {{ flex:1; height:4px; background:{N_BG}; border-radius:2px; overflow:hidden; }}
         .fill {{ height:100%; width:0%; background:{N_COPPER}; transition:width 0.3s linear; }}
+        .watch {{ color:{watch_col}; font-weight:700; }}
       </style>
     </head><body>
       <div class="hud">
@@ -711,17 +705,17 @@ def render_signal_hud(seed_bid, symbol, ws_stream, digits, bar_secs, signal, con
           </div>
           <div class="px">
             <div id="bid" class="bid">{seed_str}</div>
-            <div id="clk" class="sub">--:--:--</div>
+            <div class="sub watch">{watch_label}</div>
           </div>
         </div>
         <div class="bar-wrap">
           <span id="cd">CLOSE 00:00</span>
           <div class="track"><div id="bar" class="fill"></div></div>
-          <span id="up">10M 00:00</span>
+          <span id="nxt">NEXT 00:00</span>
         </div>
       </div>
       <script>
-        const digits={digits}, barSec={bar_secs}, issuedMs={issued_ms}, wsStream="{ws_stream}";
+        const digits={digits}, barSec={bar_secs}, nextMs={next_signal_ms}, wsStream="{ws_stream}";
         let lastBid=parseFloat("{seed_str}");
         const bidEl=document.getElementById('bid');
         function tick(){{
@@ -730,9 +724,8 @@ def render_signal_hud(seed_bid, symbol, ws_stream, digits, bar_secs, signal, con
           document.getElementById('bar').style.width=Math.min(100,(el/barSec)*100).toFixed(1)+'%';
           const fmt=(s)=>String(Math.floor(s/60)).padStart(2,'0')+':'+String(s%60).padStart(2,'0');
           document.getElementById('cd').textContent='CLOSE '+fmt(rem);
-          const upSec=Math.max(0,Math.min(600,Math.floor((Date.now()-issuedMs)/1000)));
-          document.getElementById('up').textContent='10M '+fmt(upSec);
-          document.getElementById('clk').textContent=new Date().toLocaleTimeString('en-US',{{timeZone:'Asia/Kuala_Lumpur',hour:'2-digit',minute:'2-digit',second:'2-digit',hour12:true}});
+          const nxtSec=Math.max(0,Math.floor((nextMs-Date.now())/1000));
+          document.getElementById('nxt').textContent='NEXT '+fmt(nxtSec);
         }}
         tick(); setInterval(tick,1000);
         if(wsStream){{
@@ -761,7 +754,6 @@ def render_signal_hud(seed_bid, symbol, ws_stream, digits, bar_secs, signal, con
 
 
 def render_tradingview_lite_chart(tv_symbol: str, tv_interval: str):
-    """Normal TradingView Lite live chart themed to Copper Noir."""
     html = f"""
     <div style="border:1px solid {N_BORDER};border-radius:10px;overflow:hidden;background:{N_SURFACE};">
       <div class="tradingview-widget-container" style="height:260px;width:100%;">
@@ -791,7 +783,7 @@ def render_tradingview_lite_chart(tv_symbol: str, tv_interval: str):
     components.html(html, height=264)
 
 
-# --- Telemetry Header (Big top gap + normal remaining time) ---
+# --- Telemetry Header ---
 now_myt = datetime.now(MYT)
 now_epoch = int(time.time())
 cal_guard = get_active_calendar_guard(now_myt)
@@ -825,33 +817,36 @@ _, _, bar_secs, tv_interval = TF_CFG[timeframe]
 
 epoch_10m = now_epoch // SIGNAL_TTL
 epoch_30m = now_epoch // LEARNING_TTL
-epoch_5m = now_epoch // SUMMARY_TTL
 next_learn_epoch = (epoch_30m + 1) * LEARNING_TTL
-next_sum_epoch = (epoch_5m + 1) * SUMMARY_TTL
 
 raw_df, _ = fetch_candles(asset_key, timeframe)
 df = compute_indicators(raw_df)
+shift_flag, watch_label, shift_bucket = detect_sudden_market_shift(df)
 
-fallback_strat, ml_up_prob, mtf_align, d1_bias, mtf_skill, mtf_ready_pct, raw_conf = learn_30m_snapshot(
-    asset_key, timeframe, risk_profile, account_mode, news_bias, epoch_30m
-)
+(
+    fallback_strat, ml_up_prob, mtf_align, d1_bias, mtf_skill,
+    mtf_ready_pct, raw_conf, trend_state, trend_slope_pct,
+) = learn_30m_snapshot(asset_key, timeframe, risk_profile, account_mode, news_bias, epoch_30m)
 evolved_conf = evolve_confidence(f"{asset_key}_{timeframe}_{risk_profile}_{account_mode}", epoch_30m, raw_conf, cal_guard["risk_mult"])
+
 sig_pack = evaluate_10m_signal_pack(
     asset_key, timeframe, risk_profile, account_mode,
-    fallback_strat, ml_up_prob, mtf_align, d1_bias, mtf_ready_pct, news_weight, news_bias, cal_guard["risk_mult"], epoch_10m,
+    fallback_strat, ml_up_prob, mtf_align, d1_bias, mtf_ready_pct,
+    news_weight, news_bias, cal_guard["risk_mult"], shift_bucket, epoch_10m,
 )
 
-# --- Simplified Signal HUD (Color-changing BUY/SELL bid) ---
+# --- Signal HUD ---
 sig_accent = N_BUY if sig_pack["signal"] == "BUY" else (N_SELL if sig_pack["signal"] == "SELL" else N_WAIT)
 bid_price = round_mt5(float(df.iloc[-1]["Close"]), mt5_digits)
 render_signal_hud(
     bid_price, mt5_symbol, asset_cfg["ws_stream"], mt5_digits, bar_secs,
-    sig_pack["signal"], sig_pack["confidence"], sig_pack["strategy"], sig_pack["issued_epoch_ms"], sig_accent,
+    sig_pack["signal"], sig_pack["confidence"], sig_pack["strategy"],
+    watch_label, shift_flag, sig_pack["next_signal_ms"], sig_accent,
 )
 
 # --- 6-Cell Levels (Tallied to 10m Signal) ---
 if sig_pack["smart_sl"] is not None:
-    noir_label("Signal Levels · 10M Sync", mt5_symbol)
+    noir_label("Signal Levels · 10M Sync", f"{mt5_symbol} · {risk_profile.upper()}")
     st.markdown(
         f"""
         <div class="n-levels">
@@ -866,33 +861,19 @@ if sig_pack["smart_sl"] is not None:
         unsafe_allow_html=True,
     )
 
-# --- TradingView Lite Live Chart (Copper Noir Theme) ---
+# --- TradingView Lite Live Chart ---
 noir_label("Live Chart", f"{mt5_symbol} · {timeframe.upper()}")
 render_tradingview_lite_chart(asset_cfg["tv_symbol"], tv_interval)
 
-# --- Trimmed AI Summary (Matrix Only) ---
-summary_items = build_market_summary_data(timeframe, risk_profile, account_mode, epoch_5m)
-noir_label("AI Summary", _fmt_countdown(next_sum_epoch, now_epoch, "SYNC"))
-matrix_html = []
-for td in summary_items:
-    acol = N_BUY if td["action"] == "BUY" else (N_SELL if td["action"] == "SELL" else N_WAIT)
-    matrix_html.append(
-        f"<div class='n-m-card' style='border-top:2px solid {acol};'>"
-        f"<div class='n-m-top'><b>{td['symbol']}</b><span style='color:{acol};font-weight:700;'>{td['action']}</span></div>"
-        f"<div class='n-m-px'>{td['price']}</div>"
-        f"<div class='n-m-sub'>{td['votes']} · {td['hit']}</div>"
-        f"</div>"
-    )
-st.markdown(f"<div class='n-matrix'>{''.join(matrix_html)}</div>", unsafe_allow_html=True)
-
-# --- AI Training ---
+# --- Updated AI Training Data + Moving Trend ---
 noir_label("AI Training", _fmt_countdown(next_learn_epoch, now_epoch, "LEARN"))
 gate_lbl = "READY" if mtf_ready_pct >= 52.0 else "HOLD"
+trend_col = N_BUY if trend_state == "UPTREND" else (N_SELL if trend_state == "DOWNTREND" else N_WAIT)
 st.markdown(
     f"""
     <div class="n-kv">
       <div class="n-kv-box"><div class="n-kv-k">Gate / Confidence</div><div class="n-kv-v" style="color:{N_COPPER};">{gate_lbl} {mtf_ready_pct:.0f}% · {evolved_conf:.1f}%</div></div>
-      <div class="n-kv-box"><div class="n-kv-k">Skill / Cap</div><div class="n-kv-v" style="color:{N_ICE};">{mtf_skill} · {cal_guard['risk_mult']*100:.0f}%</div></div>
+      <div class="n-kv-box"><div class="n-kv-k">Moving Trend / Skill</div><div class="n-kv-v" style="color:{trend_col};">{trend_state} {trend_slope_pct:+.2f}% · <span style="color:{N_ICE};">{mtf_skill}</span></div></div>
     </div>
     """,
     unsafe_allow_html=True,
@@ -903,6 +884,5 @@ st.markdown(f"<div class='n-foot'><span>J.A.T // Copper Noir</span><span>{cal_gu
 if st.button("↻ Sync", key="noir_refresh_btn"):
     fetch_candles.clear()
     learn_30m_snapshot.clear()
-    build_market_summary_data.clear()
     evaluate_10m_signal_pack.clear()
     st.rerun()
