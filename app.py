@@ -1,5 +1,4 @@
 from datetime import datetime, timedelta, timezone
-import json
 import math
 import time
 from urllib.parse import quote
@@ -10,7 +9,7 @@ import requests
 import streamlit as st
 import streamlit.components.v1 as components
 
-APP_VERSION = "v6.0-noir"
+APP_VERSION = "v6.1-noir"
 MYT = timezone(timedelta(hours=8))
 
 FIXED_RELEARN_WINDOW = 160
@@ -41,19 +40,19 @@ ECON_CALENDAR_EVENTS = [
 
 ASSETS = {
     "GOLD": {
-        "label": "Gold", "ticker": "GC=F", "mt5_symbol": "XAUUSD",
+        "label": "Gold", "ticker": "GC=F", "mt5_symbol": "XAUUSD", "tv_symbol": "OANDA:XAUUSD",
         "ws_stream": "paxgusdt@bookTicker", "ws_label": "PAXG",
         "mt5_digits": 2, "mt5_point": 0.01, "mt5_spread_pts": 33,
         "session_mode": "futures_cme", "base": 3658.03, "crypto": False,
     },
     "BITCOIN": {
-        "label": "Bitcoin", "ticker": "BTC-USD", "mt5_symbol": "BTCUSD",
+        "label": "Bitcoin", "ticker": "BTC-USD", "mt5_symbol": "BTCUSD", "tv_symbol": "BINANCE:BTCUSDT",
         "ws_stream": "btcusdt@bookTicker", "ws_label": "BTC",
         "mt5_digits": 2, "mt5_point": 0.01, "mt5_spread_pts": 2976,
         "session_mode": "crypto_24_7", "base": 46425.72, "crypto": True,
     },
     "OIL": {
-        "label": "Oil", "ticker": "CL=F", "mt5_symbol": "USOIL",
+        "label": "Oil", "ticker": "CL=F", "mt5_symbol": "USOIL", "tv_symbol": "TVC:USOIL",
         "ws_stream": "", "ws_label": "REST",
         "mt5_digits": 2, "mt5_point": 0.01, "mt5_spread_pts": 5,
         "session_mode": "futures_cme", "base": 80.50, "crypto": False,
@@ -62,12 +61,12 @@ ASSETS = {
 
 TIMEFRAMES = ["1m", "5m", "15m", "1h", "4h", "1d"]
 TF_CFG = {
-    "1m": ("1m", "1d", 60),
-    "5m": ("5m", "5d", 300),
-    "15m": ("15m", "5d", 900),
-    "1h": ("60m", "1mo", 3600),
-    "4h": ("60m", "3mo", 14400),
-    "1d": ("1d", "1y", 86400),
+    "1m": ("1m", "1d", 60, "1"),
+    "5m": ("5m", "5d", 300, "5"),
+    "15m": ("15m", "5d", 900, "15"),
+    "1h": ("60m", "1mo", 3600, "60"),
+    "4h": ("60m", "3mo", 14400, "240"),
+    "1d": ("1d", "1y", 86400, "D"),
 }
 
 RISK_PRESETS = {
@@ -119,12 +118,11 @@ def fmt_mt5(val: float, digits: int = 2) -> str:
     return f"{float(val):.{digits}f}"
 
 
-def _fmt_remaining_12h(delta: timedelta, target_dt: datetime) -> str:
+def _fmt_remaining(delta: timedelta) -> str:
     total_mins = max(0, int(delta.total_seconds() // 60))
     days, rem = divmod(total_mins, 1440)
     hours, mins = divmod(rem, 60)
-    meridiem = target_dt.strftime("%p")
-    return f"{days}d {hours:02d}h {meridiem}" if days > 0 else f"{hours:02d}h {mins:02d}m {meridiem}"
+    return f"{days}d {hours:02d}h" if days > 0 else f"{hours:02d}h {mins:02d}m"
 
 
 def _fmt_12h(dt: datetime, include_day: bool = False) -> str:
@@ -142,18 +140,18 @@ def get_market_session(mode: str, now_myt: datetime):
 
     if wd == 5:
         if now_myt < close_today:
-            return N_BUY, f"OPEN · {_fmt_12h(close_today)}", _fmt_remaining_12h(close_today - now_myt, close_today)
+            return N_BUY, f"OPEN · {_fmt_12h(close_today)}", _fmt_remaining(close_today - now_myt)
         mon_open = day_start + timedelta(days=2, hours=7)
-        return N_SELL, f"CLOSED · {_fmt_12h(mon_open, include_day=True)}", _fmt_remaining_12h(mon_open - now_myt, mon_open)
+        return N_SELL, f"CLOSED · {_fmt_12h(mon_open, include_day=True)}", _fmt_remaining(mon_open - now_myt)
     if wd == 6:
         mon_open = day_start + timedelta(days=1, hours=7)
-        return N_SELL, f"CLOSED · {_fmt_12h(mon_open, include_day=True)}", _fmt_remaining_12h(mon_open - now_myt, mon_open)
+        return N_SELL, f"CLOSED · {_fmt_12h(mon_open, include_day=True)}", _fmt_remaining(mon_open - now_myt)
     if wd == 0 and now_myt < open_today:
-        return N_SELL, f"CLOSED · {_fmt_12h(open_today)}", _fmt_remaining_12h(open_today - now_myt, open_today)
+        return N_SELL, f"CLOSED · {_fmt_12h(open_today)}", _fmt_remaining(open_today - now_myt)
     if 1 <= wd <= 4 and close_today <= now_myt < open_today:
-        return N_WAIT, f"CLOSED · {_fmt_12h(open_today)}", _fmt_remaining_12h(open_today - now_myt, open_today)
+        return N_WAIT, f"CLOSED · {_fmt_12h(open_today)}", _fmt_remaining(open_today - now_myt)
     next_close = close_today if now_myt < close_today else (day_start + timedelta(days=1, hours=6))
-    return N_BUY, f"OPEN · {_fmt_12h(next_close)}", _fmt_remaining_12h(next_close - now_myt, next_close)
+    return N_BUY, f"OPEN · {_fmt_12h(next_close)}", _fmt_remaining(next_close - now_myt)
 
 
 def get_active_calendar_guard(now_myt: datetime) -> dict:
@@ -198,15 +196,15 @@ st.markdown(
         }}
         .block-container {{
             max-width: 700px;
-            padding: 0.8rem 0.75rem 3.6rem 0.75rem !important;
+            padding: 1.4rem 0.75rem 3.6rem 0.75rem !important;
         }}
         [data-testid="stElementContainer"] {{ margin-bottom: 0.42rem !important; }}
 
-        /* Telemetry Header */
+        /* Telemetry Header with big top gap */
         .n-top {{
             display:flex; justify-content:space-between; align-items:center; gap:8px;
             background:{N_SURFACE}; border:1px solid {N_BORDER}; border-radius:10px;
-            padding:9px 13px; margin-bottom:0.55rem;
+            padding:10px 14px; margin:3.5rem 0 0.65rem 0;
             font-family:'JetBrains Mono', monospace; font-size:11.5px;
         }}
         .n-top-l {{ display:flex; align-items:center; gap:8px; }}
@@ -220,7 +218,7 @@ st.markdown(
             display:flex; justify-content:space-between; align-items:center;
             font-family:'JetBrains Mono', monospace; font-size:10.5px;
             letter-spacing:0.08em; text-transform:uppercase;
-            color:{N_MUTED}; margin:0.62rem 0 0.28rem 0;
+            color:{N_MUTED}; margin:0.65rem 0 0.28rem 0;
         }}
         .n-lbl b {{ color:#c7d0dd; font-weight:700; }}
 
@@ -237,29 +235,17 @@ st.markdown(
         .n-cell-k {{ font-size:9.5px; color:{N_MUTED}; }}
         .n-cell-v {{ font-size:12px; font-weight:700; margin-top:2px; }}
 
-        /* Revamped AI Summary: Matrix + Rows */
+        /* Compact AI Summary Matrix */
         .n-matrix {{
             display:grid; grid-template-columns:repeat(3, minmax(0, 1fr)); gap:6px;
-            margin-bottom:6px;
         }}
         .n-m-card {{
             background:{N_SURFACE_2}; border:1px solid {N_BORDER}; border-radius:8px;
-            padding:7px 9px; font-family:'JetBrains Mono', monospace;
+            padding:8px 10px; font-family:'JetBrains Mono', monospace;
         }}
         .n-m-top {{ display:flex; justify-content:space-between; align-items:center; font-size:11px; }}
         .n-m-px {{ font-size:12.5px; font-weight:700; color:{N_INK}; margin-top:3px; }}
         .n-m-sub {{ font-size:10px; color:{N_MUTED}; margin-top:1px; }}
-
-        .n-rows {{ display:flex; flex-direction:column; gap:5px; }}
-        .n-row {{
-            background:{N_SURFACE}; border:1px solid {N_BORDER}; border-radius:8px;
-            padding:8px 11px; font-size:11.5px; line-height:1.45;
-        }}
-        .n-row-h {{
-            display:flex; justify-content:space-between; gap:8px;
-            font-family:'JetBrains Mono', monospace; font-size:11px; color:#cbd5e1;
-        }}
-        .n-row-note {{ color:{N_MUTED}; margin-top:3px; }}
 
         /* AI Training */
         .n-kv {{ display:grid; grid-template-columns:repeat(2, minmax(0, 1fr)); gap:6px; }}
@@ -315,7 +301,7 @@ st.markdown(
 @st.cache_data(ttl=25, show_spinner=False)
 def fetch_candles(key: str, tf: str) -> tuple[pd.DataFrame, str]:
     cfg = ASSETS[key]
-    interval, rng, _ = TF_CFG[tf]
+    interval, rng, _, _ = TF_CFG[tf]
     rows = []
     source_tag = "REST"
     try:
@@ -418,6 +404,48 @@ def compute_indicators(df: pd.DataFrame) -> pd.DataFrame:
     return d
 
 
+def deep_candle_positioning_study(df: pd.DataFrame) -> dict:
+    """Deep multi-bar study of candle structure, range positioning, wick pressure, and chop."""
+    d = df.tail(32).reset_index(drop=True)
+    c, o, h, l = d["Close"].to_numpy(float), d["Open"].to_numpy(float), d["High"].to_numpy(float), d["Low"].to_numpy(float)
+    atr = max(float(d["ATR"].iloc[-1]), 1e-9)
+    atr_prev = max(float(d["ATR"].iloc[max(0, len(d) - 10)]), 1e-9)
+    atr_ratio = atr / atr_prev
+
+    # Range positioning (0.0 = at 20-bar low, 1.0 = at 20-bar high)
+    hi_20 = float(np.max(h[-20:]))
+    lo_20 = float(np.min(l[-20:]))
+    pos_pct = float(np.clip((c[-1] - lo_20) / max(hi_20 - lo_20, 1e-9), 0.0, 1.0))
+
+    # Mean-reversion positioning bias: avoid buying right at highs or selling right at lows
+    pos_bias = 0.04 if pos_pct <= 0.30 else (-0.04 if pos_pct >= 0.70 else 0.0)
+
+    # EMA ribbon alignment
+    e9, e21, e50 = float(d["EMA_9"].iloc[-1]), float(d["EMA_21"].iloc[-1]), float(d["EMA_50"].iloc[-1])
+    ribbon_bias = 1 if (c[-1] > e9 > e21 > e50) else (-1 if (c[-1] < e9 < e21 < e50) else 0)
+
+    # Wick rejection pressure
+    ranges = np.maximum(h - l, 1e-9)
+    wick_asym = float(np.mean(((np.minimum(o, c) - l) - (h - np.maximum(o, c))) / ranges))
+
+    # Chop detection
+    flips = int(np.sum(np.diff(np.sign(c - o)) != 0))
+    chop_index = float(np.clip(flips / max(1, len(d) - 2), 0.0, 1.0))
+    loss_guard_active = (chop_index > 0.62) or (atr_ratio > 1.45)
+
+    return {
+        "pos_pct": pos_pct,
+        "pos_bias": pos_bias,
+        "ribbon_bias": ribbon_bias,
+        "wick_asym": wick_asym,
+        "chop_index": chop_index,
+        "atr_ratio": atr_ratio,
+        "loss_guard_active": loss_guard_active,
+        "sl_buffer_mult": 1.25 if atr_ratio > 1.35 else (1.12 if chop_index > 0.55 else 1.0),
+        "pullback_mult": 1.22 if loss_guard_active else 0.95,
+    }
+
+
 def analyze_candle_model(df: pd.DataFrame) -> dict:
     d = df.tail(12).reset_index(drop=True)
     last = d.iloc[-1]
@@ -426,54 +454,21 @@ def analyze_candle_model(df: pd.DataFrame) -> dict:
     po, ph, pl, pc = float(prev["Open"]), float(prev["High"]), float(prev["Low"]), float(prev["Close"])
     rng = max(h - l, 1e-9)
     body = abs(c - o)
-    upper_wick = h - max(o, c)
-    lower_wick = min(o, c) - l
+    upper_wick, lower_wick = h - max(o, c), min(o, c) - l
 
     if c > o and pc < po and c >= po and o <= pc:
-        return {"model": "BULL ENGULF", "bias": 0.07, "reading": "Supply absorbed; buy pullback above midpoint."}
+        return {"model": "BULL ENGULF", "bias": 0.07}
     if c < o and pc > po and c <= po and o >= pc:
-        return {"model": "BEAR ENGULF", "bias": -0.07, "reading": "Body swept; avoid chasing breakdown."}
+        return {"model": "BEAR ENGULF", "bias": -0.07}
     if lower_wick >= 2.0 * body and body / rng <= 0.35:
-        return {"model": "HAMMER", "bias": 0.05, "reading": "Lower wick rejection; hold above wick low."}
+        return {"model": "HAMMER", "bias": 0.05}
     if upper_wick >= 2.0 * body and body / rng <= 0.35:
-        return {"model": "STAR", "bias": -0.05, "reading": "Upper wick rejection; fade weak breaks."}
+        return {"model": "STAR", "bias": -0.05}
     if h <= ph and l >= pl:
-        return {"model": "INSIDE BAR", "bias": 0.0, "reading": "Compressed bar; wait for breakout retest."}
+        return {"model": "INSIDE BAR", "bias": 0.0}
     if body / rng <= 0.12:
-        return {"model": "DOJI", "bias": 0.0, "reading": "Indecision; stand aside until impulse."}
-    return {
-        "model": "BULL IMPULSE" if c > o else "BEAR IMPULSE",
-        "bias": 0.025 if c > o else -0.025,
-        "reading": "Directional impulse; trail behind EMA-9/21.",
-    }
-
-
-def study_candle_trend_movement(df: pd.DataFrame) -> dict:
-    d = df.tail(24).reset_index(drop=True)
-    c, o, h, l = d["Close"].to_numpy(float), d["Open"].to_numpy(float), d["High"].to_numpy(float), d["Low"].to_numpy(float)
-    atr = max(float(d["ATR"].iloc[-1]), 1e-9)
-    atr_prev = max(float(d["ATR"].iloc[max(0, len(d) - 8)]), 1e-9)
-    atr_ratio = atr / atr_prev
-
-    e9, e21, e50 = float(d["EMA_9"].iloc[-1]), float(d["EMA_21"].iloc[-1]), float(d["EMA_50"].iloc[-1])
-    ribbon_bias = 1 if (c[-1] > e9 > e21 > e50) else (-1 if (c[-1] < e9 < e21 < e50) else 0)
-
-    ranges = np.maximum(h - l, 1e-9)
-    wick_asym = float(np.mean(((np.minimum(o, c) - l) - (h - np.maximum(o, c))) / ranges))
-    flips = int(np.sum(np.diff(np.sign(c - o)) != 0))
-    chop_index = float(np.clip(flips / max(1, len(d) - 2), 0.0, 1.0))
-
-    loss_guard_active = (chop_index > 0.62) or (atr_ratio > 1.45)
-    return {
-        "ribbon_bias": ribbon_bias,
-        "wick_asym": wick_asym,
-        "chop_index": chop_index,
-        "atr_ratio": atr_ratio,
-        "loss_guard_active": loss_guard_active,
-        "sl_buffer_mult": 1.25 if atr_ratio > 1.35 else (1.12 if chop_index > 0.55 else 1.0),
-        "pullback_mult": 1.20 if loss_guard_active else 0.95,
-        "guard_label": f"{'SHIELD' if loss_guard_active else 'CLEAN'} · CHOP {chop_index*100:.0f}% · ATR {atr_ratio:.2f}x",
-    }
+        return {"model": "DOJI", "bias": 0.0}
+    return {"model": "BULL IMPULSE" if c > o else "BEAR IMPULSE", "bias": 0.025 if c > o else -0.025}
 
 
 def _strategy_bias_series(df: pd.DataFrame, strat: str) -> np.ndarray:
@@ -561,8 +556,6 @@ def learn_30m_snapshot(active_key: str, tf: str, risk_key: str, account_mode: st
     c_active, _ = fetch_candles(active_key, tf)
     df = compute_indicators(c_active)
     best_strat, best_hit = learn_pre_signal_strategy(df, risk_key, account_mode, epoch_30m)
-    candle_model = analyze_candle_model(df)
-
     aligned_ratio = abs(float(np.mean(mtf_biases))) if mtf_biases else 0.0
     mtf_ready_pct = float(np.clip(52.0 + aligned_ratio * 44.0, 52.0, 99.0))
     mtf_skill = MTF_STRATEGY_SKILLS[epoch_30m % len(MTF_STRATEGY_SKILLS)]
@@ -581,7 +574,7 @@ def learn_30m_snapshot(active_key: str, tf: str, risk_key: str, account_mode: st
     ml_up = float(np.clip(0.5 + 0.34 * np.tanh(sum(ind_votes) / max(1.0, len(ind_votes))), 0.06, 0.94))
     mtf_align = float(np.mean(mtf_biases)) if mtf_biases else 0.0
     raw_conf = float(np.clip(52.0 + abs(ml_up - 0.5) * 60.0 + (best_hit - 50.0) * 0.35 + aligned_ratio * 12.0 + news_bias_val * 8.0, 44.0, 97.5))
-    return best_strat, ml_up, mtf_align, d1_bias, mtf_skill, mtf_ready_pct, raw_conf, candle_model
+    return best_strat, ml_up, mtf_align, d1_bias, mtf_skill, mtf_ready_pct, raw_conf
 
 
 @st.cache_data(ttl=SIGNAL_TTL, show_spinner=False)
@@ -599,7 +592,7 @@ def evaluate_10m_signal_pack(
     c_now, _ = fetch_candles(asset_key, tf)
     d = compute_indicators(c_now)
     candle_model = analyze_candle_model(d)
-    study = study_candle_trend_movement(d)
+    study = deep_candle_positioning_study(d)
     pre_strategy, pre_hit = learn_pre_signal_strategy(d, risk_key, account_mode, epoch_10m)
     active_strat = pre_strategy or fallback_strategy
 
@@ -611,7 +604,14 @@ def evaluate_10m_signal_pack(
     adx_now, rsi_now, macd_now = float(last["ADX"]), float(last["RSI"]), float(last["MACD_Hist"])
     e9, e21, e50 = float(last["EMA_9"]), float(last["EMA_21"]), float(last["EMA_50"])
 
-    chart_score = candle_model["bias"] + 0.03 * d1_bias + 0.04 * study["ribbon_bias"] + 0.06 * np.clip(study["wick_asym"], -1.0, 1.0)
+    # Deep positioning + candle chart scoring
+    chart_score = (
+        candle_model["bias"]
+        + 0.03 * d1_bias
+        + 0.04 * study["ribbon_bias"]
+        + 0.06 * np.clip(study["wick_asym"], -1.0, 1.0)
+        + study["pos_bias"]
+    )
     chart_score += 0.08 if e9 > e21 > e50 else (-0.08 if e9 < e21 < e50 else 0.0)
     chart_score += 0.03 if rsi_now > 52 else (-0.03 if rsi_now < 48 else 0.0)
     chart_score += 0.03 if macd_now > 0 else (-0.03 if macd_now < 0 else 0.0)
@@ -636,6 +636,7 @@ def evaluate_10m_signal_pack(
     raw_sl_d = max(point_sz * 25, cur_atr * p["atr_mult"] * adx_scale * cent_sl_buf * shock_buf * study["sl_buffer_mult"])
     pull_d = cur_atr * p["pullback"] * study["pullback_mult"]
 
+    # Tally levels directly to the locked 10m signal
     if signal == "BUY":
         normal_entry = ask_now
         golden_entry = round_mt5(ask_now - pull_d, digits)
@@ -654,89 +655,75 @@ def evaluate_10m_signal_pack(
         smart_sl = tp1 = tp2 = tp3 = None
 
     return {
-        "signal": signal, "confidence": confidence, "strategy": active_strat, "pre_hit": pre_hit,
+        "signal": signal, "confidence": confidence, "strategy": active_strat,
         "golden_entry": golden_entry, "normal_entry": normal_entry, "smart_sl": smart_sl,
-        "tp1": tp1, "tp2": tp2, "tp3": tp3, "guard_label": study["guard_label"],
-        "atr_tag": f"ATR {fmt_mt5(cur_atr, digits)} · SPR {cfg['mt5_spread_pts']}pt",
+        "tp1": tp1, "tp2": tp2, "tp3": tp3,
         "issued_epoch_ms": epoch_10m * SIGNAL_TTL * 1000,
     }
 
 
 @st.cache_data(ttl=SUMMARY_TTL, show_spinner=False)
-def build_market_summary_data(tf: str, risk_key: str, account_mode: str, news_bias_val: float, epoch_5m: int) -> list[dict]:
+def build_market_summary_data(tf: str, risk_key: str, account_mode: str, epoch_5m: int) -> list[dict]:
     items = []
     for k, cfg in ASSETS.items():
         digits = cfg["mt5_digits"]
         c_now, _ = fetch_candles(k, tf)
         d = compute_indicators(c_now)
-        cm = analyze_candle_model(d)
-        last = d.iloc[-1]
         votes = [int(_strategy_bias_series(d, s)[-1]) for s in STRATEGY_NAMES]
         buy_v, sell_v = sum(1 for v in votes if v > 0), sum(1 for v in votes if v < 0)
-        cur_px, atr = float(last["Close"]), float(last["ATR"])
+        cur_px = float(d.iloc[-1]["Close"])
         action = "BUY" if buy_v > sell_v + 1 else ("SELL" if sell_v > buy_v + 1 else "WAIT")
-        top_strat, top_hr = learn_pre_signal_strategy(d, risk_key, account_mode, epoch_5m)
+        _, top_hr = learn_pre_signal_strategy(d, risk_key, account_mode, epoch_5m)
         items.append({
             "symbol": cfg["mt5_symbol"], "action": action, "price": fmt_mt5(cur_px, digits),
-            "strategy": top_strat, "hit": f"{top_hr:.0f}%", "votes": f"{buy_v}B/{sell_v}S",
-            "r1h": fmt_mt5(atr * 1.4, digits), "r12h": fmt_mt5(atr * 3.4, digits), "r36h": fmt_mt5(atr * 6.2, digits),
-            "note": cm["reading"],
+            "hit": f"{top_hr:.0f}%", "votes": f"{buy_v}B/{sell_v}S",
         })
     return items
 
 
-def render_signal_hud(seed_bid, symbol, ws_stream, digits, tf_str, bar_secs, signal, conf, strategy, guard_label, atr_tag, issued_ms, accent):
+def render_signal_hud(seed_bid, symbol, ws_stream, digits, bar_secs, signal, conf, strategy, issued_ms, accent):
     seed_str = fmt_mt5(seed_bid, digits)
-    buy_size = "1.75rem" if signal == "BUY" else "1.35rem"
     html = f"""
     <!DOCTYPE html><html><head>
-      <link href="https://fonts.googleapis.com/css2?family=Inter:wght@600;800&family=JetBrains+Mono:wght@500;700&display=swap" rel="stylesheet">
+      <link href="https://fonts.googleapis.com/css2?family=Inter:wght@700;800&family=JetBrains+Mono:wght@500;700&display=swap" rel="stylesheet">
       <style>
         body {{ margin:0; background:transparent; font-family:'JetBrains Mono',monospace; color:{N_INK}; font-variant-numeric:tabular-nums; }}
         .hud {{
           background:{N_SURFACE}; border:1px solid {N_BORDER}; border-left:4px solid {accent};
           border-radius:10px; padding:12px 14px;
         }}
-        .row1 {{ display:flex; justify-content:space-between; align-items:flex-start; gap:10px; }}
-        .dir {{ font-family:'Inter',sans-serif; font-weight:800; font-size:{buy_size}; color:{accent}; line-height:1.1; }}
-        .sym {{ font-size:10.5px; color:{N_MUTED}; margin-bottom:2px; }}
+        .row1 {{ display:flex; justify-content:space-between; align-items:center; gap:10px; }}
+        .dir {{ font-family:'Inter',sans-serif; font-weight:800; font-size:1.55rem; color:{accent}; line-height:1.1; }}
+        .sub {{ font-size:11px; color:{N_MUTED}; margin-top:2px; }}
         .px {{ text-align:right; }}
-        .bid {{ font-size:1.15rem; font-weight:700; color:{N_INK}; }}
-        .conf {{ font-size:11px; color:{accent}; font-weight:700; margin-top:2px; }}
+        .bid {{ font-size:1.25rem; font-weight:700; color:{N_BUY}; transition:color 0.15s ease; }}
+        .bid.dn {{ color:{N_SELL}; }}
         .bar-wrap {{ display:flex; align-items:center; gap:8px; margin-top:10px; font-size:10px; color:{N_MUTED}; }}
         .track {{ flex:1; height:4px; background:{N_BG}; border-radius:2px; overflow:hidden; }}
         .fill {{ height:100%; width:0%; background:{N_COPPER}; transition:width 0.3s linear; }}
-        .meta {{
-          display:flex; justify-content:space-between; align-items:center; gap:8px;
-          border-top:1px solid {N_BORDER}; margin-top:9px; padding-top:7px;
-          font-size:10px; color:{N_MUTED}; flex-wrap:wrap;
-        }}
-        .meta b {{ color:{N_INK}; }}
       </style>
     </head><body>
       <div class="hud">
         <div class="row1">
           <div>
-            <div class="sym">{symbol} · {tf_str.upper()} · {atr_tag}</div>
             <div class="dir">{signal}</div>
+            <div class="sub">{symbol} · {conf:.1f}% · {strategy}</div>
           </div>
           <div class="px">
             <div id="bid" class="bid">{seed_str}</div>
-            <div class="conf">{conf:.1f}% · {strategy}</div>
+            <div id="clk" class="sub">--:--:--</div>
           </div>
         </div>
         <div class="bar-wrap">
-          <span id="cd">00:00</span>
+          <span id="cd">CLOSE 00:00</span>
           <div class="track"><div id="bar" class="fill"></div></div>
-          <span id="up">00:00</span>
-        </div>
-        <div class="meta">
-          <span>{guard_label}</span>
-          <b id="clk">--:--:--</b>
+          <span id="up">10M 00:00</span>
         </div>
       </div>
       <script>
         const digits={digits}, barSec={bar_secs}, issuedMs={issued_ms}, wsStream="{ws_stream}";
+        let lastBid=parseFloat("{seed_str}");
+        const bidEl=document.getElementById('bid');
         function tick(){{
           const nowSec=Math.floor(Date.now()/1000);
           const el=nowSec%barSec, rem=barSec-el;
@@ -744,14 +731,25 @@ def render_signal_hud(seed_bid, symbol, ws_stream, digits, tf_str, bar_secs, sig
           const fmt=(s)=>String(Math.floor(s/60)).padStart(2,'0')+':'+String(s%60).padStart(2,'0');
           document.getElementById('cd').textContent='CLOSE '+fmt(rem);
           const upSec=Math.max(0,Math.min(600,Math.floor((Date.now()-issuedMs)/1000)));
-          document.getElementById('up').textContent='UP '+fmt(upSec);
+          document.getElementById('up').textContent='10M '+fmt(upSec);
           document.getElementById('clk').textContent=new Date().toLocaleTimeString('en-US',{{timeZone:'Asia/Kuala_Lumpur',hour:'2-digit',minute:'2-digit',second:'2-digit',hour12:true}});
         }}
         tick(); setInterval(tick,1000);
         if(wsStream){{
           const connect=()=>{{
             const ws=new WebSocket("wss://stream.binance.com:9443/ws/"+wsStream);
-            ws.onmessage=(ev)=>{{ try{{ const m=JSON.parse(ev.data); if(m&&m.b) document.getElementById('bid').textContent=parseFloat(m.b).toFixed(digits); }}catch(e){{}} }};
+            ws.onmessage=(ev)=>{{
+              try{{
+                const m=JSON.parse(ev.data);
+                if(m&&m.b){{
+                  const next=parseFloat(m.b);
+                  bidEl.textContent=next.toFixed(digits);
+                  if(next>lastBid) bidEl.classList.remove('dn');
+                  else if(next<lastBid) bidEl.classList.add('dn');
+                  lastBid=next;
+                }}
+              }}catch(e){{}}
+            }};
             ws.onclose=()=>setTimeout(connect,1500);
           }};
           connect();
@@ -759,59 +757,41 @@ def render_signal_hud(seed_bid, symbol, ws_stream, digits, tf_str, bar_secs, sig
       </script>
     </body></html>
     """
-    components.html(html, height=130)
+    components.html(html, height=102)
 
 
-def render_canvas_chart(df: pd.DataFrame, digits: int):
-    tail = df.tail(56).reset_index(drop=True)
-    payload = [
-        {"o": round(float(r["Open"]), digits), "h": round(float(r["High"]), digits), "l": round(float(r["Low"]), digits), "c": round(float(r["Close"]), digits), "e": round(float(r["EMA_9"]), digits)}
-        for _, r in tail.iterrows()
-    ]
+def render_tradingview_lite_chart(tv_symbol: str, tv_interval: str):
+    """Normal TradingView Lite live chart themed to Copper Noir."""
     html = f"""
-    <!DOCTYPE html><html><head>
-      <style>
-        body{{margin:0;background:transparent;}}
-        .wrap{{width:100%;height:152px;background:{N_SURFACE};border:1px solid {N_BORDER};border-radius:10px;overflow:hidden;}}
-        canvas{{display:block;width:100%;height:100%;}}
-      </style>
-    </head><body>
-      <div class="wrap"><canvas id="cv"></canvas></div>
-      <script>
-        const data={json.dumps(payload)}, digits={digits}, cv=document.getElementById('cv');
-        function draw(){{
-          const dpr=window.devicePixelRatio||1, W=cv.parentElement.clientWidth, H=cv.parentElement.clientHeight;
-          cv.width=Math.round(W*dpr); cv.height=Math.round(H*dpr);
-          const ctx=cv.getContext('2d'); ctx.scale(dpr,dpr); ctx.clearRect(0,0,W,H);
-          const padL=8, padR=62, padT=8, padB=8, cw=W-padL-padR, ch=H-padT-padB;
-          let minP=Infinity, maxP=-Infinity;
-          for(const b of data){{ if(b.l<minP) minP=b.l; if(b.h>maxP) maxP=b.h; }}
-          const rng=Math.max(maxP-minP,1e-6), y=(p)=>padT+ch*(1-(p-minP)/rng);
-          ctx.strokeStyle='rgba(148,163,184,0.10)'; ctx.fillStyle='{N_MUTED}'; ctx.font='10px monospace';
-          for(let i=0;i<=3;i++){{ const p=minP+rng*i/3, yy=y(p); ctx.beginPath(); ctx.moveTo(padL,yy); ctx.lineTo(W-padR,yy); ctx.stroke(); ctx.fillText(p.toFixed(digits),W-padR+5,yy+3); }}
-          const step=cw/data.length, bw=Math.max(2,step*0.62);
-          data.forEach((b,i)=>{{
-            const cx=padL+i*step+step/2, up=b.c>=b.o;
-            ctx.strokeStyle=ctx.fillStyle=up?'{N_BUY}':'{N_SELL}';
-            ctx.beginPath(); ctx.moveTo(cx,y(b.h)); ctx.lineTo(cx,y(b.l)); ctx.stroke();
-            const top=Math.min(y(b.o),y(b.c)), bot=Math.max(y(b.o),y(b.c));
-            ctx.fillRect(cx-bw/2,top,bw,Math.max(1.5,bot-top));
+    <div style="border:1px solid {N_BORDER};border-radius:10px;overflow:hidden;background:{N_SURFACE};">
+      <div class="tradingview-widget-container" style="height:260px;width:100%;">
+        <div id="tv_lite" style="height:260px;width:100%;"></div>
+        <script type="text/javascript" src="https://s3.tradingview.com/tv.js"></script>
+        <script type="text/javascript">
+          new TradingView.widget({{
+            "autosize": true,
+            "symbol": "{tv_symbol}",
+            "interval": "{tv_interval}",
+            "timezone": "Asia/Kuala_Lumpur",
+            "theme": "dark",
+            "style": "1",
+            "locale": "en",
+            "backgroundColor": "{N_SURFACE}",
+            "gridColor": "{N_BORDER}",
+            "hide_top_toolbar": true,
+            "hide_legend": true,
+            "save_image": false,
+            "allow_symbol_change": false,
+            "container_id": "tv_lite"
           }});
-          ctx.strokeStyle='{N_ICE}'; ctx.lineWidth=1.3; ctx.beginPath();
-          data.forEach((b,i)=>{{ const cx=padL+i*step+step/2, yy=y(b.e); i===0?ctx.moveTo(cx,yy):ctx.lineTo(cx,yy); }});
-          ctx.stroke();
-          const lastE=data[data.length-1].e, ey=y(lastE);
-          ctx.fillStyle='{N_ICE}'; ctx.fillRect(W-padR+1,ey-7,padR-2,14);
-          ctx.fillStyle='{N_BG}'; ctx.font='bold 9.5px monospace'; ctx.fillText(lastE.toFixed(digits),W-padR+4,ey+3);
-        }}
-        draw(); window.addEventListener('resize', draw);
-      </script>
-    </body></html>
+        </script>
+      </div>
+    </div>
     """
-    components.html(html, height=156)
+    components.html(html, height=264)
 
 
-# --- Telemetry Header ---
+# --- Telemetry Header (Big top gap + normal remaining time) ---
 now_myt = datetime.now(MYT)
 now_epoch = int(time.time())
 cal_guard = get_active_calendar_guard(now_myt)
@@ -841,7 +821,7 @@ with c4:
 
 asset_cfg = ASSETS[asset_key]
 mt5_symbol, mt5_digits = asset_cfg["mt5_symbol"], asset_cfg["mt5_digits"]
-_, _, bar_secs = TF_CFG[timeframe]
+_, _, bar_secs, tv_interval = TF_CFG[timeframe]
 
 epoch_10m = now_epoch // SIGNAL_TTL
 epoch_30m = now_epoch // LEARNING_TTL
@@ -852,7 +832,7 @@ next_sum_epoch = (epoch_5m + 1) * SUMMARY_TTL
 raw_df, _ = fetch_candles(asset_key, timeframe)
 df = compute_indicators(raw_df)
 
-fallback_strat, ml_up_prob, mtf_align, d1_bias, mtf_skill, mtf_ready_pct, raw_conf, _ = learn_30m_snapshot(
+fallback_strat, ml_up_prob, mtf_align, d1_bias, mtf_skill, mtf_ready_pct, raw_conf = learn_30m_snapshot(
     asset_key, timeframe, risk_profile, account_mode, news_bias, epoch_30m
 )
 evolved_conf = evolve_confidence(f"{asset_key}_{timeframe}_{risk_profile}_{account_mode}", epoch_30m, raw_conf, cal_guard["risk_mult"])
@@ -861,18 +841,17 @@ sig_pack = evaluate_10m_signal_pack(
     fallback_strat, ml_up_prob, mtf_align, d1_bias, mtf_ready_pct, news_weight, news_bias, cal_guard["risk_mult"], epoch_10m,
 )
 
-# --- Signal HUD ---
+# --- Simplified Signal HUD (Color-changing BUY/SELL bid) ---
 sig_accent = N_BUY if sig_pack["signal"] == "BUY" else (N_SELL if sig_pack["signal"] == "SELL" else N_WAIT)
 bid_price = round_mt5(float(df.iloc[-1]["Close"]), mt5_digits)
 render_signal_hud(
-    bid_price, mt5_symbol, asset_cfg["ws_stream"], mt5_digits, timeframe, bar_secs,
-    sig_pack["signal"], sig_pack["confidence"], sig_pack["strategy"], sig_pack["guard_label"],
-    sig_pack["atr_tag"], sig_pack["issued_epoch_ms"], sig_accent,
+    bid_price, mt5_symbol, asset_cfg["ws_stream"], mt5_digits, bar_secs,
+    sig_pack["signal"], sig_pack["confidence"], sig_pack["strategy"], sig_pack["issued_epoch_ms"], sig_accent,
 )
 
-# --- 6-Cell Levels ---
+# --- 6-Cell Levels (Tallied to 10m Signal) ---
 if sig_pack["smart_sl"] is not None:
-    noir_label("Signal Levels", mt5_symbol)
+    noir_label("Signal Levels · 10M Sync", mt5_symbol)
     st.markdown(
         f"""
         <div class="n-levels">
@@ -887,15 +866,14 @@ if sig_pack["smart_sl"] is not None:
         unsafe_allow_html=True,
     )
 
-# --- Static Candle Chart ---
-noir_label("Candle Snapshot", f"{mt5_symbol} · {timeframe.upper()} · EMA-9")
-render_canvas_chart(df, mt5_digits)
+# --- TradingView Lite Live Chart (Copper Noir Theme) ---
+noir_label("Live Chart", f"{mt5_symbol} · {timeframe.upper()}")
+render_tradingview_lite_chart(asset_cfg["tv_symbol"], tv_interval)
 
-# --- Revamped AI Summary (Matrix + Intelligence Rows) ---
-summary_items = build_market_summary_data(timeframe, risk_profile, account_mode, news_bias, epoch_5m)
+# --- Trimmed AI Summary (Matrix Only) ---
+summary_items = build_market_summary_data(timeframe, risk_profile, account_mode, epoch_5m)
 noir_label("AI Summary", _fmt_countdown(next_sum_epoch, now_epoch, "SYNC"))
-
-matrix_html, rows_html = [], []
+matrix_html = []
 for td in summary_items:
     acol = N_BUY if td["action"] == "BUY" else (N_SELL if td["action"] == "SELL" else N_WAIT)
     matrix_html.append(
@@ -905,16 +883,7 @@ for td in summary_items:
         f"<div class='n-m-sub'>{td['votes']} · {td['hit']}</div>"
         f"</div>"
     )
-    rows_html.append(
-        f"<div class='n-row' style='border-left:3px solid {acol};'>"
-        f"<div class='n-row-h'><b>{td['symbol']} · {td['strategy']}</b><span>1h ±{td['r1h']} · 12h ±{td['r12h']} · 36h ±{td['r36h']}</span></div>"
-        f"<div class='n-row-note'>{td['note']}</div>"
-        f"</div>"
-    )
-st.markdown(
-    f"<div class='n-matrix'>{''.join(matrix_html)}</div><div class='n-rows'>{''.join(rows_html)}</div>",
-    unsafe_allow_html=True,
-)
+st.markdown(f"<div class='n-matrix'>{''.join(matrix_html)}</div>", unsafe_allow_html=True)
 
 # --- AI Training ---
 noir_label("AI Training", _fmt_countdown(next_learn_epoch, now_epoch, "LEARN"))
