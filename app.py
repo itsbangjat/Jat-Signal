@@ -9,7 +9,7 @@ import requests
 import streamlit as st
 import streamlit.components.v1 as components
 
-APP_VERSION = "v6.2-noir"
+APP_VERSION = "v6.3-noir"
 MYT = timezone(timedelta(hours=8))
 
 FIXED_RELEARN_WINDOW = 160
@@ -30,11 +30,11 @@ N_SELL = "#fb7185"
 N_WAIT = "#eab308"
 
 ECON_CALENDAR_EVENTS = [
-    {"day": "Mon 21 Dec", "code": "CN/US", "event": "PBOC LPR & Holiday Liquidity", "impact": "LOW-MED", "risk_mult": 0.92},
-    {"day": "Tue 22 Dec", "code": "GB/US", "event": "UK Q3 GDP & US Conf. Board", "impact": "MED", "risk_mult": 0.88},
-    {"day": "Wed 23 Dec", "code": "US", "event": "US Final Q3 GDP & Core PCE", "impact": "HIGH", "risk_mult": 0.72},
-    {"day": "Thu 24 Dec", "code": "US/EU", "event": "Christmas Eve Early Close", "impact": "MED-HIGH", "risk_mult": 0.78},
-    {"day": "Fri 25 Dec", "code": "GLOBAL", "event": "Christmas Market Closure", "impact": "HIGH", "risk_mult": 0.65},
+    {"day": "Mon", "code": "CN/US", "event": "PBOC LPR & Liquidity", "impact": "LOW-MED", "risk_mult": 0.92},
+    {"day": "Tue", "code": "GB/US", "event": "UK GDP & US Conf. Board", "impact": "MED", "risk_mult": 0.88},
+    {"day": "Wed", "code": "US", "event": "US GDP & Core PCE", "impact": "HIGH", "risk_mult": 0.72},
+    {"day": "Thu", "code": "US/EU", "event": "Early Close Liquidity", "impact": "MED-HIGH", "risk_mult": 0.78},
+    {"day": "Fri", "code": "GLOBAL", "event": "Holiday Closure Risk", "impact": "HIGH", "risk_mult": 0.65},
 ]
 
 ASSETS = {
@@ -156,7 +156,7 @@ def get_market_session(mode: str, now_myt: datetime):
 def get_active_calendar_guard(now_myt: datetime) -> dict:
     idx = min(max(0, now_myt.weekday()), len(ECON_CALENDAR_EVENTS) - 1)
     ev = ECON_CALENDAR_EVENTS[idx]
-    return {**ev, "shock_flag": ev["impact"] in ("HIGH", "MED-HIGH")}
+    return {**ev, "idx": idx, "shock_flag": ev["impact"] in ("HIGH", "MED-HIGH")}
 
 
 def _fmt_countdown(target_epoch: int, now_epoch: int, prefix: str) -> str:
@@ -187,23 +187,23 @@ st.markdown(
     <link href="https://fonts.googleapis.com/css2?family=Inter:wght@500;600;700&family=JetBrains+Mono:wght@500;700&display=swap" rel="stylesheet">
     <style>
         .stApp, [data-testid="stAppViewContainer"] {{
-            background: linear-gradient(180deg, #0d1015 0%, {N_BG} 100%) !important;
+            background: radial-gradient(circle at 50% 0%, #161b24 0%, {N_BG} 62%) !important;
             color: {N_INK};
             font-family: 'Inter', sans-serif;
             font-size: 12.5px;
             font-variant-numeric: tabular-nums;
         }}
         .block-container {{
-            max-width: 700px;
-            padding: 1.4rem 0.75rem 3.6rem 0.75rem !important;
+            max-width: 680px;
+            padding: 1.35rem 0.75rem 3.8rem 0.75rem !important;
         }}
-        [data-testid="stElementContainer"] {{ margin-bottom: 0.42rem !important; }}
+        [data-testid="stElementContainer"] {{ margin-bottom: 0.4rem !important; }}
 
         /* Telemetry Header with big top gap */
         .n-top {{
             display:flex; justify-content:space-between; align-items:center; gap:8px;
             background:{N_SURFACE}; border:1px solid {N_BORDER}; border-radius:10px;
-            padding:10px 14px; margin:3.5rem 0 0.65rem 0;
+            padding:10px 14px; margin:3.6rem 0 0.65rem 0;
             font-family:'JetBrains Mono', monospace; font-size:11.5px;
         }}
         .n-top-l {{ display:flex; align-items:center; gap:8px; }}
@@ -215,33 +215,54 @@ st.markdown(
         /* Section Labels */
         .n-lbl {{
             display:flex; justify-content:space-between; align-items:center;
-            font-family:'JetBrains Mono', monospace; font-size:10.5px;
-            letter-spacing:0.08em; text-transform:uppercase;
-            color:{N_MUTED}; margin:0.65rem 0 0.28rem 0;
+            font-family:'JetBrains Mono', monospace; font-size:10px;
+            letter-spacing:0.09em; text-transform:uppercase;
+            color:{N_MUTED}; margin:0.65rem 0 0.26rem 0;
         }}
         .n-lbl b {{ color:#c7d0dd; font-weight:700; }}
 
         /* 6-Cell Levels */
         .n-levels {{
             display:grid; grid-template-columns:repeat(3, minmax(0, 1fr));
-            gap:6px; margin:0.2rem 0 0.48rem 0;
+            gap:5px; margin:0.15rem 0 0.45rem 0;
         }}
         @media (min-width:600px) {{ .n-levels {{ grid-template-columns:repeat(6, minmax(0, 1fr)); }} }}
         .n-cell {{
             background:{N_SURFACE}; border:1px solid {N_BORDER}; border-radius:8px;
-            padding:7px 5px; text-align:center; font-family:'JetBrains Mono', monospace;
+            padding:7px 4px; text-align:center; font-family:'JetBrains Mono', monospace;
         }}
-        .n-cell-k {{ font-size:9.5px; color:{N_MUTED}; }}
-        .n-cell-v {{ font-size:12px; font-weight:700; margin-top:2px; }}
+        .n-cell-k {{ font-size:9px; color:{N_MUTED}; letter-spacing:0.04em; }}
+        .n-cell-v {{ font-size:11.5px; font-weight:700; margin-top:2px; }}
 
-        /* AI Training */
-        .n-kv {{ display:grid; grid-template-columns:repeat(2, minmax(0, 1fr)); gap:6px; }}
-        .n-kv-box {{
-            background:{N_SURFACE}; border:1px solid {N_BORDER}; border-radius:8px;
-            padding:8px 11px; font-family:'JetBrains Mono', monospace;
+        /* Compact AI Training (3-cell strip) */
+        .n-train {{
+            display:grid; grid-template-columns:repeat(3, minmax(0, 1fr)); gap:5px;
         }}
-        .n-kv-k {{ font-size:10px; color:{N_MUTED}; text-transform:uppercase; }}
-        .n-kv-v {{ font-size:12px; font-weight:700; margin-top:2px; }}
+        .n-t-box {{
+            background:{N_SURFACE}; border:1px solid {N_BORDER}; border-radius:8px;
+            padding:6px 8px; font-family:'JetBrains Mono', monospace; text-align:center;
+        }}
+        .n-t-k {{ font-size:9px; color:{N_MUTED}; text-transform:uppercase; }}
+        .n-t-v {{ font-size:11.5px; font-weight:700; margin-top:2px; }}
+
+        /* Economic & Financial Calendar */
+        .n-cal {{
+            background:{N_SURFACE}; border:1px solid {N_BORDER}; border-radius:10px;
+            padding:6px 8px; display:flex; flex-direction:column; gap:4px;
+        }}
+        .n-cal-row {{
+            display:grid; grid-template-columns:44px 52px 1fr auto; gap:8px; align-items:center;
+            padding:5px 7px; border-radius:6px; background:{N_SURFACE_2};
+            border:1px solid transparent; font-family:'JetBrains Mono', monospace; font-size:10.5px;
+        }}
+        .n-cal-row.active {{
+            border-color:rgba(224,122,95,0.45); background:rgba(224,122,95,0.08);
+        }}
+        .n-cal-ev {{ color:{N_INK}; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }}
+        .n-imp {{
+            font-size:9.5px; font-weight:700; padding:1px 6px; border-radius:4px;
+            border:1px solid currentColor;
+        }}
 
         /* Segmented Controls */
         div[data-testid="stSegmentedControl"] > div {{ gap:4px !important; }}
@@ -264,20 +285,20 @@ st.markdown(
             color:#0b0d10 !important;
         }}
 
-        /* Footer & Sync */
+        /* Footer & Bottom-Left Floating Refresh */
         .n-foot {{
             display:flex; justify-content:space-between; align-items:center;
             border-top:1px solid {N_BORDER}; padding-top:8px; margin-top:10px;
-            font-family:'JetBrains Mono', monospace; font-size:10.5px; color:{N_MUTED};
+            font-family:'JetBrains Mono', monospace; font-size:10px; color:{N_MUTED};
         }}
         .st-key-noir_refresh_btn {{
-            position:fixed; bottom:10px; right:12px; z-index:999; width:auto !important;
+            position:fixed; bottom:12px; left:12px; right:auto; z-index:999; width:auto !important;
         }}
         .st-key-noir_refresh_btn button {{
             background:{N_SURFACE_2} !important; color:{N_COPPER} !important;
-            border:1px solid {N_BORDER} !important; border-radius:8px !important;
+            border:1px solid rgba(224,122,95,0.45) !important; border-radius:8px !important;
             font-family:'JetBrains Mono', monospace !important; font-size:11px !important;
-            padding:4px 10px !important;
+            padding:5px 11px !important; box-shadow:0 6px 18px rgba(0,0,0,0.45) !important;
         }}
     </style>
     """,
@@ -412,7 +433,6 @@ def deep_candle_positioning_study(df: pd.DataFrame) -> dict:
     chop_index = float(np.clip(flips / max(1, len(d) - 2), 0.0, 1.0))
     loss_guard_active = (chop_index > 0.62) or (atr_ratio > 1.45)
 
-    # Moving trend slope over last 12 bars
     trend_slope_pct = float((c[-1] - c[max(0, len(c) - 13)]) / max(c[max(0, len(c) - 13)], 1e-9) * 100.0)
     if ribbon_bias > 0 and trend_slope_pct > 0.08:
         trend_state = "UPTREND"
@@ -432,7 +452,6 @@ def deep_candle_positioning_study(df: pd.DataFrame) -> dict:
 
 
 def detect_sudden_market_shift(df: pd.DataFrame) -> tuple[bool, str, int]:
-    """Keep a continuous watch on abrupt candle impulses, ATR spikes, or EMA flips."""
     d = df.tail(6).reset_index(drop=True)
     last, prev = d.iloc[-1], d.iloc[-2]
     atr = max(float(last["ATR"]), 1e-9)
@@ -451,7 +470,7 @@ def detect_sudden_market_shift(df: pd.DataFrame) -> tuple[bool, str, int]:
 
     shift_flag = len(reasons) > 0
     bucket = int(round(impulse_ratio * 2) * 100 + round(atr_jump * 20) * 10 + ema_flip)
-    return shift_flag, ("WATCH · " + " · ".join(reasons)) if shift_flag else "WATCH · STEADY", bucket
+    return shift_flag, (" · ".join(reasons)) if shift_flag else "", bucket
 
 
 def analyze_candle_model(df: pd.DataFrame) -> dict:
@@ -664,18 +683,17 @@ def evaluate_10m_signal_pack(
         golden_entry = round_mt5(normal_entry - pull_d if mtf_align >= 0 else normal_entry + pull_d, digits)
         smart_sl = tp1 = tp2 = tp3 = None
 
-    next_signal_ms = (epoch_10m + 1) * SIGNAL_TTL * 1000
     return {
         "signal": signal, "confidence": confidence, "strategy": active_strat,
         "golden_entry": golden_entry, "normal_entry": normal_entry, "smart_sl": smart_sl,
         "tp1": tp1, "tp2": tp2, "tp3": tp3,
-        "next_signal_ms": next_signal_ms,
+        "next_signal_ms": (epoch_10m + 1) * SIGNAL_TTL * 1000,
     }
 
 
-def render_signal_hud(seed_bid, symbol, ws_stream, digits, bar_secs, signal, conf, strategy, watch_label, shift_flag, next_signal_ms, accent):
+def render_signal_hud(seed_bid, symbol, ws_stream, digits, bar_secs, signal, conf, strategy, alert_text, next_signal_ms, accent):
     seed_str = fmt_mt5(seed_bid, digits)
-    watch_col = N_WAIT if shift_flag else N_MUTED
+    alert_html = f"<div class='alert'>{alert_text}</div>" if alert_text else ""
     html = f"""
     <!DOCTYPE html><html><head>
       <link href="https://fonts.googleapis.com/css2?family=Inter:wght@700;800&family=JetBrains+Mono:wght@500;700&display=swap" rel="stylesheet">
@@ -691,10 +709,10 @@ def render_signal_hud(seed_bid, symbol, ws_stream, digits, bar_secs, signal, con
         .px {{ text-align:right; }}
         .bid {{ font-size:1.25rem; font-weight:700; color:{N_BUY}; transition:color 0.15s ease; }}
         .bid.dn {{ color:{N_SELL}; }}
+        .alert {{ font-size:10px; color:{N_WAIT}; font-weight:700; margin-top:2px; }}
         .bar-wrap {{ display:flex; align-items:center; gap:8px; margin-top:10px; font-size:10px; color:{N_MUTED}; }}
         .track {{ flex:1; height:4px; background:{N_BG}; border-radius:2px; overflow:hidden; }}
         .fill {{ height:100%; width:0%; background:{N_COPPER}; transition:width 0.3s linear; }}
-        .watch {{ color:{watch_col}; font-weight:700; }}
       </style>
     </head><body>
       <div class="hud">
@@ -705,7 +723,7 @@ def render_signal_hud(seed_bid, symbol, ws_stream, digits, bar_secs, signal, con
           </div>
           <div class="px">
             <div id="bid" class="bid">{seed_str}</div>
-            <div class="sub watch">{watch_label}</div>
+            {alert_html}
           </div>
         </div>
         <div class="bar-wrap">
@@ -756,8 +774,8 @@ def render_signal_hud(seed_bid, symbol, ws_stream, digits, bar_secs, signal, con
 def render_tradingview_lite_chart(tv_symbol: str, tv_interval: str):
     html = f"""
     <div style="border:1px solid {N_BORDER};border-radius:10px;overflow:hidden;background:{N_SURFACE};">
-      <div class="tradingview-widget-container" style="height:260px;width:100%;">
-        <div id="tv_lite" style="height:260px;width:100%;"></div>
+      <div class="tradingview-widget-container" style="height:196px;width:100%;">
+        <div id="tv_lite" style="height:196px;width:100%;"></div>
         <script type="text/javascript" src="https://s3.tradingview.com/tv.js"></script>
         <script type="text/javascript">
           new TradingView.widget({{
@@ -780,7 +798,7 @@ def render_tradingview_lite_chart(tv_symbol: str, tv_interval: str):
       </div>
     </div>
     """
-    components.html(html, height=264)
+    components.html(html, height=200)
 
 
 # --- Telemetry Header ---
@@ -821,7 +839,7 @@ next_learn_epoch = (epoch_30m + 1) * LEARNING_TTL
 
 raw_df, _ = fetch_candles(asset_key, timeframe)
 df = compute_indicators(raw_df)
-shift_flag, watch_label, shift_bucket = detect_sudden_market_shift(df)
+shift_flag, alert_text, shift_bucket = detect_sudden_market_shift(df)
 
 (
     fallback_strat, ml_up_prob, mtf_align, d1_bias, mtf_skill,
@@ -841,10 +859,10 @@ bid_price = round_mt5(float(df.iloc[-1]["Close"]), mt5_digits)
 render_signal_hud(
     bid_price, mt5_symbol, asset_cfg["ws_stream"], mt5_digits, bar_secs,
     sig_pack["signal"], sig_pack["confidence"], sig_pack["strategy"],
-    watch_label, shift_flag, sig_pack["next_signal_ms"], sig_accent,
+    alert_text, sig_pack["next_signal_ms"], sig_accent,
 )
 
-# --- 6-Cell Levels (Tallied to 10m Signal) ---
+# --- 6-Cell Levels ---
 if sig_pack["smart_sl"] is not None:
     noir_label("Signal Levels · 10M Sync", f"{mt5_symbol} · {risk_profile.upper()}")
     st.markdown(
@@ -861,27 +879,45 @@ if sig_pack["smart_sl"] is not None:
         unsafe_allow_html=True,
     )
 
-# --- TradingView Lite Live Chart ---
+# --- Slimmer Live Chart ---
 noir_label("Live Chart", f"{mt5_symbol} · {timeframe.upper()}")
 render_tradingview_lite_chart(asset_cfg["tv_symbol"], tv_interval)
 
-# --- Updated AI Training Data + Moving Trend ---
+# --- Compact AI Training ---
 noir_label("AI Training", _fmt_countdown(next_learn_epoch, now_epoch, "LEARN"))
 gate_lbl = "READY" if mtf_ready_pct >= 52.0 else "HOLD"
 trend_col = N_BUY if trend_state == "UPTREND" else (N_SELL if trend_state == "DOWNTREND" else N_WAIT)
 st.markdown(
     f"""
-    <div class="n-kv">
-      <div class="n-kv-box"><div class="n-kv-k">Gate / Confidence</div><div class="n-kv-v" style="color:{N_COPPER};">{gate_lbl} {mtf_ready_pct:.0f}% · {evolved_conf:.1f}%</div></div>
-      <div class="n-kv-box"><div class="n-kv-k">Moving Trend / Skill</div><div class="n-kv-v" style="color:{trend_col};">{trend_state} {trend_slope_pct:+.2f}% · <span style="color:{N_ICE};">{mtf_skill}</span></div></div>
+    <div class="n-train">
+      <div class="n-t-box"><div class="n-t-k">Gate</div><div class="n-t-v" style="color:{N_COPPER};">{gate_lbl} {mtf_ready_pct:.0f}%</div></div>
+      <div class="n-t-box"><div class="n-t-k">Confidence</div><div class="n-t-v" style="color:{N_ICE};">{evolved_conf:.1f}%</div></div>
+      <div class="n-t-box"><div class="n-t-k">Moving Trend</div><div class="n-t-v" style="color:{trend_col};">{trend_state} {trend_slope_pct:+.2f}%</div></div>
     </div>
     """,
     unsafe_allow_html=True,
 )
 
-st.markdown(f"<div class='n-foot'><span>J.A.T // Copper Noir</span><span>{cal_guard['event']}</span></div>", unsafe_allow_html=True)
+# --- Economic & Financial Calendar ---
+noir_label("Economic & Financial Calendar", f"CAP {cal_guard['risk_mult']*100:.0f}%")
+cal_rows = []
+for i, ev in enumerate(ECON_CALENDAR_EVENTS):
+    active_cls = " active" if i == cal_guard["idx"] else ""
+    imp = ev["impact"]
+    icol = N_SELL if imp == "HIGH" else (N_COPPER if imp == "MED-HIGH" else (N_WAIT if imp == "MED" else N_ICE))
+    cal_rows.append(
+        f"<div class='n-cal-row{active_cls}'>"
+        f"<b style='color:{N_INK};'>{ev['day']}</b>"
+        f"<span style='color:{N_MUTED};'>{ev['code']}</span>"
+        f"<span class='n-cal-ev'>{ev['event']}</span>"
+        f"<span class='n-imp' style='color:{icol};'>{imp}</span>"
+        f"</div>"
+    )
+st.markdown(f"<div class='n-cal'>{''.join(cal_rows)}</div>", unsafe_allow_html=True)
 
-if st.button("↻ Sync", key="noir_refresh_btn"):
+st.markdown(f"<div class='n-foot'><span>J.A.T // Copper Noir</span><span>{mtf_skill}</span></div>", unsafe_allow_html=True)
+
+if st.button("↻ Refresh", key="noir_refresh_btn"):
     fetch_candles.clear()
     learn_30m_snapshot.clear()
     evaluate_10m_signal_pack.clear()
