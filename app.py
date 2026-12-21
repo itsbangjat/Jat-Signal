@@ -10,7 +10,7 @@ import requests
 import streamlit as st
 import streamlit.components.v1 as components
 
-APP_VERSION = "v4.0-cp"
+APP_VERSION = "v4.1-cp"
 MYT = timezone(timedelta(hours=8))
 
 FIXED_RELEARN_WINDOW = 160
@@ -82,6 +82,9 @@ STRATEGY_NAMES = [
     "ADX + MACD Trend",
     "Stoch/CCI Reversal",
     "Donchian Breakout",
+    "Liquidity Sweep + Reclaim",
+    "ATR Compression + Impulse",
+    "EMA Ribbon + Wick Rejection",
     "Scalp Micro-Sweep",
     "Scalp VWAP/EMA Snap",
 ]
@@ -114,11 +117,12 @@ def fmt_mt5(val: float, digits: int = 2) -> str:
     return f"{float(val):.{digits}f}"
 
 
-def _fmt_remaining(delta: timedelta) -> str:
+def _fmt_remaining_12h(delta: timedelta, target_dt: datetime) -> str:
     total_mins = max(0, int(delta.total_seconds() // 60))
     days, rem = divmod(total_mins, 1440)
     hours, mins = divmod(rem, 60)
-    return f"{days}d {hours}h" if days > 0 else f"{hours}h {mins}m"
+    meridiem = target_dt.strftime("%p")
+    return f"{days}d {hours:02d}h {meridiem}" if days > 0 else f"{hours:02d}h {mins:02d}m {meridiem}"
 
 
 def _fmt_12h(dt: datetime, include_day: bool = False) -> str:
@@ -136,18 +140,18 @@ def get_market_session(mode: str, now_myt: datetime):
 
     if wd == 5:
         if now_myt < close_today:
-            return CP_GREEN, f"OPEN · {_fmt_12h(close_today)}", _fmt_remaining(close_today - now_myt)
+            return CP_GREEN, f"OPEN · {_fmt_12h(close_today)}", _fmt_remaining_12h(close_today - now_myt, close_today)
         mon_open = day_start + timedelta(days=2, hours=7)
-        return CP_RED, f"CLOSED · {_fmt_12h(mon_open, include_day=True)}", _fmt_remaining(mon_open - now_myt)
+        return CP_RED, f"CLOSED · {_fmt_12h(mon_open, include_day=True)}", _fmt_remaining_12h(mon_open - now_myt, mon_open)
     if wd == 6:
         mon_open = day_start + timedelta(days=1, hours=7)
-        return CP_RED, f"CLOSED · {_fmt_12h(mon_open, include_day=True)}", _fmt_remaining(mon_open - now_myt)
+        return CP_RED, f"CLOSED · {_fmt_12h(mon_open, include_day=True)}", _fmt_remaining_12h(mon_open - now_myt, mon_open)
     if wd == 0 and now_myt < open_today:
-        return CP_RED, f"CLOSED · {_fmt_12h(open_today)}", _fmt_remaining(open_today - now_myt)
+        return CP_RED, f"CLOSED · {_fmt_12h(open_today)}", _fmt_remaining_12h(open_today - now_myt, open_today)
     if 1 <= wd <= 4 and close_today <= now_myt < open_today:
-        return CP_YELLOW, f"CLOSED · {_fmt_12h(open_today)}", _fmt_remaining(open_today - now_myt)
+        return CP_YELLOW, f"CLOSED · {_fmt_12h(open_today)}", _fmt_remaining_12h(open_today - now_myt, open_today)
     next_close = close_today if now_myt < close_today else (day_start + timedelta(days=1, hours=6))
-    return CP_GREEN, f"OPEN · {_fmt_12h(next_close)}", _fmt_remaining(next_close - now_myt)
+    return CP_GREEN, f"OPEN · {_fmt_12h(next_close)}", _fmt_remaining_12h(next_close - now_myt, next_close)
 
 
 def get_active_calendar_guard(now_myt: datetime) -> dict:
@@ -253,35 +257,44 @@ def render_live_feed(seed_bid, mt5_symbol, ws_stream, digits, tf_str, bar_secs):
     components.html(html, height=96)
 
 
-def render_signal_banner(symbol, signal, confidence, strategy, issued_epoch_ms, accent):
+def render_signal_banner(symbol, signal, confidence, strategy, guard_label, issued_epoch_ms, accent):
+    is_buy = signal == "BUY"
+    dir_cls = "dir is-buy" if is_buy else "dir"
     html = f"""
     <!DOCTYPE html><html><head>
-      <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@500;700&display=swap" rel="stylesheet">
+      <link href="https://fonts.googleapis.com/css2?family=Orbitron:wght@800;900&family=JetBrains+Mono:wght@500;700&display=swap" rel="stylesheet">
       <style>
         body {{ margin:0; background:transparent; font-family:'JetBrains Mono',monospace; font-size:13px; font-variant-numeric:tabular-nums; }}
         .sig {{
-          display:flex; justify-content:space-between; align-items:center; gap:8px;
+          display:flex; justify-content:space-between; align-items:flex-start; gap:10px;
           background:linear-gradient(90deg, rgba(252,238,10,0.09) 0%, #070a10 55%, #030407 100%);
-          border-style:solid; border-width:1px 1px 1px 3px;
+          border-style:solid; border-width:1px 1px 1px 4px;
           border-color:rgba(252,238,10,0.28); border-left-color:{accent};
-          border-radius:4px; padding:8px 12px;
+          border-radius:4px; padding:16px 14px; min-height:94px;
         }}
         .sym {{ color:{CP_MUTED}; }}
-        .dir {{ font-weight:800; color:{accent}; line-height:1.25; }}
+        .dir {{ font-family:'Orbitron',sans-serif; font-weight:900; font-size:1.25rem; color:{accent}; line-height:1.15; margin-top:4px; }}
+        .dir.is-buy {{ font-size:1.68rem; letter-spacing:0.05em; text-shadow:0 0 14px rgba(45,212,191,0.35); }}
         .r {{ text-align:right; min-width:0; }}
         .conf {{ font-weight:700; color:{accent}; line-height:1.25; }}
-        .strat {{ color:{CP_INK}; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; max-width:225px; line-height:1.25; }}
-        .clk {{ color:{CP_MUTED}; line-height:1.25; }}
+        .strat {{ color:{CP_INK}; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; max-width:240px; line-height:1.25; margin-top:2px; }}
+        .clk {{ color:{CP_MUTED}; line-height:1.25; margin-top:2px; }}
         .strip {{
           display:flex; justify-content:space-between; align-items:center;
           background:#05070c; border:1px solid rgba(0,240,255,0.16); border-radius:3px;
-          padding:4px 10px; margin-top:4px; color:{CP_MUTED};
+          padding:6px 12px; margin-top:6px; color:{CP_MUTED};
         }}
         .val {{ color:{CP_CYAN}; font-weight:700; }}
+        .guard {{
+          display:flex; justify-content:space-between; align-items:center;
+          background:#04060b; border:1px solid rgba(252,238,10,0.16); border-radius:3px;
+          padding:5px 12px; margin-top:4px; color:{CP_MUTED}; font-size:12px;
+        }}
+        .guard b {{ color:{CP_YELLOW}; }}
       </style>
     </head><body>
       <div class="sig">
-        <div><div class="sym">{symbol}</div><div class="dir">{signal}</div></div>
+        <div><div class="sym">{symbol}</div><div class="{dir_cls}">{signal}</div></div>
         <div class="r">
           <div class="conf">{confidence:.1f}%</div>
           <div class="strat">{strategy}</div>
@@ -289,6 +302,7 @@ def render_signal_banner(symbol, signal, confidence, strategy, issued_epoch_ms, 
         </div>
       </div>
       <div class="strip"><span>10M UPTIME</span><span id="sig_t" class="val">00:00:00</span></div>
+      <div class="guard"><span>CANDLE STUDY GUARD</span><b>{guard_label}</b></div>
       <script>
         const issuedMs={issued_epoch_ms};
         function up(){{
@@ -302,7 +316,7 @@ def render_signal_banner(symbol, signal, confidence, strategy, issued_epoch_ms, 
       </script>
     </body></html>
     """
-    components.html(html, height=86)
+    components.html(html, height=146)
 
 
 # --- Sidebar Controls ---
@@ -311,7 +325,7 @@ news_weight = st.sidebar.slider("News (%)", 0, 40, 20, 5)
 news_bias = st.sidebar.selectbox("Bias", [-0.35, 0.0, 0.35], index=1, format_func=lambda v: "-0.35" if v < 0 else ("+0.35" if v > 0 else "0.00"))
 auto_refresh = st.sidebar.selectbox("Sync", ["Off", "30s", "1m", "5m"], index=1)
 
-# --- Cyberpunk Global CSS (Balanced Cadence + Uniform 13px Mono Except Market Status & Section Titles) ---
+# --- Cyberpunk Global CSS ---
 st.markdown(
     f"""
     <link href="https://fonts.googleapis.com/css2?family=Orbitron:wght@700;900&family=JetBrains+Mono:wght@500;700&display=swap" rel="stylesheet">
@@ -563,13 +577,58 @@ def analyze_candle_model(df: pd.DataFrame) -> dict:
     return {"model": model_name, "bias": bias, "body_pct": round((body / rng) * 100.0, 1), "reading": reading}
 
 
+def study_candle_trend_movement(df: pd.DataFrame) -> dict:
+    d = df.tail(24).reset_index(drop=True)
+    c = d["Close"].to_numpy(float)
+    o = d["Open"].to_numpy(float)
+    h = d["High"].to_numpy(float)
+    l = d["Low"].to_numpy(float)
+    atr = max(float(d["ATR"].iloc[-1]), 1e-9)
+    atr_prev = max(float(d["ATR"].iloc[max(0, len(d) - 8)]), 1e-9)
+    atr_ratio = atr / atr_prev
+
+    e9, e21, e50 = float(d["EMA_9"].iloc[-1]), float(d["EMA_21"].iloc[-1]), float(d["EMA_50"].iloc[-1])
+    ribbon_bias = 1 if (c[-1] > e9 > e21 > e50) else (-1 if (c[-1] < e9 < e21 < e50) else 0)
+
+    ranges = np.maximum(h - l, 1e-9)
+    lower_wicks = np.minimum(o, c) - l
+    upper_wicks = h - np.maximum(o, c)
+    wick_asym = float(np.mean((lower_wicks - upper_wicks) / ranges))
+
+    flips = int(np.sum(np.diff(np.sign(c - o)) != 0))
+    chop_index = float(np.clip(flips / max(1, len(d) - 2), 0.0, 1.0))
+
+    loss_guard_active = (chop_index > 0.62) or (atr_ratio > 1.45)
+    sl_buffer_mult = 1.25 if atr_ratio > 1.35 else (1.12 if chop_index > 0.55 else 1.0)
+    pullback_mult = 1.20 if loss_guard_active else 0.95
+    guard_label = (
+        f"SHIELD ON · CHOP {chop_index*100:.0f}% · ATR {atr_ratio:.2f}x"
+        if loss_guard_active
+        else f"FLOW CLEAN · CHOP {chop_index*100:.0f}% · ATR {atr_ratio:.2f}x"
+    )
+    return {
+        "ribbon_bias": ribbon_bias,
+        "wick_asym": wick_asym,
+        "chop_index": chop_index,
+        "atr_ratio": atr_ratio,
+        "loss_guard_active": loss_guard_active,
+        "sl_buffer_mult": sl_buffer_mult,
+        "pullback_mult": pullback_mult,
+        "guard_label": guard_label,
+    }
+
+
 def _strategy_bias_series(df: pd.DataFrame, strat: str) -> np.ndarray:
     c, e9, e21, e50 = df["Close"].to_numpy(float), df["EMA_9"].to_numpy(float), df["EMA_21"].to_numpy(float), df["EMA_50"].to_numpy(float)
+    o, h, l = df["Open"].to_numpy(float), df["High"].to_numpy(float), df["Low"].to_numpy(float)
     rsi, macd, adx = df["RSI"].to_numpy(float), df["MACD_Hist"].to_numpy(float), df["ADX"].to_numpy(float)
     sk, cci, obv_s, pat = df["Stoch_K"].to_numpy(float), df["CCI"].to_numpy(float), df["OBV_Slope"].to_numpy(float), df["Pattern_Score"].to_numpy(float)
     bb_pct, bb_w = df["BB_PctB"].to_numpy(float), df["BB_Width"].to_numpy(float)
+    atr = np.maximum(df["ATR"].to_numpy(float), 1e-9)
     bb_med = pd.Series(bb_w).rolling(40).median().bfill().to_numpy(float)
     dh, dl = df["Donch_High"].shift(1).bfill().to_numpy(float), df["Donch_Low"].shift(1).bfill().to_numpy(float)
+    sl_prev = df["Swing_Low"].shift(1).bfill().to_numpy(float)
+    sh_prev = df["Swing_High"].shift(1).bfill().to_numpy(float)
 
     if strat == "EMA Stack + Pullback":
         return np.where((c > e9) & (e9 > e21) & (e21 > e50) & (bb_pct <= 0.78), 1, np.where((c < e9) & (e9 < e21) & (e21 < e50) & (bb_pct >= 0.22), -1, 0))
@@ -584,6 +643,18 @@ def _strategy_bias_series(df: pd.DataFrame, strat: str) -> np.ndarray:
         return np.where((sk <= 26) & (cci <= -85), 1, np.where((sk >= 74) & (cci >= 85), -1, 0))
     if strat == "Donchian Breakout":
         return np.where((c >= dh) & (obv_s >= 0) & (adx >= 20), 1, np.where((c <= dl) & (obv_s <= 0) & (adx >= 20), -1, 0))
+    if strat == "Liquidity Sweep + Reclaim":
+        sweep_buy = (l < sl_prev) & (c > sl_prev) & (c > o)
+        sweep_sell = (h > sh_prev) & (c < sh_prev) & (c < o)
+        return np.where(sweep_buy, 1, np.where(sweep_sell, -1, 0))
+    if strat == "ATR Compression + Impulse":
+        body = c - o
+        imp = np.abs(body) > (0.85 * atr)
+        return np.where(imp & (body > 0) & (bb_w <= bb_med * 1.15), 1, np.where(imp & (body < 0) & (bb_w <= bb_med * 1.15), -1, 0))
+    if strat == "EMA Ribbon + Wick Rejection":
+        lw = np.minimum(o, c) - l
+        uw = h - np.maximum(o, c)
+        return np.where((c > e21) & (lw > atr * 0.45) & (obv_s >= 0), 1, np.where((c < e21) & (uw > atr * 0.45) & (obv_s <= 0), -1, 0))
     if strat == "Scalp Micro-Sweep":
         return np.where((pat > 0) & (sk <= 38), 1, np.where((pat < 0) & (sk >= 62), -1, 0))
     return np.where((c > e9) & (macd > 0) & (bb_pct <= 0.75), 1, np.where((c < e9) & (macd < 0) & (bb_pct >= 0.25), -1, 0))
@@ -769,6 +840,7 @@ def evaluate_10m_signal_pack(
     c_now, _ = fetch_candles(asset_key, tf)
     d = compute_indicators(c_now)
     candle_model = analyze_candle_model(d)
+    study = study_candle_trend_movement(d)
     pre_strategy, pre_hit = learn_pre_signal_strategy(d, risk_key, account_mode, epoch_10m)
     active_strat = pre_strategy or fallback_strategy
 
@@ -781,7 +853,7 @@ def evaluate_10m_signal_pack(
     cci_now, obv_s, pat_now = float(last["CCI"]), float(last["OBV_Slope"]), float(last["Pattern_Score"])
     e9, e21, e50 = float(last["EMA_9"]), float(last["EMA_21"]), float(last["EMA_50"])
 
-    chart_score = candle_model["bias"] + 0.03 * d1_bias
+    chart_score = candle_model["bias"] + 0.03 * d1_bias + 0.04 * study["ribbon_bias"] + 0.06 * np.clip(study["wick_asym"], -1.0, 1.0)
     if e9 > e21 > e50:
         chart_score += 0.08
     elif e9 < e21 < e50:
@@ -795,7 +867,7 @@ def evaluate_10m_signal_pack(
     strat_bias = int(_strategy_bias_series(d, active_strat)[-1])
     w = news_weight_val / 100.0
     combined = float(np.clip((1.0 - w) * ml_up_prob + w * ((news_bias_val + 1.0) / 2.0) + 0.08 * strat_bias + 0.04 * mtf_align + chart_score, 0.05, 0.95))
-    gate = p["conf"] / 100.0
+    gate = (p["conf"] + (3.0 if study["loss_guard_active"] else 0.0)) / 100.0
     if combined >= gate:
         signal, confidence = "BUY", combined * 100.0
     elif combined <= (1.0 - gate):
@@ -810,8 +882,8 @@ def evaluate_10m_signal_pack(
     skill_sl_mult = 0.90 if "Sweep" in mtf_skill else (0.95 if "Ladder" in mtf_skill else 1.0)
     cent_sl_buf = 1.08 if is_cent else 1.0
     adx_scale = 0.82 if adx_now >= 30 else (1.15 if adx_now < 20 else 1.0)
-    raw_sl_d = max(point_sz * 25, cur_atr * p["atr_mult"] * adx_scale * skill_sl_mult * cent_sl_buf * shock_buf)
-    pull_d = cur_atr * p["pullback"] * (0.85 if adx_now >= 28 else 1.05)
+    raw_sl_d = max(point_sz * 25, cur_atr * p["atr_mult"] * adx_scale * skill_sl_mult * cent_sl_buf * shock_buf * study["sl_buffer_mult"])
+    pull_d = cur_atr * p["pullback"] * study["pullback_mult"] * (0.85 if adx_now >= 28 else 1.05)
 
     if signal == "BUY":
         normal_entry = ask_now
@@ -834,6 +906,7 @@ def evaluate_10m_signal_pack(
         "signal": signal, "confidence": confidence, "strategy": active_strat, "pre_hit": pre_hit,
         "golden_entry": golden_entry, "normal_entry": normal_entry, "smart_sl": smart_sl,
         "tp1": tp1, "tp2": tp2, "tp3": tp3, "candle_model": candle_model,
+        "guard_label": study["guard_label"],
         "issued_epoch_ms": epoch_10m * SIGNAL_TTL * 1000,
     }
 
@@ -970,7 +1043,7 @@ def render_canvas_chart(df: pd.DataFrame, digits: int):
     components.html(html, height=166)
 
 
-# --- Top: Market Status Open/Closed (12h MYT) ---
+# --- Top: Market Status Open/Closed (12h MYT + 12h remaining clock) ---
 now_myt = datetime.now(MYT)
 now_epoch = int(time.time())
 cal_guard = get_active_calendar_guard(now_myt)
@@ -1023,10 +1096,10 @@ sig_pack = evaluate_10m_signal_pack(
     fallback_strategy, ml_up_prob, mtf_align, d1_bias, mtf_skill, mtf_ready_pct, news_weight, news_bias, cal_guard["risk_mult"], epoch_10m,
 )
 
-# --- 06: Signal Indicator ---
+# --- 06: Signal Indicator (Bigger BUY + Extended Downward) ---
 section_bar("06", "Signal Indicator", mt5_symbol, now_epoch=now_epoch)
 sig_accent = CP_TEAL if sig_pack["signal"] == "BUY" else (CP_RED if sig_pack["signal"] == "SELL" else CP_YELLOW)
-render_signal_banner(mt5_symbol, sig_pack["signal"], sig_pack["confidence"], sig_pack["strategy"], sig_pack["issued_epoch_ms"], sig_accent)
+render_signal_banner(mt5_symbol, sig_pack["signal"], sig_pack["confidence"], sig_pack["strategy"], sig_pack["guard_label"], sig_pack["issued_epoch_ms"], sig_accent)
 
 # --- 07: Signal Map ---
 if sig_pack["smart_sl"] is not None:
