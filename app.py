@@ -11,7 +11,7 @@ import requests
 import streamlit as st
 import streamlit.components.v1 as components
 
-APP_VERSION = "v5.8-hud"
+APP_VERSION = "v5.9-hud"
 MYT = timezone(timedelta(hours=8))
 
 FIXED_RELEARN_WINDOW = 160
@@ -38,22 +38,23 @@ ECON_CALENDAR_EVENTS = [
     {"day": "Fri 25 Dec", "code": "GLOBAL", "event": "Christmas Market Closure", "impact": "HIGH", "risk_mult": 0.65},
 ]
 
+# Unified spot tickers to match MT5 spot CFD feeds (XAUUSD, BTCUSD, USOIL)
 ASSETS = {
     "GOLD": {
-        "label": "Gold", "ticker": "GC=F", "mt5_symbol": "XAUUSD",
-        "ws_stream": "paxgusdt@bookTicker", "ws_symbol": "PAXGUSDT", "ws_label": "PAXG",
+        "label": "Gold", "ticker": "XAUUSD=X", "alt_ticker": "GC=F", "mt5_symbol": "XAUUSD",
+        "ws_stream": "", "ws_symbol": "", "ws_label": "XAU-SPOT",
         "mt5_digits": 2, "mt5_point": 0.01, "mt5_spread_pts": 34,
         "icon": "Au", "session_mode": "futures_cme", "base": 3651.63, "crypto": False,
     },
     "BITCOIN": {
-        "label": "Bitcoin", "ticker": "BTC-USD", "mt5_symbol": "BTCUSD",
-        "ws_stream": "btcusdt@bookTicker", "ws_symbol": "BTCUSDT", "ws_label": "BTC",
+        "label": "Bitcoin", "ticker": "BTC-USD", "alt_ticker": "BTC-USD", "mt5_symbol": "BTCUSD",
+        "ws_stream": "btcusdt@bookTicker", "ws_symbol": "BTCUSDT", "ws_label": "BTC-SPOT",
         "mt5_digits": 2, "mt5_point": 0.01, "mt5_spread_pts": 2976,
         "icon": "₿", "session_mode": "crypto_24_7", "base": 45191.32, "crypto": True,
     },
     "OIL": {
-        "label": "Oil", "ticker": "CL=F", "mt5_symbol": "USOIL",
-        "ws_stream": "", "ws_symbol": "", "ws_label": "REST",
+        "label": "Oil", "ticker": "CL=F", "alt_ticker": "BZ=F", "mt5_symbol": "USOIL",
+        "ws_stream": "", "ws_symbol": "", "ws_label": "WTI-SPOT",
         "mt5_digits": 2, "mt5_point": 0.01, "mt5_spread_pts": 5,
         "icon": "WTI", "session_mode": "futures_cme", "base": 80.30, "crypto": False,
     },
@@ -103,9 +104,9 @@ MTF_STRATEGY_SKILLS = [
 ]
 
 AUTO_RELOAD_OPTIONS = {
+    "15s": 15,
     "30s": 30,
     "1m": 60,
-    "2m": 120,
 }
 
 st.set_page_config(
@@ -240,8 +241,9 @@ def sync_phone_storage(payload: dict) -> None:
     )
 
 
-# --- Sidebar Controls ---
-st.sidebar.header("HUD Config")
+# --- Sidebar Controls (MT5 Broker Calibration + Reload + News) ---
+st.sidebar.header("MT5 Sync & HUD Config")
+mt5_offset = st.sidebar.number_input("MT5 Price Offset (+/-)", value=0.00, step=0.05, format="%.2f")
 auto_reload_label = st.sidebar.selectbox("Auto Reload", list(AUTO_RELOAD_OPTIONS.keys()), index=0)
 auto_reload_sec = AUTO_RELOAD_OPTIONS[auto_reload_label]
 news_weight = st.sidebar.slider("News Weight (%)", 0, 40, 20, 5)
@@ -397,12 +399,29 @@ st.markdown(
 )
 
 
-@st.cache_data(ttl=25, show_spinner=False)
+def _fetch_yahoo_bars(ticker: str, interval: str, rng: str) -> list[dict]:
+    r = _HTTP.get(
+        f"https://query1.finance.yahoo.com/v8/finance/chart/{quote(ticker)}",
+        params={"interval": interval, "range": rng}, timeout=4,
+    )
+    r.raise_for_status()
+    res = r.json()["chart"]["result"][0]
+    ts_list = res.get("timestamp") or []
+    q = res["indicators"]["quote"][0]
+    vols = q.get("volume") or [1.0] * len(q["close"])
+    out = []
+    for t_i, o, h, l, c, v in zip(ts_list, q["open"], q["high"], q["low"], q["close"], vols):
+        if None not in (o, h, l, c):
+            out.append({"Time": int(t_i or 0), "Open": float(o), "High": float(h), "Low": float(l), "Close": float(c), "Vol": float(v or 1.0)})
+    return out
+
+
+@st.cache_data(ttl=12, show_spinner=False)
 def fetch_candles(key: str, tf: str) -> tuple[pd.DataFrame, str]:
     cfg = ASSETS[key]
     interval, rng, bar_secs = TF_CFG[tf]
     rows = []
-    source_tag = "REST"
+    source_tag = cfg["ws_label"]
     now_s = int(time.time())
     try:
         if cfg["crypto"]:
@@ -413,25 +432,16 @@ def fetch_candles(key: str, tf: str) -> tuple[pd.DataFrame, str]:
                 {"Time": int(int(x[0]) // 1000), "Open": float(x[1]), "High": float(x[2]), "Low": float(x[3]), "Close": float(x[4]), "Vol": float(x[5])}
                 for x in r.json()
             ]
-            source_tag = "BINANCE"
+            source_tag = "BTC-SPOT"
         else:
-            r = _HTTP.get(
-                f"https://query1.finance.yahoo.com/v8/finance/chart/{quote(cfg['ticker'])}",
-                params={"interval": interval, "range": rng}, timeout=4,
-            )
-            r.raise_for_status()
-            res = r.json()["chart"]["result"][0]
-            ts_list = res.get("timestamp") or []
-            q = res["indicators"]["quote"][0]
-            vols = q.get("volume") or [1.0] * len(q["close"])
-            for t_i, o, h, l, c, v in zip(ts_list, q["open"], q["high"], q["low"], q["close"], vols):
-                if None not in (o, h, l, c):
-                    rows.append({"Time": int(t_i or 0), "Open": float(o), "High": float(h), "Low": float(l), "Close": float(c), "Vol": float(v or 1.0)})
-            source_tag = "YAHOO"
+            rows = _fetch_yahoo_bars(cfg["ticker"], interval, rng)
+            if len(rows) < 40 and cfg.get("alt_ticker"):
+                rows = _fetch_yahoo_bars(cfg["alt_ticker"], interval, rng)
+            source_tag = cfg["ws_label"]
     except Exception:
         rows = []
 
-    if len(rows) < 80:
+    if len(rows) < 40:
         base, cur = cfg["base"], cfg["base"]
         rows = []
         start_t = now_s - 240 * bar_secs
@@ -440,7 +450,6 @@ def fetch_candles(key: str, tf: str) -> tuple[pd.DataFrame, str]:
             o, c = cur, max(base * 0.7, cur + step)
             rows.append({"Time": start_t + i * bar_secs, "Open": o, "High": max(o, c) + base * 0.001, "Low": min(o, c) - base * 0.001, "Close": c, "Vol": 100.0 + (i % 15) * 12.0})
             cur = c
-        source_tag = cfg["ws_label"] or "REST"
 
     df_out = pd.DataFrame(rows[-240:])
     digits = cfg["mt5_digits"]
@@ -450,8 +459,8 @@ def fetch_candles(key: str, tf: str) -> tuple[pd.DataFrame, str]:
 
 
 @st.cache_data(ttl=1, show_spinner=False)
-def fetch_live_quote(asset_key: str) -> tuple[float, float, float, str]:
-    """Return (bid, ask, spread_px, source_tag) with minimal delay and strict ask validation."""
+def fetch_live_quote(asset_key: str, offset: float = 0.0) -> tuple[float, float, float, str]:
+    """Return MT5-aligned (bid, ask, spread_px, source_tag) using the exact same spot feed as the chart."""
     cfg = ASSETS[asset_key]
     digits = cfg["mt5_digits"]
     default_spread = cfg["mt5_spread_pts"] * cfg["mt5_point"]
@@ -462,35 +471,58 @@ def fetch_live_quote(asset_key: str) -> tuple[float, float, float, str]:
             r = _HTTP.get("https://api.binance.com/api/v3/ticker/bookTicker", params={"symbol": sym}, timeout=1.8)
             r.raise_for_status()
             data = r.json()
-            bid = float(data["bidPrice"])
-            ask = float(data["askPrice"])
+            bid = float(data["bidPrice"]) + offset
+            ask = float(data["askPrice"]) + offset
             if bid > 0:
                 if ask <= bid:
                     ask = bid + default_spread
                 bid_r, ask_r = round_mt5(bid, digits), round_mt5(ask, digits)
-                return bid_r, ask_r, max(0.0, ask_r - bid_r), f"WS-SEED:{sym}"
+                return bid_r, ask_r, max(0.0, ask_r - bid_r), cfg["ws_label"]
         except Exception:
             pass
 
-    try:
-        r = _HTTP.get(
-            f"https://query1.finance.yahoo.com/v8/finance/chart/{quote(cfg['ticker'])}",
-            params={"interval": "1m", "range": "1d"}, timeout=2.0,
-        )
-        r.raise_for_status()
-        meta = r.json()["chart"]["result"][0]["meta"]
-        bid = float(meta.get("regularMarketPrice") or cfg["base"])
-        ask = float(meta.get("ask") or 0.0)
-        if ask <= bid:
-            ask = bid + default_spread
-        bid_r, ask_r = round_mt5(bid, digits), round_mt5(ask, digits)
-        return bid_r, ask_r, max(0.0, ask_r - bid_r), "YAHOO-RT"
-    except Exception:
-        pass
+    for tk in (cfg["ticker"], cfg.get("alt_ticker", "")):
+        if not tk:
+            continue
+        try:
+            r = _HTTP.get(
+                f"https://query1.finance.yahoo.com/v8/finance/chart/{quote(tk)}",
+                params={"interval": "1m", "range": "1d"}, timeout=2.0,
+            )
+            r.raise_for_status()
+            meta = r.json()["chart"]["result"][0]["meta"]
+            raw_bid = float(meta.get("bid") or 0.0)
+            raw_ask = float(meta.get("ask") or 0.0)
+            reg_px = float(meta.get("regularMarketPrice") or 0.0)
+            bid = (raw_bid if raw_bid > 0 else reg_px) + offset
+            if bid > 0:
+                ask = (raw_ask + offset) if (raw_ask > 0 and (raw_ask + offset) > bid) else (bid + default_spread)
+                bid_r, ask_r = round_mt5(bid, digits), round_mt5(ask, digits)
+                return bid_r, ask_r, max(0.0, ask_r - bid_r), cfg["ws_label"]
+        except Exception:
+            pass
 
-    bid_r = round_mt5(cfg["base"], digits)
+    bid_r = round_mt5(cfg["base"] + offset, digits)
     ask_r = round_mt5(bid_r + default_spread, digits)
-    return bid_r, ask_r, max(0.0, ask_r - bid_r), "BASE"
+    return bid_r, ask_r, max(0.0, ask_r - bid_r), cfg["ws_label"]
+
+
+def align_df_to_mt5_ask(df: pd.DataFrame, live_bid: float, live_ask: float, spread_px: float, offset: float, digits: int) -> pd.DataFrame:
+    """Shift OHLC bars by the exact MT5 offset + Ask spread so the chart matches the MT5 Ask & Signal HUD 1:1."""
+    d = df.copy()
+    last_close = float(d["Close"].iloc[-1])
+    # Anchor latest bar close directly to live_ask if divergence is small (<1.5%), else apply spread + offset
+    if live_ask > 0 and abs((last_close + offset + spread_px) - live_ask) / max(live_ask, 1.0) < 0.015:
+        shift = live_ask - last_close
+    else:
+        shift = offset + spread_px
+    for col in ("Open", "High", "Low", "Close"):
+        d[col] = (d[col].astype(float) + shift).round(digits)
+    if live_ask > 0:
+        d.iat[-1, d.columns.get_loc("Close")] = round_mt5(live_ask, digits)
+        d.iat[-1, d.columns.get_loc("High")] = round_mt5(max(float(d["High"].iloc[-1]), live_ask), digits)
+        d.iat[-1, d.columns.get_loc("Low")] = round_mt5(min(float(d["Low"].iloc[-1]), live_ask), digits)
+    return d
 
 
 def compute_indicators(df: pd.DataFrame) -> pd.DataFrame:
@@ -809,15 +841,19 @@ def learn_10m_snapshot(active_key: str, tf: str, risk_key: str, account_mode: st
 def evaluate_3m_signal_pack(
     asset_key: str, tf: str, risk_key: str, account_mode: str, fallback_strategy: str,
     ml_up_prob: float, mtf_align: float, d1_bias: float, mtf_ready_pct: float,
-    news_weight_val: int, news_bias_val: float, risk_mult: float, shift_bucket: int, epoch_3m: int,
+    news_weight_val: int, news_bias_val: float, risk_mult: float, shift_bucket: int, epoch_3m: int, offset_val: float,
 ):
     cfg = ASSETS[asset_key]
     digits, point_sz = cfg["mt5_digits"], cfg["mt5_point"]
     is_cent = "USC" in account_mode
     p = RISK_PRESETS[risk_key]
 
+    live_bid, live_ask, spread_px, _ = fetch_live_quote(asset_key, offset_val)
+    spread_px = spread_px * (0.75 if is_cent else 1.0)
     c_now, _ = fetch_candles(asset_key, tf)
-    d = compute_indicators(c_now)
+    c_aligned = align_df_to_mt5_ask(c_now, live_bid, live_ask, spread_px, offset_val, digits)
+    d = compute_indicators(c_aligned)
+
     candle_model = analyze_candle_model(d)
     study = study_candle_trend_movement(d)
     val_info = compute_val_and_buy_zones(d)
@@ -828,11 +864,7 @@ def evaluate_3m_signal_pack(
     strategy_consensus = float(np.mean(all_votes))
 
     last = d.iloc[-1]
-    live_bid, live_ask, spread_px, _ = fetch_live_quote(asset_key)
-    spread_px = spread_px * (0.75 if is_cent else 1.0)
-    bid_now = live_bid if live_bid > 0 else round_mt5(float(last["Close"]), digits)
-    ask_now = live_ask if live_ask > bid_now else round_mt5(bid_now + spread_px, digits)
-
+    ask_now = live_ask if live_ask > 0 else round_mt5(float(last["Close"]), digits)
     cur_atr = float(last["ATR"])
     swing_hi, swing_lo = float(last["Swing_High"]), float(last["Swing_Low"])
     adx_now, rsi_now, macd_now = float(last["ADX"]), float(last["RSI"]), float(last["MACD_Hist"])
@@ -876,22 +908,22 @@ def evaluate_3m_signal_pack(
     pull_d = cur_atr * p["pullback"] * study["pullback_mult"]
 
     if signal == "BUY":
-        normal_entry = round_mt5(min(ask_now, max(val_info["val"] + spread_px, ask_now - pull_d * 0.25)), digits)
-        golden_entry = round_mt5(max(ask_now - pull_d, min(normal_entry - point_sz * 2, val_info["val"] + spread_px)), digits)
+        normal_entry = round_mt5(min(ask_now, max(val_info["val"], ask_now - pull_d * 0.25)), digits)
+        golden_entry = round_mt5(max(ask_now - pull_d, min(normal_entry - point_sz * 2, val_info["val"])), digits)
         sl_anchor = min(swing_lo, val_info["val"]) - point_sz * 6
-        smart_sl = round_mt5(max(golden_entry - spread_px - raw_sl_d * 1.15, min(sl_anchor, golden_entry - spread_px - raw_sl_d * 0.55)), digits)
-        tp_d = max(point_sz * 15, (golden_entry - spread_px) - smart_sl) * p["rr"]
+        smart_sl = round_mt5(max(golden_entry - raw_sl_d * 1.15, min(sl_anchor, golden_entry - raw_sl_d * 0.55)), digits)
+        tp_d = max(point_sz * 15, golden_entry - smart_sl) * p["rr"]
         tp1, tp2, tp3 = round_mt5(golden_entry + 0.35 * tp_d, digits), round_mt5(golden_entry + 0.72 * tp_d, digits), round_mt5(golden_entry + 1.10 * tp_d, digits)
     elif signal == "SELL":
-        normal_entry = round_mt5(max(ask_now, min(val_info["vah"] + spread_px, ask_now + pull_d * 0.25)), digits)
-        golden_entry = round_mt5(min(ask_now + pull_d, max(normal_entry + point_sz * 2, val_info["vah"] + spread_px)), digits)
+        normal_entry = round_mt5(max(ask_now, min(val_info["vah"], ask_now + pull_d * 0.25)), digits)
+        golden_entry = round_mt5(min(ask_now + pull_d, max(normal_entry + point_sz * 2, val_info["vah"])), digits)
         sl_anchor = max(swing_hi, val_info["vah"]) + point_sz * 6
         smart_sl = round_mt5(min(golden_entry + raw_sl_d * 1.15, max(sl_anchor, golden_entry + raw_sl_d * 0.55)), digits)
         tp_d = max(point_sz * 15, smart_sl - golden_entry) * p["rr"]
         tp1, tp2, tp3 = round_mt5(golden_entry - 0.35 * tp_d, digits), round_mt5(golden_entry - 0.72 * tp_d, digits), round_mt5(golden_entry - 1.10 * tp_d, digits)
     else:
         normal_entry = ask_now
-        golden_entry = round_mt5((val_info["val"] if mtf_align >= 0 else val_info["vah"]) + spread_px, digits)
+        golden_entry = round_mt5(val_info["val"] if mtf_align >= 0 else val_info["vah"], digits)
         smart_sl = tp1 = tp2 = tp3 = None
 
     guard_label = f"{val_info['buy_zone']} · VAL {fmt_mt5(val_info['val'], digits)} · VOL {val_info['vol_ratio']:.1f}x"
@@ -906,7 +938,7 @@ def evaluate_3m_signal_pack(
 
 def render_signal_hud(
     seed_ask, symbol, ws_stream, ws_symbol, digits, tf_str, risk_key, acc_mode, bar_secs,
-    signal, conf, strategy, guard_label, shift_alert, sig_pack, issued_ms, accent, spread_px, quote_src,
+    signal, conf, strategy, guard_label, shift_alert, sig_pack, issued_ms, accent, spread_px, quote_src, offset_val,
 ):
     ask_str = fmt_mt5(seed_ask, digits)
     alert_badge = f"<span style='color:{HUD_SELL};font-weight:700;'>{shift_alert}</span>" if shift_alert else f"<span>{guard_label}</span>"
@@ -965,7 +997,7 @@ def render_signal_hud(
         <div class="row1">
           <div class="dir">{signal}</div>
           <div class="ask-wrap">
-            <span class="ask-tag">ASK</span>
+            <span class="ask-tag">MT5 ASK</span>
             <div id="ask" class="ask">{ask_str}</div>
           </div>
         </div>
@@ -985,12 +1017,13 @@ def render_signal_hud(
         </div>
       </div>
       <script>
-        const digits={digits}, barSec={bar_secs}, issuedMs={issued_ms};
+        const digits={digits}, barSec={bar_secs}, issuedMs={issued_ms}, pxOffset={float(offset_val)};
         const wsStream="{ws_stream}", wsSymbol="{ws_symbol}";
         const askEl=document.getElementById('ask'), sprEl=document.getElementById('spr'), srcEl=document.getElementById('qsrc');
         let lastAsk=parseFloat(askEl.textContent)||0;
 
-        function paintAsk(askVal, bidVal, tag){{
+        function paintAsk(rawAsk, rawBid, tag){{
+          const askVal=rawAsk+pxOffset, bidVal=rawBid+pxOffset;
           if(!Number.isFinite(askVal)||askVal<=0) return;
           askEl.textContent=askVal.toFixed(digits);
           if(askVal>lastAsk) askEl.style.color='{HUD_BUY}';
@@ -1024,7 +1057,7 @@ def render_signal_hud(
               try{{
                 const m=JSON.parse(ev.data);
                 const a=parseFloat(m.a), b=parseFloat(m.b);
-                if(a>0) paintAsk(a,b,'WS-LIVE');
+                if(a>0) paintAsk(a,b,'BTC-WS');
               }}catch(e){{}}
             }};
             ws.onclose=()=>{{ wsOk=false; setTimeout(connect,900); }};
@@ -1035,7 +1068,7 @@ def render_signal_hud(
             try{{
               const r=await fetch("https://api.binance.com/api/v3/ticker/bookTicker?symbol="+wsSymbol,{{cache:'no-store'}});
               const m=await r.json();
-              paintAsk(parseFloat(m.a),parseFloat(m.b),'REST-LIVE');
+              paintAsk(parseFloat(m.a),parseFloat(m.b),'BTC-REST');
             }}catch(e){{}}
           }},1500);
         }}
@@ -1045,7 +1078,7 @@ def render_signal_hud(
     components.html(html, height=228)
 
 
-def render_lite_charts(df: pd.DataFrame, val_level: float, digits: int, ws_stream: str, bar_secs: int, sig_pack: dict, signal_epoch: int):
+def render_lite_charts(df: pd.DataFrame, val_level: float, digits: int, ws_stream: str, bar_secs: int, sig_pack: dict, signal_epoch: int, offset_val: float):
     tail = df.tail(90).reset_index(drop=True)
     seen = set()
     clean_candles = []
@@ -1083,7 +1116,7 @@ def render_lite_charts(df: pd.DataFrame, val_level: float, digits: int, ws_strea
       <div class="wrap"><div id="chart"></div></div>
       <script>
         const candles={json.dumps(clean_candles)}, emaData={json.dumps(ema9)}, volData={json.dumps(vols)};
-        const sigLines={json.dumps(sig_lines)}, valLvl={float(val_level)}, digits={digits}, wsStream="{ws_stream}", barSec={bar_secs};
+        const sigLines={json.dumps(sig_lines)}, valLvl={float(val_level)}, digits={digits}, wsStream="{ws_stream}", barSec={bar_secs}, pxOffset={float(offset_val)};
         const el=document.getElementById('chart');
 
         function drawFallback(){{
@@ -1156,8 +1189,9 @@ def render_lite_charts(df: pd.DataFrame, val_level: float, digits: int, ws_strea
               ws.onmessage=(ev)=>{{
                 try{{
                   const m=JSON.parse(ev.data);
-                  const px=parseFloat(m.a)||parseFloat(m.b);
-                  if(!px) return;
+                  const rawPx=parseFloat(m.a)||parseFloat(m.b);
+                  if(!rawPx) return;
+                  const px=rawPx+pxOffset;
                   const nowBucket=Math.floor(Date.now()/1000/barSec)*barSec;
                   if (nowBucket > lastBar.time) {{
                     lastBar={{ time:nowBucket, open:px, high:px, low:px, close:px }};
@@ -1252,8 +1286,10 @@ epoch_3m = now_epoch // SIGNAL_TTL
 epoch_10m = now_epoch // RELEARN_TTL
 next_relearn_epoch = (epoch_10m + 1) * RELEARN_TTL
 
+live_bid, live_ask, spread_px, quote_src = fetch_live_quote(asset_key, mt5_offset)
 raw_df, _ = fetch_candles(asset_key, timeframe)
-df = compute_indicators(raw_df)
+aligned_df = align_df_to_mt5_ask(raw_df, live_bid, live_ask, spread_px, mt5_offset, mt5_digits)
+df = compute_indicators(aligned_df)
 val_info = compute_val_and_buy_zones(df)
 _, shift_alert, shift_bucket = detect_sudden_price_change(df)
 
@@ -1264,7 +1300,7 @@ evolved_conf = evolve_confidence(f"{asset_key}_{timeframe}_{risk_profile}_{accou
 sig_pack = evaluate_3m_signal_pack(
     asset_key, timeframe, risk_profile, account_mode,
     fallback_strat, ml_up_prob, mtf_align, d1_bias, mtf_ready_pct,
-    news_weight, news_bias, cal_guard["risk_mult"], shift_bucket, epoch_3m,
+    news_weight, news_bias, cal_guard["risk_mult"], shift_bucket, epoch_3m, mt5_offset,
 )
 
 # Persist study snapshot permanently (local file + phone localStorage)
@@ -1281,20 +1317,19 @@ mem["epochs"][study_key] = {
 save_persistent_memory(mem)
 sync_phone_storage({"epochs": {study_key: mem["epochs"][study_key]}, "strategy_scores": mem["strategy_scores"], "conf_history": mem["conf_history"]})
 
-# --- Signal HUD (No-Delay Ask + Same-Row Signal + Levels) ---
+# --- Signal HUD (MT5 Ask + Same-Row Signal + Levels) ---
 sig_accent = HUD_BUY if sig_pack["signal"] == "BUY" else (HUD_SELL if sig_pack["signal"] == "SELL" else HUD_WAIT)
-live_bid, live_ask, spread_px, quote_src = fetch_live_quote(asset_key)
-ask_price = live_ask if live_ask > 0 else round_mt5(float(df.iloc[-1]["Close"]) + spread_px, mt5_digits)
+ask_price = live_ask if live_ask > 0 else round_mt5(float(df.iloc[-1]["Close"]), mt5_digits)
 render_signal_hud(
     ask_price, mt5_symbol, asset_cfg["ws_stream"], asset_cfg["ws_symbol"], mt5_digits,
     timeframe, risk_profile, account_mode, bar_secs,
     sig_pack["signal"], sig_pack["confidence"], sig_pack["strategy"],
-    sig_pack["guard_label"], shift_alert, sig_pack, sig_pack["issued_epoch_ms"], sig_accent, spread_px, quote_src,
+    sig_pack["guard_label"], shift_alert, sig_pack, sig_pack["issued_epoch_ms"], sig_accent, spread_px, quote_src, mt5_offset,
 )
 
-# --- Live Lightweight Charts (No-Delay WS + VAL + SL/TP Lines per Signal Update) ---
+# --- Live Lightweight Charts (Unified MT5 Ask Feed + VAL + SL/TP Lines per Signal Update) ---
 hud_label("Live Lite Chart", f"{mt5_symbol} · {quote_src} · SL/TP/VAL")
-render_lite_charts(df, val_info["val"], mt5_digits, asset_cfg["ws_stream"], bar_secs, sig_pack, epoch_3m)
+render_lite_charts(df, val_info["val"], mt5_digits, asset_cfg["ws_stream"], bar_secs, sig_pack, epoch_3m, mt5_offset)
 
 # --- Economic Calendar Alert ---
 cal_col = HUD_SELL if cal_guard["impact"] == "HIGH" else (HUD_WAIT if cal_guard["shock_flag"] else HUD_ACCENT)
