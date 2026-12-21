@@ -11,7 +11,7 @@ import requests
 import streamlit as st
 import streamlit.components.v1 as components
 
-APP_VERSION = "v5.4-hud"
+APP_VERSION = "v5.6-hud"
 MYT = timezone(timedelta(hours=8))
 
 FIXED_RELEARN_WINDOW = 160
@@ -42,20 +42,20 @@ ASSETS = {
     "GOLD": {
         "label": "Gold", "ticker": "GC=F", "mt5_symbol": "XAUUSD",
         "ws_stream": "paxgusdt@bookTicker", "ws_label": "PAXG",
-        "mt5_digits": 2, "mt5_point": 0.01, "mt5_spread_pts": 33,
-        "icon": "Au", "session_mode": "futures_cme", "base": 3658.03, "crypto": False,
+        "mt5_digits": 2, "mt5_point": 0.01, "mt5_spread_pts": 34,
+        "icon": "Au", "session_mode": "futures_cme", "base": 3644.11, "crypto": False,
     },
     "BITCOIN": {
         "label": "Bitcoin", "ticker": "BTC-USD", "mt5_symbol": "BTCUSD",
         "ws_stream": "btcusdt@bookTicker", "ws_label": "BTC",
         "mt5_digits": 2, "mt5_point": 0.01, "mt5_spread_pts": 2976,
-        "icon": "₿", "session_mode": "crypto_24_7", "base": 46425.72, "crypto": True,
+        "icon": "₿", "session_mode": "crypto_24_7", "base": 45593.09, "crypto": True,
     },
     "OIL": {
         "label": "Oil", "ticker": "CL=F", "mt5_symbol": "USOIL",
         "ws_stream": "", "ws_label": "REST",
         "mt5_digits": 2, "mt5_point": 0.01, "mt5_spread_pts": 5,
-        "icon": "WTI", "session_mode": "futures_cme", "base": 80.50, "crypto": False,
+        "icon": "WTI", "session_mode": "futures_cme", "base": 80.44, "crypto": False,
     },
 }
 
@@ -446,6 +446,40 @@ def fetch_candles(key: str, tf: str) -> tuple[pd.DataFrame, str]:
     return df_out, source_tag
 
 
+@st.cache_data(ttl=2, show_spinner=False)
+def fetch_live_bid(asset_key: str) -> tuple[float, float, str]:
+    cfg = ASSETS[asset_key]
+    digits = cfg["mt5_digits"]
+    spread_px = cfg["mt5_spread_pts"] * cfg["mt5_point"]
+
+    if asset_key in ("BITCOIN", "GOLD"):
+        symbol = "BTCUSDT" if asset_key == "BITCOIN" else "PAXGUSDT"
+        try:
+            r = requests.get("https://api.binance.com/api/v3/ticker/bookTicker", params={"symbol": symbol}, timeout=3)
+            r.raise_for_status()
+            data = r.json()
+            bid = round_mt5(float(data["bidPrice"]), digits)
+            ask = round_mt5(float(data["askPrice"]), digits)
+            return bid, ask, f"BINANCE-{symbol}"
+        except Exception:
+            pass
+
+    try:
+        r = requests.get(
+            f"https://query1.finance.yahoo.com/v8/finance/chart/{quote(cfg['ticker'])}",
+            params={"interval": "1m", "range": "1d"}, headers={"User-Agent": "Mozilla/5.0"}, timeout=3,
+        )
+        r.raise_for_status()
+        meta = r.json()["chart"]["result"][0]["meta"]
+        px = round_mt5(float(meta["regularMarketPrice"]), digits)
+        return px, round_mt5(px + spread_px, digits), "YAHOO-RT"
+    except Exception:
+        pass
+
+    px = round_mt5(cfg["base"], digits)
+    return px, round_mt5(px + spread_px, digits), "FALLBACK"
+
+
 def compute_indicators(df: pd.DataFrame) -> pd.DataFrame:
     d = df.copy()
     if "Vol" not in d.columns:
@@ -782,8 +816,10 @@ def evaluate_3m_signal_pack(
     strategy_consensus = float(np.mean(all_votes))
 
     last = d.iloc[-1]
-    bid_now = round_mt5(float(last["Close"]), digits)
-    ask_now = round_mt5(bid_now + spread_px, digits)
+    live_bid, live_ask, _ = fetch_live_bid(asset_key)
+    bid_now = live_bid if live_bid > 0 else round_mt5(float(last["Close"]), digits)
+    ask_now = live_ask if live_ask > bid_now else round_mt5(bid_now + spread_px, digits)
+
     cur_atr = float(last["ATR"])
     swing_hi, swing_lo = float(last["Swing_High"]), float(last["Swing_Low"])
     adx_now, rsi_now, macd_now = float(last["ADX"]), float(last["RSI"]), float(last["MACD_Hist"])
@@ -951,41 +987,45 @@ def render_signal_hud(
     components.html(html, height=224)
 
 
-def render_lite_charts(df: pd.DataFrame, val_level: float, digits: int, ws_stream: str, bar_secs: int):
+def render_lite_charts(df: pd.DataFrame, val_level: float, digits: int, ws_stream: str, bar_secs: int, sig_pack: dict, signal_epoch: int):
     tail = df.tail(90).reset_index(drop=True)
-    candles = [
-        {"time": int(r["Time"]) + i * 0 if int(r["Time"]) > 0 else i * bar_secs, "open": float(r["Open"]), "high": float(r["High"]), "low": float(r["Low"]), "close": float(r["Close"])}
-        for i, (_, r) in enumerate(tail.iterrows())
-    ]
-    # Ensure strictly ascending unique timestamps for Lightweight Charts
     seen = set()
     clean_candles = []
-    for idx, b in enumerate(candles):
-        t = b["time"] if b["time"] > 0 else (idx + 1) * bar_secs
+    for idx, (_, r) in enumerate(tail.iterrows()):
+        t = int(r["Time"]) if int(r["Time"]) > 0 else (idx + 1) * bar_secs
         while t in seen:
             t += 1
         seen.add(t)
-        b["time"] = t
-        clean_candles.append(b)
+        clean_candles.append({"time": t, "open": float(r["Open"]), "high": float(r["High"]), "low": float(r["Low"]), "close": float(r["Close"])})
     ema9 = [{"time": b["time"], "value": float(r["EMA_9"])} for b, (_, r) in zip(clean_candles, tail.iterrows())]
     vols = [
         {"time": b["time"], "value": float(r["Vol"]), "color": "rgba(16,185,129,0.35)" if b["close"] >= b["open"] else "rgba(244,63,94,0.35)"}
         for b, (_, r) in zip(clean_candles, tail.iterrows())
     ]
+    sig_lines = {
+        "epoch": int(signal_epoch),
+        "signal": sig_pack.get("signal", "WAIT"),
+        "golden": sig_pack.get("golden_entry"),
+        "entry": sig_pack.get("normal_entry"),
+        "sl": sig_pack.get("smart_sl"),
+        "tp1": sig_pack.get("tp1"),
+        "tp2": sig_pack.get("tp2"),
+        "tp3": sig_pack.get("tp3"),
+    }
 
     html = f"""
     <!DOCTYPE html><html><head>
       <script src="https://cdn.jsdelivr.net/npm/lightweight-charts@4.2.0/dist/lightweight-charts.standalone.production.js"></script>
       <style>
         body{{margin:0;background:transparent;}}
-        .wrap{{width:100%;height:210px;background:{HUD_SURFACE};border:1px solid {HUD_BORDER};border-radius:8px;overflow:hidden;position:relative;}}
+        .wrap{{width:100%;height:220px;background:{HUD_SURFACE};border:1px solid {HUD_BORDER};border-radius:8px;overflow:hidden;position:relative;}}
         #chart{{width:100%;height:100%;}}
       </style>
     </head><body>
       <div class="wrap"><div id="chart"></div></div>
       <script>
         const candles={json.dumps(clean_candles)}, emaData={json.dumps(ema9)}, volData={json.dumps(vols)};
-        const valLvl={float(val_level)}, digits={digits}, wsStream="{ws_stream}", barSec={bar_secs};
+        const sigLines={json.dumps(sig_lines)}, valLvl={float(val_level)}, digits={digits}, wsStream="{ws_stream}", barSec={bar_secs};
         const el=document.getElementById('chart');
 
         function drawFallback(){{
@@ -1007,7 +1047,7 @@ def render_lite_charts(df: pd.DataFrame, val_level: float, digits: int, ws_strea
 
         if (window.LightweightCharts) {{
           const chart=LightweightCharts.createChart(el, {{
-            width:el.clientWidth, height:210,
+            width:el.clientWidth, height:220,
             layout:{{ background:{{ type:'solid', color:'{HUD_SURFACE}' }}, textColor:'{HUD_MUTED}', fontFamily:'JetBrains Mono, monospace', fontSize:10 }},
             grid:{{ vertLines:{{ color:'rgba(148,163,184,0.06)' }}, horzLines:{{ color:'rgba(148,163,184,0.08)' }} }},
             rightPriceScale:{{ borderColor:'{HUD_BORDER}' }},
@@ -1020,7 +1060,27 @@ def render_lite_charts(df: pd.DataFrame, val_level: float, digits: int, ws_strea
             priceFormat:{{ type:'price', precision:digits, minMove:Math.pow(10,-digits) }},
           }});
           cs.setData(candles);
-          cs.createPriceLine({{ price:valLvl, color:'{HUD_WAIT}', lineWidth:1, lineStyle:LightweightCharts.LineStyle.Dashed, axisLabelVisible:true, title:'VAL' }});
+
+          let activeLines=[];
+          function applySignalLines(lines){{
+            for(const ln of activeLines){{ try{{ cs.removePriceLine(ln); }}catch(e){{}} }}
+            activeLines=[];
+            activeLines.push(cs.createPriceLine({{ price:valLvl, color:'{HUD_WAIT}', lineWidth:1, lineStyle:LightweightCharts.LineStyle.Dashed, axisLabelVisible:true, title:'VAL' }}));
+            const specs=[
+              [lines.golden, '{HUD_WAIT}', 'GLD', LightweightCharts.LineStyle.Dotted],
+              [lines.entry,  '{HUD_BUY}',  'ENT', LightweightCharts.LineStyle.Solid],
+              [lines.sl,     '{HUD_SELL}', 'SL',  LightweightCharts.LineStyle.Solid],
+              [lines.tp1,    '{HUD_ACCENT}','TP1',LightweightCharts.LineStyle.Dashed],
+              [lines.tp2,    '{HUD_ACCENT}','TP2',LightweightCharts.LineStyle.Dashed],
+              [lines.tp3,    '{HUD_ACCENT}','TP3',LightweightCharts.LineStyle.Dashed],
+            ];
+            for(const [price, color, title, style] of specs){{
+              if (price !== null && price !== undefined && Number.isFinite(Number(price))) {{
+                activeLines.push(cs.createPriceLine({{ price:Number(price), color, lineWidth:1.2, lineStyle:style, axisLabelVisible:true, title }}));
+              }}
+            }}
+          }}
+          applySignalLines(sigLines);
 
           const ema=chart.addLineSeries({{ color:'{HUD_ACCENT}', lineWidth:1.5, priceLineVisible:false, lastValueVisible:false }});
           ema.setData(emaData);
@@ -1060,7 +1120,7 @@ def render_lite_charts(df: pd.DataFrame, val_level: float, digits: int, ws_strea
       </script>
     </body></html>
     """
-    components.html(html, height=214)
+    components.html(html, height=224)
 
 
 def render_auto_reload(interval_sec: int):
@@ -1162,18 +1222,19 @@ mem["epochs"][study_key] = {
 save_persistent_memory(mem)
 sync_phone_storage({"epochs": {study_key: mem["epochs"][study_key]}, "strategy_scores": mem["strategy_scores"], "conf_history": mem["conf_history"]})
 
-# --- Signal HUD (Same-Row Signal + Bid + Levels) ---
+# --- Signal HUD (Latest Bid + Same-Row Signal + Levels) ---
 sig_accent = HUD_BUY if sig_pack["signal"] == "BUY" else (HUD_SELL if sig_pack["signal"] == "SELL" else HUD_WAIT)
-bid_price = round_mt5(float(df.iloc[-1]["Close"]), mt5_digits)
+live_bid, live_ask, bid_src = fetch_live_bid(asset_key)
+bid_price = live_bid if live_bid > 0 else round_mt5(float(df.iloc[-1]["Close"]), mt5_digits)
 render_signal_hud(
     bid_price, mt5_symbol, asset_cfg["ws_stream"], mt5_digits, timeframe, risk_profile, account_mode, bar_secs,
     sig_pack["signal"], sig_pack["confidence"], sig_pack["strategy"],
     sig_pack["guard_label"], shift_alert, sig_pack, sig_pack["issued_epoch_ms"], sig_accent,
 )
 
-# --- Live Lightweight Charts (No-Delay WS + VAL) ---
-hud_label("Live Lite Chart", f"{mt5_symbol} · {timeframe.upper()} · EMA-9 / VAL")
-render_lite_charts(df, val_info["val"], mt5_digits, asset_cfg["ws_stream"], bar_secs)
+# --- Live Lightweight Charts (No-Delay WS + VAL + SL/TP Lines per Signal Update) ---
+hud_label("Live Lite Chart", f"{mt5_symbol} · {bid_src} · SL/TP/VAL")
+render_lite_charts(df, val_info["val"], mt5_digits, asset_cfg["ws_stream"], bar_secs, sig_pack, epoch_3m)
 
 # --- Economic Calendar Alert ---
 cal_col = HUD_SELL if cal_guard["impact"] == "HIGH" else (HUD_WAIT if cal_guard["shock_flag"] else HUD_ACCENT)
@@ -1241,6 +1302,7 @@ render_auto_reload(auto_reload_sec)
 
 if st.button("↻ Refresh", key="hud_refresh_btn"):
     fetch_candles.clear()
+    fetch_live_bid.clear()
     learn_10m_snapshot.clear()
     evaluate_3m_signal_pack.clear()
     st.rerun()
